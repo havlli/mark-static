@@ -1,6 +1,6 @@
 {
 	"name": "mark-static",
-	"version": "0.1.1",
+	"version": "0.2.0",
 	"description": "File-structure Markdown CMS generator for static SvelteKit documentation sites.",
 	"private": false,
 	"license": "MIT",

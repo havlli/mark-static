@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.2.0 - 2026-12-23
+
+### Changed
+
+- The CLI and generated sites now require Node.js 22.17 or newer.
+- New sites use SvelteKit 3 and Svelte 5 runes. SvelteKit settings now live in `vite.config.js`, and shared components use the `#lib/` import alias.
+- The package smoke test now checks generated sites at both the domain root and a deployment subpath.
+
+### Security
+
+- Updated Vite, SvelteKit, Markdown rendering dependencies, and the bundled lockfile to address the reported security advisories.
+- Existing sites keep their own dependencies. Updating the CLI alone will not migrate them.
+
 ## 0.1.1 - 2026-05-23
 
 ### Added
