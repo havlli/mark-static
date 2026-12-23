@@ -13,11 +13,6 @@ const projectRoot = path.resolve(path.dirname(scriptPath), '..');
 const presetsRoot = path.join(projectRoot, 'presets/content');
 const defaultContentDir = 'static/content';
 const defaultPackageManager = 'pnpm@10.28.0';
-const defaultPnpmConfig = {
-	overrides: {
-		cookie: '0.7.2'
-	}
-};
 
 const contentPresets = {
 	minimal: 'One starter page with the basic authoring model.',
@@ -471,7 +466,6 @@ async function updatePackageJson(targetDir, { packageName, description }) {
 	packageJson.description = description;
 	packageJson.private = true;
 	packageJson.packageManager ||= defaultPackageManager;
-	packageJson.pnpm ||= defaultPnpmConfig;
 	delete packageJson.license;
 	delete packageJson.homepage;
 	delete packageJson.repository;
@@ -536,6 +530,8 @@ async function writeGeneratedReadme(targetDir, { siteName, deployTarget }) {
 	const contents = `# ${siteName}
 
 ## Start
+
+Use Node.js 22.17 or newer and pnpm 10.
 
 \`\`\`bash
 pnpm install

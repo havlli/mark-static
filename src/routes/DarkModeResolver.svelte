@@ -1,9 +1,8 @@
 <script>
 	import { onMount } from 'svelte';
-	import { base } from '$app/paths';
+	import { asset } from '$app/paths';
 
-	let isDarkMode;
-	let observer;
+	let isDarkMode = $state(false);
 
 	const handleDarkModeChange = () => {
 		isDarkMode = document.documentElement.classList.contains('dark');
@@ -12,24 +11,20 @@
 	onMount(() => {
 		handleDarkModeChange();
 
-		observer = new MutationObserver(handleDarkModeChange);
+		const observer = new MutationObserver(handleDarkModeChange);
 		observer.observe(document.documentElement, {
 			attributes: true,
 			attributeFilter: ['class']
 		});
 
-		return () => {
-			if (observer) {
-				observer.disconnect();
-			}
-		};
+		return () => observer.disconnect();
 	});
 </script>
 
 <svelte:head>
 	{#if isDarkMode}
-		<link id="highlight-dark" rel="stylesheet" href="{base}/css/github-dark.min.css" />
+		<link id="highlight-dark" rel="stylesheet" href={asset('css/github-dark.min.css')} />
 	{:else}
-		<link id="highlight-light" rel="stylesheet" href="{base}/css/github.min.css" />
+		<link id="highlight-light" rel="stylesheet" href={asset('css/github.min.css')} />
 	{/if}
 </svelte:head>

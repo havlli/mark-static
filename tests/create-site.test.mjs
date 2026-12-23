@@ -119,6 +119,8 @@ test('published package contains the scaffold CLI template payload', async () =>
 	assert.equal(files.has('README.md'), true);
 	assert.equal(files.has('presets/content/minimal/01.Getting Started.md'), true);
 	assert.equal(files.has('pnpm-lock.yaml'), true);
+	assert.equal(files.has('vite.config.js'), true);
+	assert.equal(files.has('svelte.config.js'), false);
 	assert.equal(files.has('static/css/github.min.css'), true);
 	assert.equal(
 		[...files].some((file) => file.startsWith('tests/')),
@@ -166,7 +168,9 @@ test('scaffolds a clean generated site with provider config', async () => {
 	assert.equal(packageJson.description, 'Acme documentation.');
 	assert.equal(packageJson.private, true);
 	assert.equal(packageJson.packageManager, 'pnpm@10.28.0');
-	assert.deepEqual(packageJson.pnpm, { overrides: { cookie: '0.7.2' } });
+	assert.equal(packageJson.pnpm?.overrides?.cookie, undefined);
+	assert.equal(packageJson.imports['#lib/*'], './src/lib/*');
+	assert.match(packageJson.devDependencies['@sveltejs/kit'], /^\^3\./);
 	assert.equal(packageJson.license, undefined);
 	assert.equal(packageJson.homepage, undefined);
 	assert.equal(packageJson.repository, undefined);

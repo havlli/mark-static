@@ -14,7 +14,7 @@ The intended published-package flow is scaffold-first:
 pnpm dlx mark-static@latest init
 ```
 
-The CLI writes a complete documentation project with pnpm, Svelte 5, SvelteKit, Tailwind CSS 4, Skeleton 4, Markdown rendering, search, theme variables, static deployment settings, and documentation validation. It can also install dependencies, initialize Git, and create an initial commit when requested.
+The CLI writes a complete documentation project with pnpm, Svelte 5, SvelteKit 3, Tailwind CSS 4, Skeleton 4, Markdown rendering, search, theme variables, static deployment settings, and documentation validation. It can also install dependencies, initialize Git, and create an initial commit when requested.
 
 ## What Gets Generated
 

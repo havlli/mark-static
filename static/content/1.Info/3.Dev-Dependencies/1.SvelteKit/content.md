@@ -26,33 +26,33 @@ pnpm add -D @sveltejs/kit @sveltejs/vite-plugin-svelte svelte vite
 
 ### Configuration
 
-The SvelteKit configuration is defined in `svelte.config.js`:
+SvelteKit 3 reads its configuration from the `sveltekit` plugin in `vite.config.js`. This example shows how the template handles static hosting.
 
 ```js
 import adapter from '@sveltejs/adapter-static';
+import { sveltekit } from '@sveltejs/kit/vite';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
+import { defineConfig } from 'vite';
+import siteConfig from './markstatic.config.js';
 
-/** @type {import('@sveltejs/kit').Config} */
-const config = {
-	extensions: ['.svelte'],
-	preprocess: [vitePreprocess()],
+const basePath = process.env.BASE_PATH ?? siteConfig.site?.basePath ?? '';
 
-	kit: {
-		adapter: adapter(),
-		prerender: {
-			handleMissingId: 'ignore',
-			handleHttpError: 'fail'
-		},
-		paths: {
-			base: process.argv.includes('dev') ? '' : process.env.BASE_PATH,
-			relative: false
-		}
-	}
-};
-export default config;
+export default defineConfig(({ command, isPreview }) => ({
+	plugins: [
+		sveltekit({
+			adapter: adapter(),
+			preprocess: vitePreprocess(),
+			prerender: { handleMissingId: 'ignore', handleHttpError: 'fail' },
+			paths: {
+				base: command === 'serve' && !isPreview ? '' : basePath,
+				relative: false
+			}
+		})
+	]
+}));
 ```
 
-This configuration sets up SvelteKit with the static adapter, strict prerender error handling, and a configurable `BASE_PATH` for hosts such as GitHub Pages.
+The development server runs at the site root. Builds and previews use `site.basePath` from `markstatic.config.js` unless you set `BASE_PATH`. Keep the template's Tailwind and content generation plugins alongside `sveltekit`.
 
 ### Additional Resources
 

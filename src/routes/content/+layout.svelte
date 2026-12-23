@@ -1,5 +1,7 @@
 <script>
-	import SidebarLeft from '$lib/shared/sidebar/Sidebar.svelte';
+	import SidebarLeft from '#lib/shared/sidebar/Sidebar.svelte';
+
+	let { children } = $props();
 </script>
 
 <a
@@ -12,5 +14,5 @@
 	<SidebarLeft />
 </aside>
 <main id="page" tabindex="-1" class="overflow-y-auto p-10 flex-auto w-full scroll-smooth">
-	<slot />
+	{@render children()}
 </main>

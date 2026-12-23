@@ -62,7 +62,6 @@ const requiredPackageFiles = [
 	'static/.nojekyll',
 	'static/css',
 	'static/favicon.png',
-	'svelte.config.js',
 	'vite-plugin-generate-data.js',
 	'vite.config.js'
 ];

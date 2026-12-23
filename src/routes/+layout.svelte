@@ -3,11 +3,14 @@
 	import { onMount } from 'svelte';
 	import Header from './Header.svelte';
 	import SearchModal from './SearchModal.svelte';
-	import SidebarLeft from '$lib/shared/sidebar/Sidebar.svelte';
+	import SidebarLeft from '#lib/shared/sidebar/Sidebar.svelte';
 	import DarkModeResolver from './DarkModeResolver.svelte';
-	import { theme } from '$lib/site-config.js';
-	import { isDrawerOpen, isSearchOpen } from '$lib/shared/ui/ui-store.js';
-	import { focusTrap } from '$lib/shared/ui/focus-trap.js';
+	import { theme } from '#lib/site-config.js';
+	import { isDrawerOpen, isSearchOpen } from '#lib/shared/ui/ui-store.js';
+	import { focusTrap } from '#lib/shared/ui/focus-trap.js';
+
+	let { children } = $props();
+	const isModalOpen = $derived($isSearchOpen || $isDrawerOpen);
 
 	const closeSearch = () => isSearchOpen.set(false);
 	const closeDrawer = () => isDrawerOpen.set(false);
@@ -42,8 +45,6 @@
 
 		return () => document.removeEventListener('keydown', handleKeydown);
 	});
-
-	$: isModalOpen = $isSearchOpen || $isDrawerOpen;
 </script>
 
 <DarkModeResolver />
@@ -55,7 +56,7 @@
 		aria-modal="true"
 		aria-labelledby="site-search-title"
 		tabindex="-1"
-		use:focusTrap={{ onEscape: closeSearch }}
+		{@attach focusTrap(closeSearch)}
 		onclick={closeSearchFromBackdrop}
 		onkeydown={closeSearchFromBackdropKeydown}
 	>
@@ -78,7 +79,7 @@
 			aria-modal="true"
 			aria-labelledby="mobile-navigation-title"
 			tabindex="-1"
-			use:focusTrap={{ onEscape: closeDrawer }}
+			{@attach focusTrap(closeDrawer)}
 		>
 			<div class="flex h-full flex-col">
 				<div class="flex items-center justify-between border-b border-gray-500/20 p-3">
@@ -102,6 +103,6 @@
 <div class="contents" inert={isModalOpen} aria-hidden={isModalOpen ? 'true' : undefined}>
 	<Header />
 	<div class="flex-auto w-full h-full pt-[74px] flex overflow-hidden">
-		<slot />
+		{@render children()}
 	</div>
 </div>

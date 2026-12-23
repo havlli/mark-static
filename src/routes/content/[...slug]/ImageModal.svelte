@@ -1,14 +1,14 @@
 <script>
 	import { tick } from 'svelte';
 	import { scale, fade } from 'svelte/transition';
-	import { focusTrap } from '$lib/shared/ui/focus-trap.js';
+	import { focusTrap } from '#lib/shared/ui/focus-trap.js';
 
-	let isVisible = false;
-	let src = '';
-	let alt = '';
-	let closeButton;
+	let { onVisibilityChange = () => {} } = $props();
 
-	export let onVisibilityChange = () => {};
+	let isVisible = $state(false);
+	let src = $state('');
+	let alt = $state('');
+	let closeButton = $state();
 
 	const close = () => {
 		isVisible = false;
@@ -44,7 +44,7 @@
 		aria-label={alt ? `Image preview: ${alt}` : 'Image preview'}
 		aria-modal="true"
 		tabindex="-1"
-		use:focusTrap={{ onEscape: close }}
+		{@attach focusTrap(close)}
 		onclick={closeFromBackdrop}
 		onkeydown={closeFromBackdropKeydown}
 		transition:fade

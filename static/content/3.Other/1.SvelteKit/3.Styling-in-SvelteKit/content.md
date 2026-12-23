@@ -88,21 +88,19 @@ SvelteKit supports CSS preprocessors like SCSS. Here’s how to set up SCSS:
 1. **Install SCSS**:
 
    ```bash
-   pnpm add -D svelte-preprocess sass
+   pnpm add -D sass
    ```
 
-2. **Configure SCSS** in `svelte.config.js`:
+2. **Configure SCSS** in `vite.config.js`. The mark-static template already includes this preprocessor.
 
    ```js
-   import sveltePreprocess from 'svelte-preprocess';
+   import { sveltekit } from '@sveltejs/kit/vite';
+   import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
+   import { defineConfig } from 'vite';
 
-   export default {
-   	preprocess: sveltePreprocess({
-   		scss: {
-   			includePaths: ['src']
-   		}
-   	})
-   };
+   export default defineConfig({
+     plugins: [sveltekit({ preprocess: vitePreprocess() })]
+   });
    ```
 
 3. **Use SCSS** in your components:

@@ -59,16 +59,16 @@ For server-side deployment, you need a suitable adapter like `@sveltejs/adapter-
 
 2. **Configure SvelteKit**:
 
-   Update `svelte.config.js`:
+   In `vite.config.js`, import the Node adapter and pass it to the SvelteKit plugin. Keep any other plugins and options your project uses.
 
    ```js
    import adapter from '@sveltejs/adapter-node';
+   import { sveltekit } from '@sveltejs/kit/vite';
+   import { defineConfig } from 'vite';
 
-   export default {
-    kit: {
-      adapter: adapter()
-    }
-   };
+   export default defineConfig({
+     plugins: [sveltekit({ adapter: adapter() })]
+   });
    ```
 
 3. **Build and Start**:

@@ -27,10 +27,9 @@ function focusInitialElement(node) {
 	}
 }
 
-export function focusTrap(node, options = {}) {
-	let previousActiveElement =
+export const focusTrap = (onEscape) => (node) => {
+	const previousActiveElement =
 		typeof document.activeElement?.focus === 'function' ? document.activeElement : null;
-	let onEscape = options.onEscape;
 
 	const handleKeydown = (event) => {
 		if (event.key === 'Escape') {
@@ -64,18 +63,13 @@ export function focusTrap(node, options = {}) {
 	node.addEventListener('keydown', handleKeydown);
 	Promise.resolve().then(() => focusInitialElement(node));
 
-	return {
-		update(nextOptions = {}) {
-			onEscape = nextOptions.onEscape;
-		},
-		destroy() {
-			node.removeEventListener('keydown', handleKeydown);
+	return () => {
+		node.removeEventListener('keydown', handleKeydown);
 
-			Promise.resolve().then(() => {
-				if (previousActiveElement?.isConnected) {
-					previousActiveElement.focus({ preventScroll: true });
-				}
-			});
-		}
+		Promise.resolve().then(() => {
+			if (previousActiveElement?.isConnected) {
+				previousActiveElement.focus({ preventScroll: true });
+			}
+		});
 	};
-}
+};

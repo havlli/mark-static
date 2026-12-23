@@ -57,13 +57,14 @@ In SvelteKit, Marked is used within the `+page.server.js` file to parse Markdown
 ```js
 import { Marked } from 'marked';
 import sanitizeHtml from 'sanitize-html';
-import { pagesBySlugPath } from '$lib/generated/content.js';
+import { asset } from '$app/paths';
+import { pagesBySlugPath } from '#lib/generated/content.js';
 
 const marked = new Marked();
 
 export async function load({ params, fetch }) {
 	const page = pagesBySlugPath[params.slug];
-	const response = await fetch(page.contentFile);
+	const response = await fetch(asset(page.contentFile.slice(1)));
 	const markdownContent = await response.text();
 	const htmlContent = sanitizeHtml(await marked.parse(markdownContent));
 

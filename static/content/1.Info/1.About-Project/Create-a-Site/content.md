@@ -6,7 +6,7 @@ order: 2
 
 # Create a Site
 
-The easiest flow is to run the published package CLI with pnpm:
+Use Node.js 22.17 or newer and pnpm 10. Run the package CLI in an empty directory.
 
 ```bash
 pnpm dlx mark-static@latest init

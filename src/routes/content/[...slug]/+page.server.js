@@ -1,25 +1,24 @@
 import { error } from '@sveltejs/kit';
-import { base } from '$app/paths';
-import { pages, pagesBySlugPath } from '$lib/generated/content.js';
-import { renderMarkdownContent } from '$lib/markdown/render-content.js';
-
-const prefixBase = (value) => `${base}${value}`;
+import { asset, resolve } from '$app/paths';
+import { pages, pagesBySlugPath } from '#lib/generated/content.js';
+import { renderMarkdownContent } from '#lib/markdown/render-content.js';
 
 export async function load({ params, fetch }) {
 	const page = pagesBySlugPath[params.slug];
 
 	if (!page) {
-		throw error(404, 'Not Found');
+		error(404, 'Not Found');
 	}
 
-	const response = await fetch(prefixBase(page.contentFile));
+	const response = await fetch(asset(page.contentFile.slice(1)));
 
 	if (!response.ok) {
-		throw error(404, 'Not Found');
+		error(404, 'Not Found');
 	}
 
 	const markdown = await response.text();
-	const content = await renderMarkdownContent(markdown, page, base);
+	const basePath = resolve('/').slice(0, -1);
+	const content = await renderMarkdownContent(markdown, page, basePath);
 
 	return {
 		content,

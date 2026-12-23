@@ -25,61 +25,27 @@ pnpm add -D @sveltejs/adapter-static
 
 ### Configuration
 
-The configuration for @sveltejs/adapter-static is defined in `svelte.config.js`:
+Pass the static adapter to the SvelteKit 3 plugin in `vite.config.js`. A minimal setup looks like this.
 
 ```js
 import adapter from '@sveltejs/adapter-static';
-import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
+import { sveltekit } from '@sveltejs/kit/vite';
+import { defineConfig } from 'vite';
 
-/** @type {import('@sveltejs/kit').Config} */
-const config = {
-	extensions: ['.svelte'],
-	preprocess: [vitePreprocess()],
-
-	kit: {
-		adapter: adapter(),
-		prerender: {
-			handleMissingId: 'ignore',
-			handleHttpError: 'fail'
-		},
-		paths: {
-			base: process.argv.includes('dev') ? '' : process.env.BASE_PATH,
-			relative: false
-		}
-	}
-};
-
-export default config;
+export default defineConfig({
+	plugins: [sveltekit({ adapter: adapter() })]
+});
 ```
 
 ### Example Usage
 
-Here is an example of a SvelteKit project configuration using @sveltejs/adapter-static:
+Enable prerendering for all routes in `src/routes/+layout.js`.
 
 ```js
-import adapter from '@sveltejs/adapter-static';
-import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
-
-/** @type {import('@sveltejs/kit').Config} */
-const config = {
-	extensions: ['.svelte'],
-	preprocess: [vitePreprocess()],
-
-	kit: {
-		adapter: adapter(),
-		prerender: {
-			handleMissingId: 'ignore',
-			handleHttpError: 'fail'
-		},
-		paths: {
-			base: process.argv.includes('dev') ? '' : process.env.BASE_PATH,
-			relative: false
-		}
-	}
-};
-
-export default config;
+export const prerender = true;
 ```
+
+The template also exports an `entries` function from `src/routes/content/[...slug]/+page.server.js` so the build includes every Markdown page, even pages without incoming links.
 
 ### Additional Resources
 

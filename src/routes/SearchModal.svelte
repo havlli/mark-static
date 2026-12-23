@@ -1,11 +1,10 @@
 <script>
-	import { searchIndex } from '$lib/generated/content.js';
+	import { searchIndex } from '#lib/generated/content.js';
 	import { onMount } from 'svelte';
-	import { writable } from 'svelte/store';
-	import { toLowerCaseNoDashes, removeDashes } from '$lib/text-utils.js';
-	import BaseAnchor from '$lib/shared/BaseAnchor.svelte';
+	import { toLowerCaseNoDashes, removeDashes } from '#lib/text-utils.js';
+	import BaseAnchor from '#lib/shared/BaseAnchor.svelte';
 
-	export let onClose = () => {};
+	let { onClose = () => {} } = $props();
 
 	function removeStaticPath(route) {
 		return route.split('/').slice(2).join('/');
@@ -43,21 +42,19 @@
 		return groupByParent(filteredData);
 	}
 
-	let query = '';
+	let query = $state('');
 	let searchInput;
-	const searchResults = writable(search(query));
-
-	onMount(() => searchInput?.focus());
-
-	$: $searchResults = search(query);
-	$: resultCount = $searchResults.reduce(
-		(count, groupedResults) => count + groupedResults.subcategories.length,
-		0
+	const searchResults = $derived(search(query));
+	const resultCount = $derived(
+		searchResults.reduce((count, group) => count + group.subcategories.length, 0)
 	);
-	$: statusMessage =
+	const statusMessage = $derived(
 		query.trim().length === 0
 			? `${resultCount} pages available.`
-			: `${resultCount} search ${resultCount === 1 ? 'result' : 'results'} for ${query}.`;
+			: `${resultCount} search ${resultCount === 1 ? 'result' : 'results'} for ${query}.`
+	);
+
+	onMount(() => searchInput?.focus());
 </script>
 
 <div class="card bg-animated relative mt-8 mb-auto w-full max-w-[800px] shadow-xl backdrop-blur-lg">
@@ -91,7 +88,7 @@
 		aria-label="Search results"
 		class="list-nav hide-scrollbar max-h-[480px] overflow-x-auto bg-transparent"
 	>
-		{#each $searchResults as groupedSearchResults (groupedSearchResults.parent)}
+		{#each searchResults as groupedSearchResults (groupedSearchResults.parent)}
 			<div class="text-sm font-bold p-4">{removeDashes(groupedSearchResults.parent)}</div>
 			<ul>
 				{#each groupedSearchResults.subcategories as subcategory (subcategory.route)}
@@ -103,18 +100,19 @@
 						>
 							<div class="flex items-center gap-4">
 								<i class="fa-solid fa-file"></i>
-								<span class="flex-auto font-bold opacity-75">{removeDashes(subcategory.title)}</span
-								>
+								<span class="flex-auto font-bold opacity-75">
+									{removeDashes(subcategory.title)}
+								</span>
 							</div>
-							<span class="hidden md:block text-xs opacity-50"
-								>{removeStaticPath(subcategory.route)}</span
-							>
+							<span class="hidden md:block text-xs opacity-50">
+								{removeStaticPath(subcategory.route)}
+							</span>
 						</BaseAnchor>
 					</li>
 				{/each}
 			</ul>
 		{/each}
-		{#if $searchResults.length === 0}
+		{#if searchResults.length === 0}
 			<div class="p-4">
 				<p class="text-sm">
 					No results found for <code class="code">{query}</code>.

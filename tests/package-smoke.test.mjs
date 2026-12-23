@@ -37,6 +37,7 @@ async function runPnpm(args, options = {}) {
 			cwd: options.cwd || projectRoot,
 			env: {
 				...process.env,
+				...options.env,
 				CI: '1',
 				NO_COLOR: '1',
 				PATH: [
@@ -120,7 +121,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async () => {
 		'--name',
 		'Smoke Docs',
 		'--preset',
-		'minimal',
+		'basic',
 		'--theme',
 		'mono',
 		'--background',
@@ -137,7 +138,21 @@ test('packed package scaffolds a lockfile-valid buildable site', async () => {
 		path.join(targetDir, 'node_modules'),
 		nodeModulesLinkType
 	);
-	await runPnpm(['build'], { cwd: targetDir });
+	for (const basePath of ['', '/smoke-docs']) {
+		await runPnpm(['build'], { cwd: targetDir, env: { BASE_PATH: basePath } });
+
+		const home = await fs.readFile(path.join(targetDir, 'build/index.html'), 'utf8');
+		const guide = await fs.readFile(
+			path.join(targetDir, 'build/content/guides/authoring-content.html'),
+			'utf8'
+		);
+		assert.ok(home.includes(`href="${basePath}/content/welcome"`));
+		assert.ok(guide.includes(`href="${basePath}/css/github.min.css"`));
+		assert.ok(guide.includes(`href="${basePath}/content/guides/authoring-content"`));
+		assert.match(guide, /aria-current="page"/);
+		assert.match(guide, /href="#authoring-content"/);
+		assert.match(guide, /<h1 id="authoring-content">Authoring Content<\/h1>/);
+	}
 
 	const generatedPackage = JSON.parse(
 		await fs.readFile(path.join(targetDir, 'package.json'), 'utf8')
@@ -146,7 +161,8 @@ test('packed package scaffolds a lockfile-valid buildable site', async () => {
 	assert.equal(generatedPackage.name, 'smoke-docs');
 	assert.equal(generatedPackage.private, true);
 	assert.equal(generatedPackage.packageManager, projectPackage.packageManager);
-	assert.deepEqual(generatedPackage.pnpm, projectPackage.pnpm);
+	assert.deepEqual(generatedPackage.imports, projectPackage.imports);
+	assert.deepEqual(generatedPackage.engines, projectPackage.engines);
 	assert.equal(generatedPackage.publishConfig, undefined);
 	assert.equal(generatedPackage.scripts['package:check'], undefined);
 	assert.equal(generatedPackage.scripts['pack:check'], undefined);
@@ -155,5 +171,4 @@ test('packed package scaffolds a lockfile-valid buildable site', async () => {
 	assert.equal(generatedPackage.scripts['test:smoke'], undefined);
 	assert.equal(await exists(path.join(targetDir, 'scripts/check-package.mjs')), false);
 	assert.equal(await exists(path.join(targetDir, 'scripts/check-generated.mjs')), true);
-	assert.equal(await exists(path.join(targetDir, 'build/index.html')), true);
 });

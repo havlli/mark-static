@@ -1,14 +1,14 @@
 <script>
 	import { onDestroy, onMount } from 'svelte';
 	import { afterNavigate, beforeNavigate } from '$app/navigation';
-	import BaseAnchor from '$lib/shared/BaseAnchor.svelte';
-	import { siteName } from '$lib/site-config.js';
+	import BaseAnchor from '#lib/shared/BaseAnchor.svelte';
+	import { siteName } from '#lib/site-config.js';
 	import ImageModal from './ImageModal.svelte';
 
-	export let data;
+	let { data } = $props();
 
 	let imageModal;
-	let isImagePreviewOpen = false;
+	let isImagePreviewOpen = $state(false);
 	let imageTriggers = [];
 
 	const setImagePreviewOpen = (value) => {

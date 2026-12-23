@@ -1,8 +1,7 @@
 <script>
-	import { firstPageRoute } from '$lib/generated/content.js';
-	import BaseAnchor from '$lib/shared/BaseAnchor.svelte';
-	import { docsLabel, homepage, repositoryUrl } from '$lib/site-config.js';
-	import { resolve } from '$app/paths';
+	import { firstPageRoute } from '#lib/generated/content.js';
+	import BaseAnchor from '#lib/shared/BaseAnchor.svelte';
+	import { docsLabel, homepage, repositoryUrl } from '#lib/site-config.js';
 
 	const title = homepage.title || 'Convert Your Markdown Files to Static Site';
 	const description =
@@ -18,10 +17,12 @@
 		<h1 class="h1 !text-4xl md:!text-5xl mb-4">{title}</h1>
 		<p class="text-xl mb-8">{description}</p>
 		<div class="flex flex-wrap justify-center gap-5 relative">
-			<a
-				href={resolve(firstPageRoute)}
-				class="btn bg-primary-400-500-token text-token py-2 px-4 rounded">{primaryLabel}</a
+			<BaseAnchor
+				target={firstPageRoute}
+				classes="btn bg-primary-400-500-token text-token py-2 px-4 rounded"
 			>
+				{primaryLabel}
+			</BaseAnchor>
 			{#if secondaryHref}
 				<BaseAnchor
 					target={secondaryHref}

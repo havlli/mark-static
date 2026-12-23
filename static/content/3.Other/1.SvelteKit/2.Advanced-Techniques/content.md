@@ -8,22 +8,22 @@ SvelteKit supports server-side rendering out of the box. This allows you to pre-
 
 ### Enabling SSR
 
-To enable SSR, configure your SvelteKit project to use a suitable adapter like `@sveltejs/adapter-node`:
+To render pages on a Node.js server at request time, install `@sveltejs/adapter-node` and disable prerendering for those routes.
 
 ```bash
 pnpm add -D @sveltejs/adapter-node
 ```
 
-Update your `svelte.config.js`:
+In `vite.config.js`, pass the adapter to the SvelteKit plugin.
 
 ```js
 import adapter from '@sveltejs/adapter-node';
+import { sveltekit } from '@sveltejs/kit/vite';
+import { defineConfig } from 'vite';
 
-export default {
-	kit: {
-		adapter: adapter()
-	}
-};
+export default defineConfig({
+	plugins: [sveltekit({ adapter: adapter() })]
+});
 ```
 
 ## Fetching Data
@@ -65,11 +65,11 @@ import { writable } from 'svelte/store';
 export const count = writable(0);
 ```
 
-Use the store in a Svelte component:
+The template maps `#lib/*` to `./src/lib/*` in the `imports` field of `package.json`. Use that alias to import the store in a Svelte component.
 
 ```svelte
 <script>
-	import { count } from '$lib/stores.js';
+	import { count } from '#lib/stores.js';
 
 	function increment() {
 		count.update((n) => n + 1);

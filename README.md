@@ -8,6 +8,8 @@ It is built for file-structure CMS style authoring: scaffold a site, choose a st
 
 ## Create a Site
 
+The SvelteKit 3 template requires Node.js 22.17 or newer and uses pnpm 10.
+
 Use the published package CLI to scaffold into the current empty directory:
 
 ```bash

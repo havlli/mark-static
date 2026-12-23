@@ -6,7 +6,7 @@ Welcome to the SvelteKit guide! This guide will help you get started with buildi
 
 Before you begin, make sure you have the following installed:
 
-- Node.js
+- Node.js 22.17 or newer
 - pnpm
 
 ## Setting Up Your SvelteKit Project
@@ -14,7 +14,7 @@ Before you begin, make sure you have the following installed:
 1. **Create a new SvelteKit project**:
 
    ```bash
-   pnpm create svelte@latest my-svelte-project
+   pnpm dlx sv create my-svelte-project
    cd my-svelte-project
    ```
 

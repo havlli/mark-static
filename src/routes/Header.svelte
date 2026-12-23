@@ -1,11 +1,10 @@
 <script>
-	import { onDestroy, onMount } from 'svelte';
-	import { browser } from '$app/environment';
-	import BaseAnchor from '$lib/shared/BaseAnchor.svelte';
-	import { firstPageRoute } from '$lib/generated/content.js';
-	import { docsLabel, repositoryUrl, siteName } from '$lib/site-config.js';
-	import DarkModeToggle from '$lib/shared/ui/DarkModeToggle.svelte';
-	import { isDrawerOpen, isSearchOpen } from '$lib/shared/ui/ui-store.js';
+	import { onMount } from 'svelte';
+	import BaseAnchor from '#lib/shared/BaseAnchor.svelte';
+	import { firstPageRoute } from '#lib/generated/content.js';
+	import { docsLabel, repositoryUrl, siteName } from '#lib/site-config.js';
+	import DarkModeToggle from '#lib/shared/ui/DarkModeToggle.svelte';
+	import { isDrawerOpen, isSearchOpen } from '#lib/shared/ui/ui-store.js';
 
 	const handleKeydown = (event) => {
 		if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
@@ -15,10 +14,10 @@
 	};
 	const handleSearchClick = () => isSearchOpen.set(true);
 
-	if (browser) {
-		onMount(() => document.addEventListener('keydown', handleKeydown));
-		onDestroy(() => document.removeEventListener('keydown', handleKeydown));
-	}
+	onMount(() => {
+		document.addEventListener('keydown', handleKeydown);
+		return () => document.removeEventListener('keydown', handleKeydown);
+	});
 </script>
 
 <header
