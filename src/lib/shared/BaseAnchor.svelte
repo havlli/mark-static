@@ -24,7 +24,7 @@
 		{@render children()}
 	</a>
 {:else}
-	<a {...attributes} href={resolve(target.replace(/^\//, ''))}>
+	<a {...attributes} href={resolve(target === '/' ? '/' : target.slice(1))}>
 		{@render children()}
 	</a>
 {/if}

@@ -1,7 +1,11 @@
 <script>
+	import { getDocs } from '#lib/docs-context.js';
 	import { tick } from 'svelte';
 	import { scale, fade } from 'svelte/transition';
 	import { focusTrap } from '#lib/shared/ui/focus-trap.js';
+
+	const docs = getDocs();
+	const messages = $derived(docs().messages);
 
 	let { onVisibilityChange = () => {} } = $props();
 
@@ -41,7 +45,7 @@
 	<div
 		class="fullscreen"
 		role="dialog"
-		aria-label={alt ? `Image preview: ${alt}` : 'Image preview'}
+		aria-label={alt ? messages.image + ': ' + alt : messages.image}
 		aria-modal="true"
 		tabindex="-1"
 		{@attach focusTrap(close)}
@@ -53,7 +57,7 @@
 		<button
 			type="button"
 			class="close-button"
-			aria-label="Close image preview"
+			aria-label={messages.closeImage}
 			bind:this={closeButton}
 			onclick={close}
 		>

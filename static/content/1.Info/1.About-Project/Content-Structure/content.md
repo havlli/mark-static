@@ -6,7 +6,7 @@ order: 3
 
 # Content Structure
 
-Content lives in `static/content`. The generator scans that tree and turns Markdown files into `/content/...` routes.
+Pass the content folder to `mark-static dev` or `mark-static build`. The default is `docs/`. Standalone projects use `static/content` by default. A root `index.md` or `README.md` becomes the homepage.
 
 ## Direct Markdown Pages
 
@@ -30,7 +30,7 @@ This produces routes like:
 
 ## Folder Landing Pages
 
-Use `index.md` when a folder should also be a page:
+Use `index.md` or `README.md` when a folder should also be a page:
 
 ```txt
 static/content/
@@ -58,6 +58,8 @@ Inside `content.md`, local image references resolve relative to that folder:
 ```md
 ![API request flow](diagram.png)
 ```
+
+Use relative links like `[Options](../reference.md#options)` to target the rendered page. Builds check local links and anchors. Only referenced assets from published pages are copied from the content tree. Raw Markdown and draft-only files stay out of the output.
 
 ## Ordering and Slugs
 

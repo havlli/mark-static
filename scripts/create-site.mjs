@@ -3,16 +3,15 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import readline from 'node:readline/promises';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { writeContentManifest, slugify } from './generate-content.mjs';
+import { slugify } from './generate-content.mjs';
+import { deployTargets, setup } from './deploy.mjs';
+import { createStandalone, eject, defaultContentDir } from './standalone.mjs';
 
 const execFileAsync = promisify(execFile);
 const scriptPath = fileURLToPath(import.meta.url);
 const projectRoot = path.resolve(path.dirname(scriptPath), '..');
-const presetsRoot = path.join(projectRoot, 'presets/content');
-const defaultContentDir = 'static/content';
-const defaultPackageManager = 'pnpm@10.28.0';
 
 const contentPresets = {
 	minimal: 'One starter page with the basic authoring model.',
@@ -31,30 +30,6 @@ const backgroundPresets = {
 	grid: 'Subtle documentation grid.',
 	none: 'No decorative background.'
 };
-
-const deployTargets = {
-	'github-pages': 'GitHub Pages project site.',
-	netlify: 'Netlify or another root-hosted static site.',
-	vercel: 'Vercel static deployment.',
-	static: 'Plain static files from pnpm build.'
-};
-
-const includedDotfileEntries = new Set([
-	'.github',
-	'.gitignore',
-	'.npmrc',
-	'.prettierignore',
-	'.prettierrc'
-]);
-const excludedRootEntries = new Set([
-	'.git',
-	'.svelte-kit',
-	'build',
-	'node_modules',
-	'package',
-	'presets',
-	'tests'
-]);
 
 const knownFlags = new Set([
 	'background',
@@ -189,15 +164,41 @@ function formatChoices(choices) {
 
 function helpText() {
 	return `Usage:
+  mark-static dev [directory] [--port 5173] [--host localhost]
+  mark-static build [directory] [--out-dir build] [--base /docs]
+  mark-static check [directory]
+  mark-static preview [--legacy]
+  mark-static migrate [project] [--dry-run | --apply | --rollback]
+  mark-static override <header|sidebar|search> [--list]
+  mark-static setup <github-pages|netlify|vercel|static> [directory] [--dry-run]
+  mark-static eject <target> [--from directory] [--deploy target]
+  mark-static export [directory] --out-dir <target>
   mark-static <directory> [options]
   mark-static create <directory> [options]
   mark-static init [directory] [options]
 
 Commands:
+  dev                Preview Markdown with live reload (defaults to ./docs).
+  build              Generate a static site from Markdown (defaults to ./docs).
+                     Both support --name, --include-drafts, --theme, --background,
+                     --config <file> and --no-config.
+  check              Validate content, assets and links.
+  generate           Write the standalone content manifest.
+  preview            Serve the built site. Use --legacy to try a standalone site live.
+  migrate            Inspect a standalone site. Only --apply or --rollback writes changes.
+                     Use --accept-customizations after reviewing app edits.
+                     Use --package <tarball> for an unreleased local build.
+  override           Create one editable Svelte wrapper in theme/components.
+  setup              Generate deployment configuration in the current project.
+                     Use --base to override the deployment path, --config or
+                     --no-config to choose which project settings to load.
+  eject, export      Copy a managed site into an empty standalone SvelteKit project.
+                     Supports --from, --config, --no-config, --name, --theme,
+                     --background, --base and --deploy (defaults to static).
   create             Scaffold a new site in a target directory.
   init               Scaffold into the current empty directory by default.
 
-Options:
+Scaffold options:
   --name <name>              Site name.
   --description <text>       Site description.
   --package-name <name>      Package name. Defaults to the target directory name.
@@ -333,58 +334,6 @@ function booleanFlagPair(flags, positiveFlag, negativeFlag) {
 	return undefined;
 }
 
-async function ensureEmptyTarget(targetDir) {
-	const resolvedTarget = path.resolve(targetDir);
-	await fs.mkdir(path.dirname(resolvedTarget), { recursive: true });
-
-	try {
-		const entries = await fs.readdir(resolvedTarget);
-		if (entries.length > 0) {
-			throw new Error(`Target directory is not empty: ${resolvedTarget}`);
-		}
-	} catch (error) {
-		if (error.code !== 'ENOENT') throw error;
-	}
-
-	return resolvedTarget;
-}
-
-async function copyProjectTemplate(targetDir) {
-	const targetInsideSource = path.relative(projectRoot, targetDir);
-
-	await fs.cp(projectRoot, targetDir, {
-		recursive: true,
-		filter(source) {
-			const relativePath = path.relative(projectRoot, source);
-			if (!relativePath) return true;
-
-			if (
-				targetInsideSource &&
-				!targetInsideSource.startsWith('..') &&
-				!path.isAbsolute(targetInsideSource) &&
-				(relativePath === targetInsideSource ||
-					relativePath.startsWith(`${targetInsideSource}${path.sep}`))
-			) {
-				return false;
-			}
-
-			const [rootEntry] = relativePath.split(path.sep);
-			if (rootEntry.startsWith('.') && !includedDotfileEntries.has(rootEntry)) return false;
-
-			return !excludedRootEntries.has(rootEntry);
-		}
-	});
-}
-
-async function copyContentPreset(targetDir, preset) {
-	const presetDir = path.join(presetsRoot, preset);
-	const contentDir = path.join(targetDir, defaultContentDir);
-
-	await fs.rm(contentDir, { recursive: true, force: true });
-	await fs.mkdir(path.dirname(contentDir), { recursive: true });
-	await fs.cp(presetDir, contentDir, { recursive: true });
-}
-
 function createConfig({
 	siteName,
 	description,
@@ -419,204 +368,6 @@ function createConfig({
 			secondaryLabel: 'View on GitHub'
 		}
 	};
-}
-
-function jsString(value) {
-	return `'${value
-		.replace(/\\/g, '\\\\')
-		.replace(/'/g, "\\'")
-		.replace(/\r/g, '\\r')
-		.replace(/\n/g, '\\n')}'`;
-}
-
-async function writeSiteConfig(targetDir, config) {
-	const contents = `export default {
-\tsite: {
-\t\tname: ${jsString(config.site.name)},
-\t\tdescription: ${jsString(config.site.description)},
-\t\tdocsLabel: ${jsString(config.site.docsLabel)},
-\t\trepositoryUrl: ${jsString(config.site.repositoryUrl)},
-\t\tbasePath: ${jsString(config.site.basePath)},
-\t\tlanguage: ${jsString(config.site.language)}
-\t},
-\tcontent: {
-\t\tdir: ${jsString(config.content.dir)}
-\t},
-\ttheme: {
-\t\tskeleton: ${jsString(config.theme.skeleton)},
-\t\tpreset: ${jsString(config.theme.preset)},
-\t\tbackground: ${jsString(config.theme.background)}
-\t},
-\thomepage: {
-\t\ttitle: ${jsString(config.homepage.title)},
-\t\tdescription: ${jsString(config.homepage.description)},
-\t\tprimaryLabel: ${jsString(config.homepage.primaryLabel)},
-\t\tsecondaryLabel: ${jsString(config.homepage.secondaryLabel)}
-\t}
-};
-`;
-	await fs.writeFile(path.join(targetDir, 'markstatic.config.js'), contents);
-}
-
-async function updatePackageJson(targetDir, { packageName, description }) {
-	const packageFile = path.join(targetDir, 'package.json');
-	const packageJson = JSON.parse(await fs.readFile(packageFile, 'utf8'));
-
-	packageJson.name = packageName;
-	packageJson.description = description;
-	packageJson.private = true;
-	packageJson.packageManager ||= defaultPackageManager;
-	delete packageJson.license;
-	delete packageJson.homepage;
-	delete packageJson.repository;
-	delete packageJson.bugs;
-	delete packageJson.keywords;
-	delete packageJson.files;
-	delete packageJson.bin;
-	delete packageJson.publishConfig;
-	delete packageJson.scripts?.['create-site'];
-	delete packageJson.scripts?.['package:check'];
-	delete packageJson.scripts?.['pack:check'];
-	delete packageJson.scripts?.['release:check'];
-	delete packageJson.scripts?.['release:dry-run'];
-	delete packageJson.scripts?.prepack;
-	delete packageJson.scripts?.prepublishOnly;
-	delete packageJson.scripts?.test;
-	delete packageJson.scripts?.['test:smoke'];
-
-	await fs.writeFile(packageFile, `${JSON.stringify(packageJson, null, '\t')}\n`);
-}
-
-async function removeScaffoldOnlyFiles(targetDir) {
-	await fs.rm(path.join(targetDir, 'scripts/create-site.mjs'), { force: true });
-	await fs.rm(path.join(targetDir, 'scripts/check-package.mjs'), { force: true });
-	await fs.rm(path.join(targetDir, 'tests'), { recursive: true, force: true });
-}
-
-async function writeProjectDotfiles(targetDir) {
-	await fs.writeFile(
-		path.join(targetDir, '.gitignore'),
-		`.DS_Store
-node_modules
-/build
-/.svelte-kit
-/package
-.env
-.env.*
-!.env.example
-vite.config.js.timestamp-*
-vite.config.ts.timestamp-*
-
-/.idea
-/.vscode
-`
-	);
-
-	await fs.writeFile(path.join(targetDir, '.npmrc'), 'engine-strict=true\n');
-}
-
-async function writeGeneratedReadme(targetDir, { siteName, deployTarget }) {
-	const deployNotes = {
-		'github-pages':
-			'This site is configured for GitHub Pages. The production base path is set in `markstatic.config.js`, and `.github/workflows/deploy.yml` publishes the `build` directory.',
-		netlify:
-			'This site includes `netlify.toml` with `pnpm build` and `build` as the publish directory.',
-		vercel:
-			'This site includes `vercel.json` with `pnpm build` and `build` as the output directory.',
-		static:
-			'This site builds plain static files into `build`. Upload that directory to any static host.'
-	};
-
-	const contents = `# ${siteName}
-
-## Start
-
-Use Node.js 22.17 or newer and pnpm 10.
-
-\`\`\`bash
-pnpm install
-pnpm dev
-\`\`\`
-
-## Add Content
-
-Drop Markdown files into \`static/content\`.
-
-\`\`\`txt
-static/content/
-  01.Getting Started.md
-  02.Guides/
-    index.md
-    01.Installation.md
-\`\`\`
-
-Use numeric prefixes for ordering. They are removed from URLs.
-
-Use frontmatter when a page needs custom metadata:
-
-\`\`\`md
----
-title: Installation
-description: Install and configure the project.
-slug: install
----
-
-# Installation
-\`\`\`
-
-## Configure
-
-- Site settings: \`markstatic.config.js\`
-- Theme overrides: \`src/custom-theme.css\`
-- Regenerate content data: \`pnpm generate\`
-- Check docs before publishing: \`pnpm docs:check\`
-
-## Commands
-
-\`\`\`bash
-pnpm dev
-pnpm docs:check
-pnpm build
-pnpm preview
-\`\`\`
-
-## Deployment
-
-${deployNotes[deployTarget]}
-`;
-
-	await fs.writeFile(path.join(targetDir, 'README.md'), contents);
-}
-
-async function applyDeployTarget(targetDir, deployTarget) {
-	if (deployTarget === 'github-pages') return;
-
-	await fs.rm(path.join(targetDir, '.github'), { recursive: true, force: true });
-
-	if (deployTarget === 'netlify') {
-		await fs.writeFile(
-			path.join(targetDir, 'netlify.toml'),
-			`[build]
-command = "pnpm build"
-publish = "build"
-`
-		);
-	}
-
-	if (deployTarget === 'vercel') {
-		await fs.writeFile(
-			path.join(targetDir, 'vercel.json'),
-			`${JSON.stringify(
-				{
-					buildCommand: 'pnpm build',
-					outputDirectory: 'build',
-					framework: null
-				},
-				null,
-				'\t'
-			)}\n`
-		);
-	}
 }
 
 async function runProjectCommand(command, args, targetDir, label) {
@@ -657,6 +408,16 @@ async function installDependencies(targetDir) {
 }
 
 export async function scaffold(argv = process.argv.slice(2)) {
+	const [action, ...args] = argv;
+	if (!args.some((arg) => ['--help', '-h', '-v', '--version'].includes(arg))) {
+		if (action === 'setup') return setup(args);
+		if (action === 'eject' || action === 'export') return eject(args);
+		if (action === 'migrate') return (await import('./migrate.mjs')).migrate(args);
+		if (action === 'override') return (await import('./project.mjs')).override(args);
+		if (['dev', 'build', 'check', 'generate', 'preview'].includes(action)) {
+			return (await import('./run-site.mjs')).runSite(action, args);
+		}
+	}
 	const { command, flags, positional } = parseArgs(argv);
 	assertKnownFlags(flags);
 
@@ -777,7 +538,7 @@ export async function scaffold(argv = process.argv.slice(2)) {
 			['Commit', yesNo(shouldCreateInitialCommit)]
 		]);
 
-		const targetDir = await ensureEmptyTarget(targetInput);
+		const targetDir = path.resolve(targetInput);
 
 		logStep('Writing project files');
 		const config = createConfig({
@@ -789,15 +550,7 @@ export async function scaffold(argv = process.argv.slice(2)) {
 			deployTarget
 		});
 
-		await copyProjectTemplate(targetDir);
-		await copyContentPreset(targetDir, contentPreset);
-		await writeSiteConfig(targetDir, config);
-		await updatePackageJson(targetDir, { packageName, description });
-		await removeScaffoldOnlyFiles(targetDir);
-		await writeProjectDotfiles(targetDir);
-		await writeGeneratedReadme(targetDir, { siteName, deployTarget });
-		await applyDeployTarget(targetDir, deployTarget);
-		await writeContentManifest({ rootDir: targetDir, contentDir: defaultContentDir });
+		await createStandalone(targetDir, { config, packageName, deployTarget, contentPreset });
 		logSuccess('Project files written.');
 
 		if (shouldInitializeGit) {
@@ -831,9 +584,7 @@ export async function scaffold(argv = process.argv.slice(2)) {
 	}
 }
 
-const entryUrl = process.argv[1] ? pathToFileURL(path.resolve(process.argv[1])).href : '';
-
-if (import.meta.url === entryUrl) {
+if (process.argv[1] && scriptPath === (await fs.realpath(process.argv[1]))) {
 	scaffold().catch((error) => {
 		console.error(error.message);
 		process.exitCode = 1;

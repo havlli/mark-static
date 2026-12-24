@@ -6,15 +6,16 @@ order: 1
 
 # Overview
 
-**mark-static** turns a folder of Markdown files into a static SvelteKit documentation site. It is built around a file-structure CMS workflow: create a site, drop Markdown into `static/content`, and let the generator build navigation, routes, breadcrumbs, and search data.
-
-The intended published-package flow is scaffold-first:
+**mark-static** turns Markdown into a searchable static documentation site. Start with an existing folder and Node.js 22.17 or newer.
 
 ```bash
-pnpm dlx mark-static@latest init
+npx mark-static dev ./docs
+npx mark-static build ./docs
 ```
 
-The CLI writes a complete documentation project with pnpm, Svelte 5, SvelteKit 3, Tailwind CSS 4, Skeleton 4, Markdown rendering, search, theme variables, static deployment settings, and documentation validation. It can also install dependencies, initialize Git, and create an initial commit when requested.
+The preview reloads as you edit. The build writes a static site to `build/`. Install `mark-static` as a development dependency to pin the renderer in your project's lockfile.
+
+You can [set up deployment](../Create-a-Site/content.md#set-up-deployment) at any time. To own the full SvelteKit app, [export your current site](../Create-a-Site/content.md#export-your-current-site) or run `pnpm dlx mark-static@latest init` in an empty directory for a fresh scaffold.
 
 ## What Gets Generated
 
@@ -43,3 +44,4 @@ Common generated files:
 - [Create a Site](/content/info/about-project/create-a-site)
 - [Content Structure](/content/info/about-project/content-structure)
 - [Configuration and Theming](/content/info/about-project/configuration-and-theming)
+- [Versions, Languages and Plugins](../Versions-Languages-and-Plugins/content.md)

@@ -6,7 +6,9 @@ order: 4
 
 # Configuration and Theming
 
-Site-level settings live in `markstatic.config.js`. Scaffolded sites use this file for identity, content location, deployment base path, and high-level theme choices.
+Site-level settings live in `markstatic.config.js`. Managed sites can use the same file as standalone scaffolds. Omit `content.dir` to use `docs/` in a managed site.
+
+The managed CLI reads configuration from the working directory. Select another file with `--config path/to/project.mjs`. Its directory becomes the base for configured content and theme paths. Restart the preview after changing the config. Only use config, plugins and Svelte components you trust. Use `--no-config` to skip all three. See [Versions, Languages and Plugins](../Versions-Languages-and-Plugins/content.md) to add another documentation release, translate the interface or extend the build.
 
 ```js
 export default {
@@ -65,11 +67,11 @@ Background choices:
 - `grid`
 - `none`
 
-These options are intentionally small. They make first setup fast while still leaving a stable CSS token layer for custom design work.
+Try `npx mark-static dev --theme forest --background grid` to override the configured choices for one run. Set `theme.skeleton` to an installed Skeleton palette such as `wintry` or `pine`.
 
 ## Custom Theme Overrides
 
-Default design tokens are defined in `src/theme.css`. Project-specific changes belong in `src/custom-theme.css` so users can override only what they need.
+For managed sites, put your CSS in `theme/custom.css`. In a standalone scaffold, use `src/custom-theme.css` to override tokens from `src/theme.css`. Migrated sites keep the original custom CSS and load `theme/custom.css` last.
 
 Common tokens:
 
@@ -91,9 +93,30 @@ body {
 }
 ```
 
+## Managed component overrides
+
+Run `npx mark-static override --list` to see the available wrappers. For example, `npx mark-static override header` creates `theme/components/Header.svelte`. The command protects existing files.
+
+```svelte
+<script>
+	let { children, site, href } = $props();
+</script>
+
+<a href={href('/')}>{site.name} home</a>
+{@render children()}
+```
+
+Keep `children()` to include the packaged component, or omit it to supply your own. All overrides receive `site` and a deployment-aware `href(route)` helper.
+
+- `header` receives `firstPageRoute`, `openMenu` and `openSearch`.
+- `sidebar` receives `navigation` and `onNavigate`.
+- `search` receives `searchIndex` and `onClose`. Use a heading with `id="site-search-title"` to label the dialog.
+
+The managed dev server watches CSS and components under `theme/`. Delete a wrapper to return to the default.
+
 ## Validation
 
-Run this before publishing:
+For managed sites run `npx mark-static check`. In a scaffold, use the project script.
 
 ```bash
 pnpm docs:check

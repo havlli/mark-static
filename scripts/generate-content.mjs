@@ -1,13 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import GithubSlugger from 'github-slugger';
-import matter from 'gray-matter';
+import { extractHeadings, parseMarkdown } from '../src/lib/markdown/metadata.js';
+import { planEditions } from './editions.mjs';
+import { loadPlugins, runPlugins } from './plugins.mjs';
 import siteConfig from '../markstatic.config.js';
 
-const CONTENT_FILE = 'content.md';
-const INDEX_FILE = 'index.md';
-const PAGE_CONTENT_FILES = new Set([CONTENT_FILE, INDEX_FILE]);
+const landingNames = ['content.md', 'index.md', 'readme.md'];
 const DEFAULT_CONTENT_DIR = siteConfig.content?.dir ?? 'static/content';
 const DEFAULT_OUTPUT_FILE = 'src/lib/generated/content.js';
 
@@ -24,14 +23,14 @@ export function titleFromSegment(segment) {
 	return stripOrderPrefix(segment).replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-export function slugify(value) {
+export function slugify(value, unicode = false) {
 	const slug = stripOrderPrefix(value)
 		.normalize('NFKD')
 		.replace(/[\u0300-\u036f]/g, '')
 		.replace(/['’]/g, '')
 		.replace(/&/g, ' and ')
 		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, '-')
+		.replace(unicode ? /[^\p{L}\p{N}\p{M}]+/gu : /[^a-z0-9]+/g, '-')
 		.replace(/^-+|-+$/g, '');
 
 	return slug || 'untitled';
@@ -47,7 +46,7 @@ function toPosixPath(value) {
 }
 
 function encodePathSegment(segment) {
-	return encodeURIComponent(segment).replace(/%20/g, '%20');
+	return encodeURIComponent(segment);
 }
 
 async function exists(filePath) {
@@ -59,22 +58,20 @@ async function exists(filePath) {
 	}
 }
 
-async function findDirectoryContentPath(absolutePath) {
-	const contentPath = path.join(absolutePath, CONTENT_FILE);
-	if (await exists(contentPath)) return contentPath;
-
-	const indexPath = path.join(absolutePath, INDEX_FILE);
-	if (await exists(indexPath)) return indexPath;
-
-	return null;
+async function readDirectory({ directories }, directory) {
+	if (directories.has(directory)) return directories.get(directory);
+	const entries = await fs.readdir(directory, { withFileTypes: true });
+	directories.set(directory, entries);
+	return entries;
 }
 
-function isMarkdownPageFile(entry) {
-	return (
-		entry.isFile() &&
-		entry.name.toLowerCase().endsWith('.md') &&
-		!PAGE_CONTENT_FILES.has(entry.name.toLowerCase())
-	);
+async function findLanding(context, directory) {
+	const entries = await readDirectory(context, directory);
+	for (const name of landingNames) {
+		const file = entries.find((entry) => entry.isFile() && entry.name.toLowerCase() === name);
+		if (file) return path.join(directory, file.name);
+	}
+	return null;
 }
 
 function normalizeFrontmatter(data, sourcePath) {
@@ -99,6 +96,12 @@ function normalizeFrontmatter(data, sourcePath) {
 			throw new Error(`${sourcePath}: frontmatter "slug" must be a string`);
 		}
 		frontmatter.slug = data.slug.trim();
+	}
+
+	if (data.translationKey !== undefined) {
+		if (typeof data.translationKey !== 'string' || !data.translationKey.trim())
+			throw new Error(sourcePath + ': frontmatter "translationKey" must be a non-empty string');
+		frontmatter.translationKey = data.translationKey.trim();
 	}
 
 	if (data.order !== undefined) {
@@ -150,52 +153,41 @@ function plainTextFromMarkdown(markdown) {
 		.trim();
 }
 
-function extractHeadings(markdown) {
-	const headings = [];
-	const slugger = new GithubSlugger();
-	const headingPattern = /^(#{1,6})\s+(.+?)\s*#*\s*$/gm;
-	const searchableMarkdown = removeCodeBlocks(markdown);
-	let match;
-
-	while ((match = headingPattern.exec(searchableMarkdown)) !== null) {
-		const title = match[2].replace(/\s+#*$/, '').trim();
-
-		headings.push({
-			depth: match[1].length,
-			id: slugger.slug(title),
-			title
-		});
-	}
-
-	return headings;
+async function readDocument(context, file) {
+	const { contentRoot, documents, stats } = context;
+	if (documents.has(file)) return documents.get(file);
+	const source = toPosixPath(path.relative(contentRoot, file));
+	const markdown = await runPlugins(
+		context,
+		'transformMarkdown',
+		await fs.readFile(file, 'utf8'),
+		source
+	);
+	const { content: body, data } = parseMarkdown(markdown);
+	const document = {
+		body,
+		frontmatter: normalizeFrontmatter(data, source),
+		headings: extractHeadings(body),
+		searchText: plainTextFromMarkdown(body)
+	};
+	if (stats) stats.parsed++;
+	documents.set(file, document);
+	return document;
 }
 
-function firstHeading(markdown) {
-	return extractHeadings(markdown).find((heading) => heading.depth === 1)?.title;
-}
-
-async function readNodeDescriptor(contentRoot, absolutePath, segment, fallbackOrder) {
-	const stats = await fs.stat(absolutePath);
-	const isFile = stats.isFile();
-	const contentPath = isFile ? absolutePath : await findDirectoryContentPath(absolutePath);
-	const hasContent = Boolean(contentPath);
+async function readNodeDescriptor(context, absolutePath, segment, fallbackOrder, isFile) {
+	const contentPath = isFile ? absolutePath : await findLanding(context, absolutePath);
 	const sourceSegment = isFile ? segment.replace(/\.md$/i, '') : segment;
-	let body = '';
-	let frontmatter = {};
-
-	if (hasContent) {
-		const fileContent = await fs.readFile(contentPath, 'utf8');
-		const parsed = matter(fileContent);
-		body = parsed.content;
-		frontmatter = normalizeFrontmatter(
-			parsed.data,
-			toPosixPath(path.relative(contentRoot, contentPath))
-		);
-	}
-
-	const title = frontmatter.title || firstHeading(body) || titleFromSegment(sourceSegment);
+	let document = contentPath && (await readDocument(context, contentPath));
+	// A draft landing page can have public children. Keep its metadata private.
+	if (document?.frontmatter.draft && !context.includeDrafts) document = null;
+	const { frontmatter = {}, headings = [], body, searchText } = document ?? {};
+	const title =
+		frontmatter.title ||
+		headings.find((heading) => heading.depth === 1)?.title ||
+		titleFromSegment(sourceSegment);
 	const order = frontmatter.order ?? orderFromSegment(sourceSegment, fallbackOrder);
-	const slug = slugify(frontmatter.slug || sourceSegment);
+	const slug = slugify(frontmatter.slug || sourceSegment, context.unicodeSlugs).normalize('NFC');
 
 	return {
 		absolutePath,
@@ -203,7 +195,9 @@ async function readNodeDescriptor(contentRoot, absolutePath, segment, fallbackOr
 		body,
 		contentPath,
 		frontmatter,
-		hasContent,
+		headings,
+		hasContent: Boolean(document),
+		searchText,
 		isFile,
 		order,
 		segment,
@@ -213,16 +207,31 @@ async function readNodeDescriptor(contentRoot, absolutePath, segment, fallbackOr
 	};
 }
 
-async function readChildDescriptors(contentRoot, absolutePath) {
-	const entries = await fs.readdir(absolutePath, { withFileTypes: true });
-	const pageEntries = entries.filter((entry) => entry.isDirectory() || isMarkdownPageFile(entry));
+async function readChildDescriptors(context, absolutePath, landing) {
+	const { excluded } = context;
+	const entries = await readDirectory(context, absolutePath);
+	const pageEntries = entries.filter((entry) => {
+		const file = path.join(absolutePath, entry.name);
+		if (entry.name.startsWith('.') || entry.name === 'node_modules' || excluded.has(file))
+			return false;
+		if (entry.isDirectory()) return true;
+		return entry.isFile() && /\.md$/i.test(entry.name) && file !== landing;
+	});
 	const descriptors = await Promise.all(
 		pageEntries.map((entry, index) =>
-			readNodeDescriptor(contentRoot, path.join(absolutePath, entry.name), entry.name, index + 1)
+			readNodeDescriptor(
+				context,
+				path.join(absolutePath, entry.name),
+				entry.name,
+				index + 1,
+				entry.isFile()
+			)
 		)
 	);
 
-	return descriptors.sort((a, b) => a.order - b.order || collator.compare(a.title, b.title));
+	return descriptors
+		.filter((item) => !item.isFile || item.hasContent)
+		.sort((a, b) => a.order - b.order || collator.compare(a.title, b.title));
 }
 
 function assertUniqueSiblingSlugs(descriptors, parentPath) {
@@ -245,6 +254,7 @@ function createSearchEntry(page) {
 
 	return {
 		id: page.id,
+		edition: page.edition,
 		title: page.title,
 		section: breadcrumb[0] || page.title,
 		category: breadcrumb.length > 1 ? breadcrumb[breadcrumb.length - 2] : '',
@@ -272,8 +282,9 @@ function findFirstPageRoute(node) {
 }
 
 async function readNavigationNode(descriptor, context, parent) {
-	const nextSlugSegments = [...parent.slugSegments, descriptor.slug];
-	const slugPath = nextSlugSegments.join('/');
+	const nextSlugSegments = descriptor.home ? [] : [...parent.slugSegments, descriptor.slug];
+	const { prefix } = context.edition;
+	const slugPath = [prefix, ...nextSlugSegments].filter(Boolean).join('/');
 	const sourcePath = toPosixPath(path.relative(context.contentRoot, descriptor.absolutePath));
 	const sourceContentPath = descriptor.contentPath
 		? toPosixPath(path.relative(context.contentRoot, descriptor.contentPath))
@@ -288,9 +299,8 @@ async function readNavigationNode(descriptor, context, parent) {
 		.map(encodePathSegment)
 		.join('/');
 	const assetsBase = encodedAssetPath ? `/content/${encodedAssetPath}` : '/content';
-	const route = `/content/${slugPath}`;
-	const isPageIncluded =
-		descriptor.hasContent && !(descriptor.frontmatter.draft && !context.includeDrafts);
+	const route = !slugPath ? '/' : `/content/${slugPath}`;
+	const isPageIncluded = descriptor.hasContent;
 	const breadcrumb = [
 		...parent.breadcrumb,
 		{ title: descriptor.title, slug: descriptor.slug, route: isPageIncluded ? route : null }
@@ -298,7 +308,7 @@ async function readNavigationNode(descriptor, context, parent) {
 
 	const children = [];
 	const node = {
-		id: slugPath,
+		id: slugPath || '/',
 		title: descriptor.title,
 		slug: descriptor.slug,
 		slugPath,
@@ -310,9 +320,11 @@ async function readNavigationNode(descriptor, context, parent) {
 	};
 
 	if (isPageIncluded) {
-		const headings = extractHeadings(descriptor.body);
+		const { headings } = descriptor;
 		const page = {
-			id: slugPath,
+			edition: prefix,
+			translationKey: descriptor.frontmatter.translationKey || nextSlugSegments.join('/') || '/',
+			id: slugPath || '/',
 			title: descriptor.title,
 			description: descriptor.frontmatter.description || '',
 			tags: descriptor.frontmatter.tags || [],
@@ -325,18 +337,27 @@ async function readNavigationNode(descriptor, context, parent) {
 			order: descriptor.order,
 			breadcrumb,
 			headings,
-			searchText: plainTextFromMarkdown(descriptor.body),
+			searchText: descriptor.searchText,
 			frontmatter: descriptor.frontmatter
 		};
 
+		if (context.keys?.has(page.translationKey))
+			throw new Error(
+				sourceContentPath +
+					': Duplicate translationKey "' +
+					page.translationKey +
+					'" also used by ' +
+					context.keys.get(page.translationKey)
+			);
+		context.keys?.set(page.translationKey, sourceContentPath);
+		await runPlugins(context, 'validatePage', page, sourceContentPath);
 		context.pages.push(page);
-	} else {
-		node.route = null;
+		context.bodies?.set(route, descriptor.body);
 	}
 
 	const childDescriptors = descriptor.isFile
 		? []
-		: await readChildDescriptors(context.contentRoot, descriptor.absolutePath);
+		: await readChildDescriptors(context, descriptor.absolutePath, descriptor.contentPath);
 	assertUniqueSiblingSlugs(childDescriptors, sourcePath || context.contentRoot);
 
 	for (const childDescriptor of childDescriptors) {
@@ -361,26 +382,53 @@ export async function createContentManifest(options = {}) {
 		throw new Error(`Content directory does not exist: ${contentRoot}`);
 	}
 
+	const config = options.config ?? siteConfig;
+	const { editions: planned, excluded } = await planEditions(
+		config,
+		contentRoot,
+		options.excludeDir
+	);
 	const context = {
 		contentRoot,
+		excluded,
+		unicodeSlugs: Boolean(config.locales),
+		plugins: await loadPlugins(config.plugins, options.pluginRoot ?? projectRoot),
 		includeDrafts,
+		directories: options.cache?.directories ?? new Map(),
+		documents: options.cache?.documents ?? new Map(),
+		stats: options.stats,
+		bodies: options.bodies,
 		pages: []
 	};
 
-	const rootDescriptors = await readChildDescriptors(contentRoot, contentRoot);
-	assertUniqueSiblingSlugs(rootDescriptors, contentRoot);
+	const editions = [];
+	for (const { root, ...edition } of planned) {
+		context.edition = edition;
+		// A flat preview (--no-config) may contain all translations in one tree.
+		context.keys = config.locales || config.versions ? new Map() : null;
+		const start = context.pages.length;
+		const landing = await findLanding(context, root);
+		const rootDescriptors = await readChildDescriptors(context, root, landing);
+		assertUniqueSiblingSlugs(rootDescriptors, root);
 
-	const navigation = [];
-	for (const descriptor of rootDescriptors) {
-		const node = await readNavigationNode(descriptor, context, {
-			breadcrumb: [],
-			slugSegments: []
-		});
-		if (node) navigation.push(node);
-	}
+		if (landing) {
+			const home = await readNodeDescriptor(context, landing, path.basename(landing), 0, true);
+			rootDescriptors.unshift({ ...home, home: true });
+		}
+		const navigation = [];
+		for (const descriptor of rootDescriptors) {
+			const node = await readNavigationNode(descriptor, context, {
+				breadcrumb: [],
+				slugSegments: []
+			});
+			if (node) navigation.push(node);
+		}
 
-	if (context.pages.length === 0) {
-		throw new Error(`No Markdown content pages were found in ${contentRoot}`);
+		if (context.pages.length > start) {
+			editions.push({ ...edition, navigation, firstPageRoute: context.pages[start].route });
+		} else if (!edition.prefix) {
+			throw new Error('No Markdown content pages were found in ' + root);
+		}
 	}
 
 	const seenSlugPaths = new Set();
@@ -400,7 +448,8 @@ export async function createContentManifest(options = {}) {
 		generatedAt: new Date(0).toISOString(),
 		contentDir: toPosixPath(path.relative(projectRoot, contentRoot)),
 		firstPageRoute: context.pages[0].route,
-		navigation,
+		editions,
+		navigation: editions[0].navigation,
 		pages: context.pages,
 		searchIndex: context.pages.map(createSearchEntry)
 	};
@@ -410,12 +459,16 @@ export async function writeContentManifest(options = {}) {
 	const projectRoot = path.resolve(options.rootDir || defaultProjectRoot);
 	const outputFile = path.resolve(projectRoot, options.outputFile || DEFAULT_OUTPUT_FILE);
 	const manifest = await createContentManifest(options);
-	const contents = `export const contentManifest = ${JSON.stringify(manifest, null, 2)};\n\nexport const navigation = contentManifest.navigation;\nexport const pages = contentManifest.pages;\nexport const pagesBySlugPath = Object.fromEntries(pages.map((page) => [page.slugPath, page]));\nexport const pagesByRoute = Object.fromEntries(pages.map((page) => [page.route, page]));\nexport const searchIndex = contentManifest.searchIndex;\nexport const firstPageRoute = contentManifest.firstPageRoute;\n`;
+	const contents = manifestModule(manifest);
 
 	await fs.mkdir(path.dirname(outputFile), { recursive: true });
 	await fs.writeFile(outputFile, contents);
 
 	return { manifest, outputFile };
+}
+
+export function manifestModule(manifest) {
+	return `export const contentManifest = ${JSON.stringify({ ...manifest, navigation: undefined }, null, 2)};\n\nexport const navigation = contentManifest.editions[0].navigation;\ncontentManifest.navigation = navigation;\nexport const pages = contentManifest.pages;\nexport const pagesBySlugPath = Object.fromEntries(pages.map((page) => [page.slugPath, page]));\nexport const pagesByRoute = Object.fromEntries(pages.map((page) => [page.route, page]));\nexport const searchIndex = contentManifest.searchIndex;\nexport const firstPageRoute = contentManifest.firstPageRoute;\n`;
 }
 
 if (scriptPath === path.resolve(process.argv[1] || '')) {

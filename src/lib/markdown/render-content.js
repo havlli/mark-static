@@ -6,39 +6,28 @@ import { findAll } from 'domutils';
 import { render } from 'dom-serializer';
 import sanitizeHtml from 'sanitize-html';
 import GithubSlugger from 'github-slugger';
-import matter from 'gray-matter';
+import { headingTitle, parseMarkdown } from './metadata.js';
 
-const hasUrlScheme = (value) => /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(value);
-const isHashUrl = (value) => value.startsWith('#');
-const isProtocolRelativeUrl = (value) => value.startsWith('//');
-const isRootRelativeUrl = (value) => value.startsWith('/');
-const isRelativeUrl = (value) =>
-	value && !hasUrlScheme(value) && !isHashUrl(value) && !isProtocolRelativeUrl(value);
+export function isExternalUrl(url) {
+	return /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(url);
+}
 
-const prefixBase = (basePath, value) => `${basePath}${value}`;
-
-const rewriteStaticResourceUrls = (html, page, basePath) => {
+function rewriteResources(html, resolveResource) {
 	const document = parseDocument(html);
 	const resources = findAll(
 		(element) => element.attribs && (element.attribs.src || element.attribs.href),
 		document.children
 	);
 
-	resources.forEach((resource) => {
-		if (resource.attribs.src && isRelativeUrl(resource.attribs.src)) {
-			resource.attribs.src = isRootRelativeUrl(resource.attribs.src)
-				? prefixBase(basePath, resource.attribs.src)
-				: `${basePath}${page.assetsBase}/${resource.attribs.src}`;
-			resource.attribs.loading = resource.attribs.loading || 'lazy';
-		}
-
-		if (resource.attribs.href && isRootRelativeUrl(resource.attribs.href)) {
-			resource.attribs.href = prefixBase(basePath, resource.attribs.href);
-		}
-	});
+	for (const { attribs } of resources) {
+		const key = attribs.src ? 'src' : 'href';
+		const url = attribs[key];
+		if (key === 'src') attribs.loading = 'lazy';
+		attribs[key] = resolveResource(url, key, attribs);
+	}
 
 	return render(document);
-};
+}
 
 const sanitizeRenderedMarkdown = (html) =>
 	sanitizeHtml(html, {
@@ -104,7 +93,7 @@ const createRenderer = () => {
 	const slugger = new GithubSlugger();
 
 	renderer.heading = function ({ tokens, depth }) {
-		const title = tokens.map((token) => token.text || token.raw || '').join(' ');
+		const title = headingTitle(tokens);
 		const id = slugger.slug(title);
 		return `<h${depth} id="${id}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
 	};
@@ -122,10 +111,16 @@ const marked = new Marked(
 	})
 );
 
-export async function renderMarkdownContent(markdown, page, basePath = '') {
-	const { content: markdownBody } = matter(markdown);
-	const html = await marked.parse(markdownBody, { renderer: createRenderer() });
-	const sanitizedHtml = sanitizeRenderedMarkdown(html);
+export async function renderMarkdownBody(body, resolveResource) {
+	const html = await marked.parse(body, { renderer: createRenderer() });
+	return rewriteResources(sanitizeRenderedMarkdown(html), resolveResource);
+}
 
-	return rewriteStaticResourceUrls(sanitizedHtml, page, basePath);
+export async function renderMarkdownContent(markdown, page, basePath = '') {
+	return renderMarkdownBody(parseMarkdown(markdown).content, (url, key) => {
+		if (isExternalUrl(url)) return url;
+		if (url.startsWith('/')) return basePath + url;
+		if (key === 'src' && !url.startsWith('#')) return `${basePath}${page.assetsBase}/${url}`;
+		return url;
+	});
 }

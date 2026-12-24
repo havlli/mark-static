@@ -1,4 +1,4 @@
-import config from '../../markstatic.config.js';
+import config from 'virtual:mark-static/config';
 
 export const siteConfig = config;
 export const site = config.site ?? {};

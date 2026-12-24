@@ -14,7 +14,7 @@ try {
 	if (error.code !== 'ENOENT') throw error;
 }
 
-await writeContentManifest({ rootDir: projectRoot, contentDir: 'static/content' });
+await writeContentManifest({ rootDir: projectRoot });
 
 const after = await fs.readFile(generatedFile, 'utf8');
 

@@ -1,33 +1,13 @@
 import { error } from '@sveltejs/kit';
-import { asset, resolve } from '$app/paths';
-import { pages, pagesBySlugPath } from '#lib/generated/content.js';
-import { renderMarkdownContent } from '#lib/markdown/render-content.js';
+import { pages, pagesBySlugPath } from 'virtual:mark-static/content';
+import html from 'virtual:mark-static/pages';
 
-export async function load({ params, fetch }) {
+export function load({ params }) {
 	const page = pagesBySlugPath[params.slug];
-
-	if (!page) {
-		error(404, 'Not Found');
-	}
-
-	const response = await fetch(asset(page.contentFile.slice(1)));
-
-	if (!response.ok) {
-		error(404, 'Not Found');
-	}
-
-	const markdown = await response.text();
-	const basePath = resolve('/').slice(0, -1);
-	const content = await renderMarkdownContent(markdown, page, basePath);
-
-	return {
-		content,
-		page
-	};
+	if (!page || !html.has(page.route)) error(404, 'Not Found');
+	return { content: html.get(page.route), page };
 }
 
 export function entries() {
-	return pages.map((page) => ({
-		slug: page.slugPath
-	}));
+	return pages.filter((page) => page.route !== '/').map((page) => ({ slug: page.slugPath }));
 }

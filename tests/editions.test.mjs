@@ -1,0 +1,214 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { compileDocs, createDocsCompiler } from '../scripts/compile-docs.mjs';
+import { createReader } from '../src/lib/editions.js';
+
+async function fixture(t, files, config) {
+	const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mark-static-editions-'));
+	t.after(() => fs.rm(rootDir, { recursive: true, force: true }));
+	for (const [name, contents] of Object.entries(files)) {
+		const file = path.join(rootDir, name);
+		await fs.mkdir(path.dirname(file), { recursive: true });
+		await fs.writeFile(file, contents);
+	}
+	return { rootDir, contentDir: 'docs', basePath: '/guide', includeDrafts: false, config };
+}
+
+test('versions and locales scope search, navigation, relative links and assets', async (t) => {
+	const options = await fixture(
+		t,
+		{
+			'docs/index.md': '# Home',
+			'docs/install.md': '# Install',
+			'docs/new.md': '# New feature',
+			'docs/cs/index.md': '# Domů',
+			'docs/cs/instalace.md':
+				'---\ntranslationKey: install\n---\n# Instalace\n\n[Domů](./)\n\n![Obrázek](logo.png)',
+			'docs/cs/logo.png': 'cs',
+			'docs/v1/index.md': '# Old',
+			'docs/v1/install.md': '# Old install',
+			'docs/v1/cs/index.md': '# Starší verze\n\n[English](../install.md)\n\n![Obrázek](logo.png)',
+			'docs/v1/cs/logo.png': 'old',
+			'docs/v1/cs/draft.md': '---\ndraft: true\n---\n# SECRET',
+			'docs/ar/تثبيت.md': '---\ntranslationKey: install\n---\n# تثبيت'
+		},
+		{
+			versions: ['latest', { id: 'v1', label: '1.x' }],
+			locales: ['en', { id: 'cs', label: 'Česky', messages: { search: 'Najít' } }, 'ar']
+		}
+	);
+	const { manifest, errors, html, assets } = await compileDocs(options);
+	assert.deepEqual(errors, []);
+	assert.deepEqual([...assets.keys()], ['cs/logo.png', 'v1/cs/logo.png']);
+	assert.match(html.get('/content/cs/instalace'), /href="\/guide\/content\/cs"/);
+	assert.match(html.get('/content/v1/cs'), /href="\/guide\/content\/v1\/install"/);
+	assert.match(html.get('/content/v1/cs'), /src="\/guide\/content\/v1\/cs\/logo.png"/);
+	assert.doesNotMatch(JSON.stringify(manifest), /SECRET|draft\.md/);
+	assert.equal(manifest.pages.length, 9);
+	assert.deepEqual(
+		manifest.editions.map((item) => item.prefix),
+		['', 'cs', 'ar', 'v1', 'v1/cs']
+	);
+	const reader = createReader(manifest, 'Manual');
+	assert.equal(reader().messages.documentation, 'Manual');
+	const view = (route) => reader(manifest.pages.find((item) => item.route === route));
+	const cs = view('/content/cs/instalace');
+	assert.equal(cs.messages.search, 'Najít');
+	assert.equal(cs.messages.documentation, 'Dokumentace');
+	assert.equal(cs.messages.onThisPage, 'Na této stránce');
+	assert.deepEqual(
+		cs.navigation.map((item) => item.title),
+		['Domů', 'Instalace']
+	);
+	assert.deepEqual(
+		cs.searchIndex.map((item) => item.title),
+		['Domů', 'Instalace']
+	);
+	assert.equal(cs.versions[1].route, '/content/v1/cs');
+	assert.equal(cs.versions[1].matched, false);
+	assert.equal(cs.languages[0].route, '/content/install');
+	assert.equal(cs.languages[2].route, '/content/ar/تثبيت');
+	assert.equal(view('/content/ar/تثبيت').edition.direction, 'rtl');
+	assert.equal(view('/content/ar/تثبيت').versions[1].route, '/content/v1/install');
+	assert.equal(view('/content/v1/install').languages.length, 2);
+	assert.equal(view('/content/new').languages[1].matched, false);
+	assert.equal(reader().firstPageRoute, '/');
+	assert.equal(reader().searchIndex.length, 3);
+});
+
+test('existing sites keep their slug rules until they opt into localized paths', async (t) => {
+	const options = await fixture(t, { 'docs/01.API 日本語.md': '# API' });
+	const original = await compileDocs(options);
+	assert.equal(original.manifest.firstPageRoute, '/content/api');
+	const localized = await compileDocs({ ...options, config: { locales: ['ja'] } });
+	assert.equal(localized.manifest.firstPageRoute, '/content/api-日本語');
+});
+
+test('named default roots preserve URLs and changes update available translations', async (t) => {
+	const options = await fixture(
+		t,
+		{
+			'docs/en/index.md': '# Home',
+			'docs/en/guide.md': '# Guide\n\n[Home](./)',
+			'docs/old/en/index.md': '# Archive',
+			'docs/old/de/index.md': '---\ndraft: true\n---\n# Entwurf',
+			'docs/ignored.md': '# Unconfigured'
+		},
+		{
+			versions: ['current', { id: 'v1', dir: 'old' }],
+			locales: [{ id: 'en', dir: 'en' }, 'de']
+		}
+	);
+	const compile = createDocsCompiler(options);
+	const { manifest, html } = await compile();
+	assert.deepEqual(
+		manifest.pages.map((item) => item.route),
+		['/', '/content/guide', '/content/v1']
+	);
+	assert.match(html.get('/content/guide'), /href="\/guide\/"/);
+	const file = path.join(options.rootDir, 'docs/old/de/index.md');
+	await fs.writeFile(file, '# Startseite');
+	const next = await compile([file]);
+	assert.equal(next.stats.parsed, 1);
+	assert.equal(next.manifest.editions.at(-1).prefix, 'v1/de');
+	assert.deepEqual(next.manifest, (await compileDocs(options)).manifest);
+});
+
+test('invalid roots, language tags, duplicate translation keys and ambiguous routes fail early', async (t) => {
+	const options = await fixture(t, {
+		'docs/index.md': '# Home',
+		'docs/de/index.md': '# Start',
+		'docs/archive/index.md': '# Old'
+	});
+	const compile = (config) => compileDocs({ ...options, config });
+	for (const [config, expected] of [
+		[{ versions: [] }, /non-empty array/],
+		[{ locales: ['en', 'en'] }, /Duplicate/],
+		[{ versions: ['latest', { id: 'old', dir: '..' }] }, /Invalid directory/],
+		[{ locales: ['en', 'de_DE'] }, /Invalid locale/],
+		[{ locales: [{ id: 'en', direction: 'auto' }] }, /Invalid direction/],
+		[{ locales: [{ id: 'en', messages: { bad: {} } }] }, /message strings/],
+		[{ versions: ['current', 'missing'] }, /Missing version/],
+		[{ versions: ['latest', 'de'], locales: ['en', 'de'] }, /overlap/],
+		[{ versions: ['latest', { id: 'de', dir: 'archive' }], locales: ['en', 'de'] }, /overlap/]
+	])
+		await assert.rejects(compile(config), expected);
+	await fs.symlink(options.rootDir, path.join(options.rootDir, 'docs/fr'), 'junction');
+	await assert.rejects(compile({ locales: ['en', 'fr'] }), /regular directory/);
+	const extra = path.join(options.rootDir, 'docs/extra.md');
+	await fs.writeFile(extra, '---\ntranslationKey: /\n---\n# Duplicate');
+	await assert.rejects(compile({ locales: ['en', 'de'] }), /Duplicate translationKey/);
+	await fs.writeFile(extra, '---\ntranslationKey: 123\n---\n# Invalid');
+	await assert.rejects(compile({}), /translationKey.*string/);
+	await fs.writeFile(extra, '---\nslug: de\n---\n# Collision');
+	await assert.rejects(compile({ locales: ['en', 'de'] }), /Duplicate page slug path/);
+});
+
+test('ordered async local and package plugins feed checks, search and sanitized HTML', async (t) => {
+	const options = await fixture(
+		t,
+		{
+			'docs/index.md': '# {{title}}\n\n[Go](de/index.md#start)',
+			'docs/de/index.md': '# {{title}}\n\n![Diagram](logo.png)',
+			'docs/de/logo.png': 'image',
+			'docs/draft.md': '---\ndraft: true\n---\n# Draft',
+			'plugins/title.mjs':
+				'export default { async transformMarkdown(md, {locale, options}) { return md.replace("{{title}}", options[locale]); } }',
+			'node_modules/@docs/check/package.json':
+				'{"name":"@docs/check","type":"module","main":"index.js","version":"1.0.0"}',
+			'node_modules/@docs/check/index.js': [
+				'export default {',
+				'  transformMarkdown(md, { file, version }) { return md.replace("Anfang", "Start") + "\\n\\n" + version + " " + file + "\\n\\n<script>alert(1)</script>"; },',
+				'  async validatePage(page) { if (!["Home", "Start"].includes(page.title)) return "Unexpected title"; page.title = "Mutated"; }',
+				'}'
+			].join('\n')
+		},
+		{
+			versions: ['stable'],
+			locales: ['en', 'de'],
+			plugins: [
+				{
+					use: './plugins/title.mjs',
+					options: { en: 'Home', de: 'Anfang', secret: 'SERVER_ONLY' }
+				},
+				'@docs/check'
+			]
+		}
+	);
+	const compile = createDocsCompiler(options);
+	const { manifest, html, errors } = await compile();
+	assert.deepEqual(errors, []);
+	assert.equal(manifest.pages[1].title, 'Start');
+	assert.match(manifest.searchIndex[1].searchText, /stable de\/index.md/);
+	assert.doesNotMatch(JSON.stringify(manifest), /SERVER_ONLY|Mutated/);
+	assert.match(html.get('/'), /href="\/guide\/content\/de#start"/);
+	assert.doesNotMatch(html.get('/content/de'), /<script|alert/);
+	assert.deepEqual((await compile()).stats, { parsed: 0, rendered: 0 });
+	const file = path.join(options.rootDir, 'docs/de/index.md');
+	await fs.writeFile(file, '# Invalid');
+	await assert.rejects(
+		compile([file]),
+		/de\/index.md: @docs\/check validatePage: Unexpected title/
+	);
+	await fs.writeFile(file, '# {{title}}');
+	assert.deepEqual((await compile([file])).errors, []);
+});
+
+test('malformed plugin declarations and hook errors identify their source', async (t) => {
+	const options = await fixture(t, {
+		'docs/index.md': '# Home',
+		'plugins/bad.mjs': 'export default { transformMarkdown() { return 1; } }',
+		'plugins/noop.mjs': 'export default {}'
+	});
+	const compile = (plugins) => compileDocs({ ...options, config: { plugins } });
+	await assert.rejects(compile('bad'), /plugins must be an array/);
+	await assert.rejects(compile(['./plugins/../outside.js']), /Expected an installed plugin/);
+	await assert.rejects(compile(['./plugins/noop.mjs']), /Cannot load plugin .+noop.mjs/);
+	await assert.rejects(
+		compile(['./plugins/bad.mjs']),
+		/index.md: .+bad.mjs transformMarkdown: Expected a Markdown string/
+	);
+});

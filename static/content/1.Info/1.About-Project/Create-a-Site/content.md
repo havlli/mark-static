@@ -1,12 +1,78 @@
 ---
 title: Create a Site
-description: Scaffold a new documentation site from the package or from a local checkout.
+description: Preview a Markdown folder, build a static site or scaffold a standalone project.
 order: 2
 ---
 
 # Create a Site
 
-Use Node.js 22.17 or newer and pnpm 10. Run the package CLI in an empty directory.
+## Start with Markdown
+
+Use Node.js 22.17 or newer. Run these commands from the parent of your Markdown folder.
+
+```bash
+npx mark-static dev ./docs
+npx mark-static build ./docs
+```
+
+The preview uses a temporary application directory. The source files stay where they are. Publish `build/` on a static host. For a deployment under `/my-docs`, use `--base /my-docs`. Select a different output directory with `--out-dir site`.
+
+The dev server reuses parsed Markdown and rendered pages between edits. It updates navigation and search, checks links and refreshes the preview. Use `npx mark-static check` to validate your content before building.
+
+## Upgrade a standalone site
+
+From the root of an existing pnpm scaffold, inspect the migration plan and preview the packaged renderer.
+
+```bash
+pnpm dlx mark-static@latest migrate
+pnpm dlx mark-static@latest preview --legacy
+```
+
+The plan is read-only. The preview loads your content, config, static assets and custom CSS. Check any reported Svelte, Vite or script changes. Your original source stays on disk. Move custom UI into [theme overrides](../Configuration-and-Theming/content.md#managed-component-overrides) to use it with the managed renderer.
+
+Stop the preview, then run `pnpm dlx mark-static@latest migrate --apply`. Add `--accept-customizations` only after reviewing reported changes. The CLI installs the renderer and verifies a production build. Continue using `pnpm dev`, `pnpm docs:check` and `pnpm build`.
+
+Keep the local `.mark-static-migration/` backup to undo the switch with `pnpm exec mark-static migrate --rollback`. Rollback preserves content edits and stops if the package or lockfile has changed since migration. Once you are happy with the switch, commit your package and lockfile. Upgrade the renderer later with `pnpm add -D -E mark-static@latest`.
+
+## Export your current site
+
+To maintain your own SvelteKit app, export the site to a new or empty directory outside your Markdown and theme directories.
+
+```bash
+npx mark-static eject ../docs-app
+cd ../docs-app
+pnpm install --frozen-lockfile
+pnpm docs:check
+pnpm build
+```
+
+The original project stays in place. The copy has its own dependencies and lockfile. Edit Markdown and referenced assets in `static/content/`, settings in `markstatic.config.js` and exported overrides in `src/lib/theme/`. The copy includes draft sources and draft assets. They stay out of the default production build. Review the source before sharing it.
+
+Use `--from ./handbook` to choose another folder. The equivalent `export` command accepts a source folder and `--out-dir`.
+
+```bash
+npx mark-static export ./handbook --out-dir ../handbook-app --deploy netlify
+```
+
+## Set up deployment
+
+Run setup at the repository root. Preview the configuration before writing it.
+
+```bash
+npx mark-static setup github-pages --dry-run
+npx mark-static setup github-pages
+```
+
+- `github-pages` creates `.github/workflows/deploy.yml`. Select GitHub Actions as your Pages source. The workflow runs on pushes to `main` or on manual dispatch and reads the deployment path from GitHub.
+- `netlify` creates `netlify.toml`. Connect the repository in Netlify.
+- `vercel` creates `vercel.json`. Import the repository in Vercel and select Node.js 24.
+- `static` prints a build command. Publish the resulting `build/` directory on any static host.
+
+Setup writes only the selected provider file. If you have an existing file, use `--dry-run` to inspect any differences. Standalone projects use their build script. Managed sites use the local CLI or a version-pinned `npx` command. To select a different content directory or deployment path, use a command such as `npx mark-static setup netlify ./handbook --base /`.
+
+## Scaffold a standalone app
+
+To own and customize the application source, use pnpm 10 in an empty directory.
 
 ```bash
 pnpm dlx mark-static@latest init

@@ -1,5 +1,9 @@
 <script>
+	import { getDocs } from '#lib/docs-context.js';
 	import { onMount } from 'svelte';
+
+	const docs = getDocs();
+	const messages = $derived(docs().messages);
 
 	let isDark = $state(false);
 	const svgPath = {
@@ -23,7 +27,7 @@
 <button
 	type="button"
 	class={['lightswitch-track', { 'dark-mode': isDark }]}
-	aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+	aria-label={isDark ? messages.light : messages.dark}
 	aria-pressed={isDark}
 	onclick={() => setDarkMode(!isDark)}
 >
@@ -37,6 +41,7 @@
 <style>
 	.lightswitch-track {
 		position: relative;
+		direction: ltr;
 		display: inline-flex;
 		width: 2.5rem;
 		height: 1.25rem;

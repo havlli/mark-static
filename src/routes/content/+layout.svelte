@@ -1,5 +1,9 @@
 <script>
+	import { getDocs } from '#lib/docs-context.js';
 	import SidebarLeft from '#lib/shared/sidebar/Sidebar.svelte';
+
+	const docs = getDocs();
+	const messages = $derived(docs().messages);
 
 	let { children } = $props();
 </script>
@@ -8,7 +12,7 @@
 	href="#page"
 	class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-md focus:bg-primary-500 focus:px-4 focus:py-2 focus:text-white"
 >
-	Skip to content
+	{messages.skip}
 </a>
 <aside class="w-auto h-full hidden lg:block">
 	<SidebarLeft />

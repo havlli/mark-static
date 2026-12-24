@@ -1,9 +1,8 @@
 <script>
 	import { tick } from 'svelte';
-	import { navigation } from '#lib/generated/content.js';
 	import { mapSectionToIcon } from '#lib/shared/sidebar/sidebar-icon-mapper.js';
 
-	let { currentTile = $bindable() } = $props();
+	let { navigation, messages, currentTile = $bindable() } = $props();
 
 	const getTabId = (id) => `sidebar-section-tab-${id}`;
 	const getPanelId = (id) => `sidebar-section-panel-${id}`;
@@ -51,8 +50,8 @@
 	};
 </script>
 
-<div class="border-r border-gray-500/20 w-20">
-	<nav class="p-2" aria-label="Content sections">
+<div class="border-e border-gray-500/20 w-20">
+	<nav class="p-2" aria-label={messages.sections}>
 		<div class="flex flex-col items-center gap-2" role="tablist" aria-orientation="vertical">
 			{#each navigation as tile (tile.id)}
 				<button

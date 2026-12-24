@@ -1,9 +1,13 @@
 <script>
+	import { getDocs } from '#lib/docs-context.js';
 	import { onDestroy, onMount } from 'svelte';
 	import { afterNavigate, beforeNavigate } from '$app/navigation';
 	import BaseAnchor from '#lib/shared/BaseAnchor.svelte';
 	import { siteName } from '#lib/site-config.js';
 	import ImageModal from './ImageModal.svelte';
+
+	const docs = getDocs();
+	const messages = $derived(docs().messages);
 
 	let { data } = $props();
 
@@ -17,7 +21,7 @@
 
 	const getImageLabel = (image) => {
 		const alt = image.alt?.trim();
-		return alt ? `Open image preview: ${alt}` : 'Open image preview';
+		return alt ? messages.openImage + ': ' + alt : messages.openImage;
 	};
 
 	const registerImageListeners = () => {
@@ -72,7 +76,10 @@
 <ImageModal bind:this={imageModal} onVisibilityChange={setImagePreviewOpen} />
 
 <div inert={isImagePreviewOpen} aria-hidden={isImagePreviewOpen ? 'true' : undefined}>
-	<nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-2 text-sm opacity-75">
+	<nav
+		aria-label={messages.breadcrumb}
+		class="flex flex-wrap items-center gap-2 text-sm opacity-75"
+	>
 		{#each data.page.breadcrumb as item, index (`${item.route ?? item.title}-${index}`)}
 			{#if index > 0}
 				<span>/</span>
@@ -148,14 +155,14 @@
 
 	:global(.page-content ul) {
 		list-style-type: disc;
-		margin-left: 2rem;
-		padding-left: 0;
+		margin-inline-start: 2rem;
+		padding-inline-start: 0;
 	}
 
 	:global(.page-content ol) {
 		list-style-type: decimal;
-		margin-left: 2rem;
-		padding-left: 0;
+		margin-inline-start: 2rem;
+		padding-inline-start: 0;
 		font-family: sans-serif;
 		line-height: 1.6;
 	}
@@ -166,13 +173,14 @@
 	}
 
 	:global(.page-content blockquote) {
-		@apply border-l-4 border-gray-400 pl-4 italic my-4;
+		@apply border-s-4 border-gray-400 ps-4 italic my-4;
 	}
 
 	:global(.page-content pre) {
 		@apply pre bg-gray-500/15 text-gray-200 border-gray-400/25 border p-4 rounded-lg mb-4 overflow-x-auto;
 		@apply text-gray-950 dark:text-gray-200;
 		font-size: 0.85em;
+		direction: ltr;
 	}
 
 	:global(.page-content pre code) {
@@ -193,7 +201,7 @@
 	}
 
 	:global(.page-content thead > tr) {
-		@apply text-left;
+		@apply text-start;
 	}
 
 	:global(.page-content tr > th) {

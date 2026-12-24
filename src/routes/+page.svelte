@@ -1,39 +1,53 @@
 <script>
-	import { firstPageRoute } from '#lib/generated/content.js';
-	import BaseAnchor from '#lib/shared/BaseAnchor.svelte';
-	import { docsLabel, homepage, repositoryUrl } from '#lib/site-config.js';
+	import { getDocs } from '#lib/docs-context.js';
+	import DocsLayout from './content/+layout.svelte';
+	import ArticleLayout from './content/[...slug]/+layout.svelte';
+	import Article from './content/[...slug]/+page.svelte';
 
-	const title = homepage.title || 'Convert Your Markdown Files to Static Site';
-	const description =
-		homepage.description || 'Dynamic Markdown to static site generator with SvelteKit.';
-	const primaryLabel = homepage.primaryLabel || docsLabel;
+	import { firstPageRoute } from 'virtual:mark-static/content';
+	import BaseAnchor from '#lib/shared/BaseAnchor.svelte';
+	import { homepage, repositoryUrl } from '#lib/site-config.js';
+
+	const docs = getDocs();
+	const messages = $derived(docs().messages);
+
+	let { data } = $props();
+	const title = $derived(homepage.title || messages.homeTitle);
+	const description = $derived(homepage.description || messages.homeDescription);
+	const primaryLabel = $derived(homepage.primaryLabel || messages.documentation);
 	const secondaryHref = homepage.secondaryHref || repositoryUrl;
-	const secondaryLabel = homepage.secondaryLabel || 'View on GitHub';
+	const secondaryLabel = $derived(homepage.secondaryLabel || messages.viewSource);
 </script>
 
-<main class="container h-full mx-auto flex justify-center items-center">
-	<section class="py-16 text-center max-w-[700px] p-3 relative">
-		<section class="animated-bg w-[10rem] h-[10rem] md:w-[20rem] md:h-[20rem]"></section>
-		<h1 class="h1 !text-4xl md:!text-5xl mb-4">{title}</h1>
-		<p class="text-xl mb-8">{description}</p>
-		<div class="flex flex-wrap justify-center gap-5 relative">
-			<BaseAnchor
-				target={firstPageRoute}
-				classes="btn bg-primary-400-500-token text-token py-2 px-4 rounded"
-			>
-				{primaryLabel}
-			</BaseAnchor>
-			{#if secondaryHref}
+{#if data.page}
+	<DocsLayout>
+		<ArticleLayout><Article {data} /></ArticleLayout>
+	</DocsLayout>
+{:else}
+	<main class="container h-full mx-auto flex justify-center items-center">
+		<section class="py-16 text-center max-w-[700px] p-3 relative">
+			<section class="animated-bg w-[10rem] h-[10rem] md:w-[20rem] md:h-[20rem]"></section>
+			<h1 class="h1 !text-4xl md:!text-5xl mb-4">{title}</h1>
+			<p class="text-xl mb-8">{description}</p>
+			<div class="flex flex-wrap justify-center gap-5 relative">
 				<BaseAnchor
-					target={secondaryHref}
-					classes="btn bg-gray-800 dark:bg-gray-600 text-white py-2 px-4 rounded"
+					target={firstPageRoute}
+					classes="btn bg-primary-400-500-token text-token py-2 px-4 rounded"
 				>
-					{secondaryLabel}
+					{primaryLabel}
 				</BaseAnchor>
-			{/if}
-		</div>
-	</section>
-</main>
+				{#if secondaryHref}
+					<BaseAnchor
+						target={secondaryHref}
+						classes="btn bg-gray-800 dark:bg-gray-600 text-white py-2 px-4 rounded"
+					>
+						{secondaryLabel}
+					</BaseAnchor>
+				{/if}
+			</div>
+		</section>
+	</main>
+{/if}
 
 <style>
 	.animated-bg {

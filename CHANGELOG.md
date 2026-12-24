@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.3.0 - 2026-12-24
+
+### Added
+
+- Added `mark-static dev [directory]` and `mark-static build [directory]` for existing Markdown folders, with live reload and a package-managed SvelteKit application.
+- Added a read-only migration plan, live standalone preview, verified migration and rollback for pnpm scaffolds. The CLI flags changes to app files and scripts before switching renderers.
+- Added managed site configuration, theme and background flags, CSS overrides and optional Svelte wrappers for the header, sidebar and search dialog.
+- Added `mark-static setup` to generate GitHub Pages, Netlify and Vercel configuration independently of scaffolding. Preview changes with `--dry-run`.
+- Added `mark-static eject` and its `export` alias to create a self-contained SvelteKit project from an existing Markdown site, including drafts, referenced assets and theme overrides.
+- Added documentation versions and languages with separate navigation and search. Use `translationKey` to match equivalent pages across versions and languages.
+- Added language and version switchers, English, German and Czech interface text, configurable translations, text direction and alternate language links.
+- Added trusted local and npm plugins with async Markdown transforms and page validation across managed and standalone builds.
+
+### Changed
+
+- The development server reuses parsed Markdown, rendered HTML and staged content assets across edits. It rechecks links and updates navigation and search as pages change.
+- Added root and nested README and index pages. Relative Markdown links now resolve to published pages and anchors. Production builds reject unresolved local links.
+
+### Security
+
+- Removed raw Markdown and unreferenced content assets from static output. Rebuild existing sites with the new renderer to benefit from draft isolation.
+
 ## 0.2.0 - 2026-12-23
 
 ### Changed

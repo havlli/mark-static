@@ -1,6 +1,18 @@
+<script module>
+	import { contentManifest } from 'virtual:mark-static/content';
+	import { createReader } from '#lib/editions.js';
+	import { site } from '#lib/site-config.js';
+
+	const read = createReader(contentManifest, site.docsLabel);
+</script>
+
 <script>
 	import '../app.css';
 	import { onMount } from 'svelte';
+	import ThemeSlot from '#lib/shared/ThemeSlot.svelte';
+	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
+	import { setDocs } from '#lib/docs-context.js';
 	import Header from './Header.svelte';
 	import SearchModal from './SearchModal.svelte';
 	import SidebarLeft from '#lib/shared/sidebar/Sidebar.svelte';
@@ -10,6 +22,15 @@
 	import { focusTrap } from '#lib/shared/ui/focus-trap.js';
 
 	let { children } = $props();
+	const docs = $derived(read(page.data.page));
+	setDocs(() => docs);
+	const { firstPageRoute, searchIndex, messages, edition, languages, versions } = $derived(docs);
+	const alternates = $derived(languages.filter((item) => item.matched));
+	$effect(() => {
+		document.documentElement.lang = edition.locale;
+		document.documentElement.dir = edition.direction;
+	});
+
 	const isModalOpen = $derived($isSearchOpen || $isDrawerOpen);
 
 	const closeSearch = () => isSearchOpen.set(false);
@@ -47,6 +68,18 @@
 	});
 </script>
 
+<svelte:head>
+	{#if alternates.length > 1}
+		{#each alternates as item (item.locale)}
+			<link
+				rel="alternate"
+				hreflang={item.locale}
+				href={resolve(item.route === '/' ? '/' : item.route.slice(1))}
+			/>
+		{/each}
+	{/if}
+</svelte:head>
+
 <DarkModeResolver />
 {#if $isSearchOpen}
 	<div
@@ -60,7 +93,9 @@
 		onclick={closeSearchFromBackdrop}
 		onkeydown={closeSearchFromBackdropKeydown}
 	>
-		<SearchModal onClose={closeSearch} />
+		<ThemeSlot name="SearchModal" {edition} {messages} {searchIndex} onClose={closeSearch}>
+			<SearchModal onClose={closeSearch} />
+		</ThemeSlot>
 	</div>
 {/if}
 {#if $isDrawerOpen}
@@ -68,7 +103,7 @@
 		<button
 			type="button"
 			class="modal-backdrop absolute inset-0"
-			aria-label="Close navigation"
+			aria-label={messages.closeMenu}
 			tabindex="-1"
 			onclick={closeDrawer}
 		></button>
@@ -83,11 +118,11 @@
 		>
 			<div class="flex h-full flex-col">
 				<div class="flex items-center justify-between border-b border-gray-500/20 p-3">
-					<h2 id="mobile-navigation-title" class="font-bold">Navigation</h2>
+					<h2 id="mobile-navigation-title" class="font-bold">{messages.navigation}</h2>
 					<button
 						type="button"
 						class="btn-icon hover:variant-soft-primary"
-						aria-label="Close navigation"
+						aria-label={messages.closeMenu}
 						onclick={closeDrawer}
 					>
 						<i class="fa-solid fa-xmark"></i>
@@ -101,7 +136,18 @@
 	</div>
 {/if}
 <div class="contents" inert={isModalOpen} aria-hidden={isModalOpen ? 'true' : undefined}>
-	<Header />
+	<ThemeSlot
+		name="Header"
+		{edition}
+		{messages}
+		{versions}
+		{languages}
+		{firstPageRoute}
+		openSearch={() => isSearchOpen.set(true)}
+		openMenu={() => isDrawerOpen.set(true)}
+	>
+		<Header />
+	</ThemeSlot>
 	<div class="flex-auto w-full h-full pt-[74px] flex overflow-hidden">
 		{@render children()}
 	</div>

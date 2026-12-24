@@ -88,6 +88,8 @@ test('prints help without scaffolding a project', async () => {
 
 	assert.match(stdout, /Usage:/);
 	assert.match(stdout, /mark-static init/);
+	assert.match(stdout, /mark-static setup/);
+	assert.match(stdout, /mark-static eject/);
 	assert.match(stdout, /--install, --no-install/);
 	assert.match(stdout, /--git, --no-git/);
 	assert.match(stdout, /--git-commit, --no-git-commit/);
@@ -111,8 +113,13 @@ test('published package contains the scaffold CLI template payload', async () =>
 	assert.equal(files.has('.github/workflows/deploy.yml'), true);
 	assert.equal(files.has('.github/workflows/ci.yml'), false);
 	assert.equal(files.has('scripts/create-site.mjs'), true);
+	assert.equal(files.has('scripts/deploy.mjs'), true);
+	assert.equal(files.has('scripts/standalone.mjs'), true);
 	assert.equal(files.has('scripts/check-generated.mjs'), true);
 	assert.equal(files.has('scripts/generate-content.mjs'), true);
+	assert.equal(files.has('scripts/editions.mjs'), true);
+	assert.equal(files.has('scripts/plugins.mjs'), true);
+	assert.equal(files.has('src/hooks.server.js'), true);
 	assert.equal(files.has('scripts/check-package.mjs'), true);
 	assert.equal(files.has('CHANGELOG.md'), true);
 	assert.equal(files.has('LICENSE'), true);
@@ -170,7 +177,7 @@ test('scaffolds a clean generated site with provider config', async () => {
 	assert.equal(packageJson.packageManager, 'pnpm@10.28.0');
 	assert.equal(packageJson.pnpm?.overrides?.cookie, undefined);
 	assert.equal(packageJson.imports['#lib/*'], './src/lib/*');
-	assert.match(packageJson.devDependencies['@sveltejs/kit'], /^\^3\./);
+	assert.match(packageJson.dependencies['@sveltejs/kit'], /^\^3\./);
 	assert.equal(packageJson.license, undefined);
 	assert.equal(packageJson.homepage, undefined);
 	assert.equal(packageJson.repository, undefined);
@@ -316,4 +323,269 @@ test('rejects conflicting post-scaffold flags', async () => {
 		runCli([path.join(fixture, 'no-git-commit'), '--yes', '--no-git', '--git-commit']),
 		/Cannot use --no-git and --git-commit together/
 	);
+});
+
+test('dev and build reject invalid inputs without scaffolding or overwriting user files', async (t) => {
+	const cwd = await createFixture();
+	t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+	await assert.rejects(runCli(['dev', 'missing'], { cwd }), /Markdown directory not found/);
+	await assert.rejects(runCli(['build', '--bogus'], { cwd }), /Unknown option/);
+	assert.deepEqual(await fs.readdir(cwd), []);
+	await fs.mkdir(path.join(cwd, 'docs'));
+	await fs.writeFile(path.join(cwd, 'docs/README.md'), '# Notes');
+	await fs.mkdir(path.join(cwd, 'build'));
+	await fs.writeFile(path.join(cwd, 'build/user.txt'), 'keep');
+	await assert.rejects(runCli(['build'], { cwd }), /Output directory is not empty/);
+	await assert.rejects(runCli(['build', '--out-dir', 'docs'], { cwd }), /Output directory/);
+	assert.equal(await fs.readFile(path.join(cwd, 'build/user.txt'), 'utf8'), 'keep');
+	assert.equal(await fs.readFile(path.join(cwd, 'docs/README.md'), 'utf8'), '# Notes');
+});
+
+test('validates project themes, resolves config-relative paths and can skip project code', async (t) => {
+	const cwd = await createFixture();
+	t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+	await fs.mkdir(path.join(cwd, 'nested/notes'), { recursive: true });
+	await fs.writeFile(path.join(cwd, 'nested/notes/README.md'), '# Notes');
+	await fs.writeFile(
+		path.join(cwd, 'nested/project.mjs'),
+		"export default {content:{dir:'notes'},theme:{preset:'forest'}}"
+	);
+	const config = ['--config', 'nested/project.mjs'];
+	assert.match((await runCli(['check', ...config], { cwd })).stdout, /Checked 1/);
+	await assert.rejects(runCli(['check', ...config, '--no-config'], { cwd }), /Choose --config/);
+	await assert.rejects(
+		runCli(['check', ...config, '--theme', 'unknown'], { cwd }),
+		/Invalid theme preset/
+	);
+	await assert.rejects(
+		runCli(['check', ...config, '--background', 'unknown'], { cwd }),
+		/Invalid background/
+	);
+	const file = path.join(cwd, 'markstatic.config.js');
+	await fs.writeFile(file, "export default {theme:{skeleton:'../escape'}}");
+	await assert.rejects(runCli(['check', 'nested/notes'], { cwd }), /Invalid Skeleton theme/);
+	await fs.writeFile(file, "throw new Error('Untrusted config ran')");
+	assert.match(
+		(await runCli(['check', 'nested/notes', '--no-config'], { cwd })).stdout,
+		/Checked 1/
+	);
+	await assert.rejects(runCli(['migrate'], { cwd }), /No standalone/);
+});
+
+test('lists component overrides and never overwrites an existing file', async (t) => {
+	const cwd = await createFixture();
+	t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+	const { stdout } = await runCli(['override', '--list'], { cwd });
+	for (const name of ['Header', 'Sidebar', 'SearchModal'])
+		assert.ok(stdout.includes(name + '.svelte'));
+	await assert.rejects(runCli(['override', '../unknown'], { cwd }), /Choose an override/);
+	await runCli(['override', 'sidebar'], { cwd });
+	const file = path.join(cwd, 'theme/components/Sidebar.svelte');
+	assert.match(await fs.readFile(file, 'utf8'), /@render children/);
+	await fs.writeFile(file, 'My sidebar');
+	await assert.rejects(runCli(['override', 'sidebar'], { cwd }), /already exists/);
+	assert.equal(await fs.readFile(file, 'utf8'), 'My sidebar');
+});
+
+test('migration inspection is read only and a failed install restores the standalone files', async (t) => {
+	const cwd = await createFixture();
+	t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+	const root = path.join(cwd, 'standalone');
+	await runCli([root, '--yes', '--no-install', '--no-git']);
+	const read = (file) => fs.readFile(path.join(root, file), 'utf8');
+	const original = await read('package.json');
+	const lock = await read('pnpm-lock.yaml');
+	await fs.writeFile(
+		path.join(root, 'markstatic.config.js'),
+		"throw new Error('Config executed during inspection')"
+	);
+	const { stdout } = await runCli(['migrate', root, '--dry-run']);
+	assert.match(stdout, /Dry run/);
+	assert.doesNotMatch(stdout, /Review these customizations/);
+	assert.equal(await exists(path.join(root, '.mark-static-migration')), false);
+	await fs.appendFile(path.join(root, 'vite.config.js'), '\n// Edited by user');
+	await fs.unlink(path.join(root, 'src/routes/Header.svelte'));
+	const plan = await runCli(['migrate', root]);
+	assert.match(plan.stdout, /Header.svelte \(deleted\)/);
+	assert.match(plan.stdout, /vite.config.js/);
+	const pnpm = path.join(cwd, 'pnpm.cjs');
+	await fs.writeFile(
+		pnpm,
+		`
+		if (!process.argv.includes('--frozen-lockfile') && !process.argv.includes('--lockfile=false')) {
+			require('node:fs').writeFileSync('pnpm-lock.yaml', 'partial');
+			console.error('Test install failed');
+			process.exitCode = 1;
+		}
+	`
+	);
+	const apply = () =>
+		runCli(['migrate', root, '--apply', '--accept-customizations'], {
+			env: { npm_execpath: pnpm }
+		});
+	await assert.rejects(apply(), /Test install failed/);
+	assert.equal(await read('package.json'), original);
+	assert.equal(await read('pnpm-lock.yaml'), lock);
+	assert.equal(await exists(path.join(root, '.mark-static-migration')), false);
+	await fs.unlink(path.join(root, 'pnpm-lock.yaml'));
+	await assert.rejects(apply(), /Test install failed/);
+	assert.equal(await exists(path.join(root, 'pnpm-lock.yaml')), false);
+	assert.equal(await read('package.json'), original);
+});
+
+test('sets up individual providers without touching project files or conflicting workflows', async (t) => {
+	const cwd = await createFixture();
+	t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+	const read = (file) => fs.readFile(path.join(cwd, file), 'utf8');
+	const setup = (...args) => runCli(['setup', ...args], { cwd });
+	const dir = "Team's handbook";
+	await fs.mkdir(path.join(cwd, dir));
+	const config = 'throw new Error("setup should never run the config")';
+	await fs.writeFile(path.join(cwd, 'settings.mjs'), config);
+	const before = await fs.readdir(cwd);
+	const args = ['github-pages', dir, '--config', 'settings.mjs'];
+	const { stdout } = await setup(...args, '--dry-run');
+	assert.match(stdout, /Would create/);
+	assert.match(stdout, /steps.pages.outputs.base_path/);
+	assert.match(stdout, /actions\/deploy-pages@v5/);
+	const { version } = JSON.parse(await fs.readFile(path.join(projectRoot, 'package.json'), 'utf8'));
+	assert.ok(
+		stdout.includes(
+			`npx --yes mark-static@${version} build 'Team'\\''s handbook' --config settings.mjs`
+		)
+	);
+	assert.deepEqual(await fs.readdir(cwd), before);
+	await setup(...args);
+	const workflow = await read('.github/workflows/deploy.yml');
+	assert.ok(stdout.includes(workflow));
+	assert.match((await setup(...args)).stdout, /Already configured/);
+	await assert.rejects(setup(...args, '--base', '/change'), /Refusing to overwrite/);
+	const conflict = await setup(...args, '--base', '/change', '--dry-run');
+	assert.match(conflict.stdout, /Conflict at/);
+	assert.match(conflict.stdout, /BASE_PATH: "\/change"/);
+	await setup('netlify', dir, '--base', '/help', '--no-config');
+	const toml = await read('netlify.toml');
+	assert.match(toml, /publish = "build"/);
+	assert.match(toml, /BASE_PATH='\/help'/);
+	assert.match(toml, /--no-config/);
+	await setup('vercel');
+	const vercel = JSON.parse(await read('vercel.json'));
+	assert.equal(vercel.framework, null);
+	assert.equal(vercel.cleanUrls, true);
+	assert.equal(vercel.outputDirectory, 'build');
+	assert.equal(vercel.buildCommand, `npx --yes mark-static@${version} build`);
+	assert.equal(await read('.github/workflows/deploy.yml'), workflow);
+	assert.equal(await read('settings.mjs'), config);
+	assert.equal(await exists(path.join(cwd, 'package.json')), false);
+	assert.match((await setup('static')).stdout, /publish the build/);
+});
+
+test('deployment setup selects local tools and lockfiles without running unrelated app scripts', async (t) => {
+	const cwd = await createFixture();
+	t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+	const pkg = {
+		scripts: { build: 'run-unrelated-build' },
+		devDependencies: { 'mark-static': '1.0.0' }
+	};
+	await fs.writeFile(path.join(cwd, 'package.json'), JSON.stringify(pkg));
+	for (const [file, install, command] of [
+		['package-lock.json', 'npm ci', 'npm exec --no -- mark-static build'],
+		['pnpm-lock.yaml', 'pnpm install --frozen-lockfile', 'pnpm exec mark-static build'],
+		['yarn.lock', 'yarn install --frozen-lockfile', 'yarn run mark-static build'],
+		['bun.lock', 'bun install --frozen-lockfile', 'bun run mark-static build']
+	]) {
+		await fs.writeFile(path.join(cwd, file), '');
+		const { stdout } = await runCli(
+			['setup', 'github-pages', '--base', '/', '--no-config', '--dry-run'],
+			{ cwd }
+		);
+		assert.ok(stdout.includes(install));
+		assert.ok(stdout.includes(command + ' --no-config'));
+		assert.match(stdout, /BASE_PATH: ""/);
+		assert.doesNotMatch(stdout, /run-unrelated-build/);
+		await fs.unlink(path.join(cwd, file));
+	}
+	await fs.writeFile(path.join(cwd, 'netlify.toml'), '# user configuration');
+	await assert.rejects(runCli(['setup', 'netlify'], { cwd }), /Refusing to overwrite/);
+	assert.equal(await fs.readFile(path.join(cwd, 'netlify.toml'), 'utf8'), '# user configuration');
+	await fs.mkdir(path.join(cwd, 'other'));
+	await fs.symlink(path.join(cwd, 'other'), path.join(cwd, '.github'), 'junction');
+	await assert.rejects(runCli(['setup', 'github-pages'], { cwd }), /regular directory/);
+	assert.deepEqual(await fs.readdir(path.join(cwd, 'other')), []);
+	await assert.rejects(runCli(['setup', 'unknown'], { cwd }), /Choose a deployment target/);
+	await assert.rejects(runCli(['setup', 'vercel', '..'], { cwd }), /inside the deployment project/);
+	await assert.rejects(
+		runCli(['setup', 'vercel', '--base', '/foo;echo'], { cwd }),
+		/Expected a path/
+	);
+	assert.equal(await exists(path.join(cwd, 'vercel.json')), false);
+});
+
+test('standalone export preserves Markdown, referenced draft assets and settings without leaking other files', async (t) => {
+	const cwd = await createFixture();
+	t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+	const write = (name, value) => fs.writeFile(path.join(cwd, name), value);
+	const read = (name) => fs.readFile(path.join(cwd, 'exported', name), 'utf8');
+	await fs.mkdir(path.join(cwd, 'notes/sub'), { recursive: true });
+	await write('notes/README.md', '# Public\n\n![Picture](sub/image%20one.png)');
+	await write('notes/sub/image one.png', 'asset');
+	await write('notes/topic.md', '# Topic');
+	await write(
+		'notes/draft.md',
+		'---\nslug: topic\ndraft: true\n---\n# Draft\n\n![Secret](private.jpg)'
+	);
+	await write('notes/private.jpg', 'private');
+	await write('notes/other.txt', 'unrelated');
+	await write('notes/.env', 'secret');
+	await write('notes/.hidden.md', '# Invisible');
+	await fs.symlink(path.join(cwd, 'notes'), path.join(cwd, 'notes/sub/link'), 'junction');
+	await write(
+		'site.mjs',
+		`export default {site:{name:"Reader's Guide",language:'fr',basePath:'/demo'},content:{dir:'notes'},homepage:{useFirstPage:true}};`
+	);
+	await fs.mkdir(path.join(cwd, 'exported'));
+	await runCli(
+		[
+			'export',
+			'--out-dir',
+			'exported',
+			'--config',
+			'site.mjs',
+			'--theme',
+			'forest',
+			'--deploy',
+			'netlify'
+		],
+		{ cwd }
+	);
+	assert.equal(await read('static/content/sub/image one.png'), 'asset');
+	assert.equal(await read('static/content/private.jpg'), 'private');
+	assert.match(await read('static/content/draft.md'), /Draft/);
+	assert.doesNotMatch(await read('src/lib/generated/content.js'), /Draft|Invisible/);
+	for (const name of ['other.txt', '.env', '.hidden.md', 'sub/link']) {
+		assert.equal(await exists(path.join(cwd, 'exported/static/content', name)), false);
+	}
+	assert.match(await read('markstatic.config.js'), /Reader's Guide/);
+	assert.match(await read('markstatic.config.js'), /static\/content/);
+	assert.match(await read('markstatic.config.js'), /useFirstPage: true/);
+	assert.match(await read('src/app.html'), /data-ms-theme="forest"/);
+	assert.match(await read('netlify.toml'), /pnpm build/);
+	assert.equal(await exists(path.join(cwd, 'exported/.github')), false);
+	assert.equal(await fs.readFile(path.join(cwd, 'notes/.env'), 'utf8'), 'secret');
+});
+
+test('eject refuses overlapping and nonempty destinations and stages failures away from the source', async (t) => {
+	const cwd = await createFixture();
+	t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+	await fs.mkdir(path.join(cwd, 'docs'));
+	await fs.writeFile(path.join(cwd, 'docs/index.md'), '# Home\n\n[Bad](missing.md)');
+	const eject = (...args) => runCli(['eject', ...args], { cwd });
+	await assert.rejects(eject(), /eject <target>/);
+	await assert.rejects(eject('.'), /not empty/);
+	await assert.rejects(eject('docs/nested/export'), /outside the source/);
+	await fs.symlink(path.join(cwd, 'docs'), path.join(cwd, 'linked'), 'junction');
+	await assert.rejects(eject('linked/nested/export'), /outside the source/);
+	await assert.rejects(eject('output', '--from', 'docs'), /link target not found/);
+	assert.deepEqual((await fs.readdir(cwd)).sort(), ['docs', 'linked']);
+	assert.deepEqual(await fs.readdir(path.join(cwd, 'docs')), ['index.md']);
 });

@@ -120,3 +120,52 @@ test('fails when sibling files and folders resolve to the same slug', async () =
 		/Duplicate slug "api" below Guides/
 	);
 });
+
+test('supports an index or README at the root and inside folders', async (t) => {
+	for (const name of ['README.md', 'index.md']) {
+		const contentDir = await createFixture();
+		t.after(() => fs.rm(contentDir, { recursive: true, force: true }));
+		await writeMarkdownFile(contentDir, [name], '# Manual');
+		await writeMarkdownFile(contentDir, ['Guides', name], '# Guides');
+		await writeMarkdownFile(contentDir, ['Guides', 'Install.md'], '# Install');
+		await writeMarkdownFile(contentDir, ['.git', 'ignored.md'], '# Ignored');
+		await writeMarkdownFile(contentDir, ['node_modules', 'ignored.md'], '# Ignored');
+		const manifest = await createContentManifest({ contentDir });
+		assert.deepEqual(
+			manifest.pages.map((p) => p.route),
+			['/', '/content/guides', '/content/guides/install']
+		);
+		assert.equal(manifest.firstPageRoute, '/');
+		assert.equal(manifest.navigation[0].title, 'Manual');
+		assert.equal(manifest.searchIndex[0].route, '/');
+	}
+});
+
+test('excludes draft metadata from the breadcrumbs of published children', async (t) => {
+	const contentDir = await createFixture();
+	t.after(() => fs.rm(contentDir, { recursive: true, force: true }));
+	await writeMarkdownFile(
+		contentDir,
+		['Guides', 'index.md'],
+		'---\ndraft: true\nslug: hidden-slug\ntitle: Secret\n---\n# Hidden'
+	);
+	await writeMarkdownFile(contentDir, ['Guides', 'Start.md'], '# Start');
+	const manifest = await createContentManifest({ contentDir, includeDrafts: false });
+	assert.deepEqual(
+		manifest.pages.map((p) => p.route),
+		['/content/guides/start']
+	);
+	assert.doesNotMatch(JSON.stringify(manifest), /secret|hidden/i);
+	const preview = await createContentManifest({ contentDir, includeDrafts: true });
+	assert.equal(preview.pages[0].title, 'Secret');
+});
+
+test('previews Markdown as data without JavaScript frontmatter', async (t) => {
+	const contentDir = await createFixture();
+	t.after(() => fs.rm(contentDir, { recursive: true, force: true }));
+	await writeMarkdownFile(contentDir, ['README.md'], '---js\n({ title: "script" })\n---\n# Manual');
+	await assert.rejects(createContentManifest({ contentDir }), /JavaScript frontmatter/);
+	await writeMarkdownFile(contentDir, ['README.md'], '---\n\n# Normal heading');
+	const manifest = await createContentManifest({ contentDir });
+	assert.equal(manifest.pages[0].title, 'Normal heading');
+});
