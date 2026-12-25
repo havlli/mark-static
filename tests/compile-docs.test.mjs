@@ -1664,6 +1664,105 @@ test('resolves HTML page names to Markdown without publishing real HTML files or
 	);
 });
 
+test('individual repairs use the exact source, kind and URL after normal resolution', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Start',
+			'[First](missing.md) [Repeat](missing.md) [Query](missing.md?draft=1)',
+			'[API](api.md?view=all#gone) [Here](#absent)',
+			'[Offsite](../class/old.html?discard=1#gone)',
+			'[Logo](lost.png) ![Logo](lost.png)',
+			'[Available](api.md#current) [Draft](draft.md) [Skipped](skipped.mdx)'
+		].join('\n\n'),
+		'other.md': '# Other\n\n[Same URL](missing.md)',
+		'api.md': '---\nslug: help\n---\n# Help\n\n## Current\n\n## Try it {#demo}',
+		'draft.md': '---\ndraft: true\n---\n# Draft',
+		'skipped.mdx': '# Skipped',
+		'assets/logo 1.png': 'image'
+	});
+	const repair = (from, to, kind = 'link') => ({ source: 'index.md', kind, from, to });
+	const remote = 'https://docs.example.org/api#exact';
+	options.config = {
+		linkRepairs: [
+			repair('missing.md', 'api.md#current'),
+			repair('api.md?view=all#gone', '#demo', 'heading'),
+			repair('#absent', 'other.md', 'heading'),
+			repair('../class/old.html?discard=1#gone', remote),
+			repair('lost.png', '/content/help'),
+			repair('lost.png', 'assets/logo 1.png', 'image'),
+			repair('api.md#current', remote, 'heading'),
+			repair('draft.md', remote),
+			repair('skipped.mdx', remote)
+		]
+	};
+	const compile = createDocsCompiler(options);
+	const { html, assets, errors, warnings } = await compile();
+	const home = html.get('/');
+	assert.equal(home.match(/href="\/manual\/content\/help#current"/g).length, 3);
+	assert.match(home, /href="\/manual\/content\/help\?view=all#demo"/);
+	assert.match(home, /href="\/manual\/content\/other"/);
+	assert.match(home, /href="\/manual\/content\/help"/);
+	assert.match(home, /src="\/manual\/content\/assets\/logo%201.png"/);
+	assert.ok(assets.has('assets/logo 1.png'));
+	assert.equal(home.match(/https:\/\/docs.example.org\/api#exact/g).length, 1);
+	assert.doesNotMatch(home, /discard=1/);
+	assert.deepEqual(warnings, []);
+	assert.deepEqual(errors.map((text) => text.split(': ').pop()).sort(), [
+		'draft.md',
+		'missing.md',
+		'missing.md?draft=1',
+		'skipped.mdx'
+	]);
+	const restored = path.join(options.rootDir, 'docs/missing.md');
+	await fs.writeFile(restored, '# Restored');
+	assert.match(
+		(await compile([restored])).html.get('/'),
+		/href="\/manual\/content\/missing">First/
+	);
+});
+
+test('individual repairs reject unsafe, missing and conflicting destinations', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Start\n\n[A](gone) ![Image](lost.png)',
+		'private.md': '---\ndraft: true\n---\n# Private',
+		'script.js': 'secret'
+	});
+	const link = { source: 'index.md', kind: 'link', from: 'gone', to: 'index.md' };
+	const image = { ...link, kind: 'image', from: 'lost.png' };
+	await fs.symlink(
+		path.join(options.rootDir, 'docs/script.js'),
+		path.join(options.rootDir, 'docs/link.png')
+	);
+	const compile = (linkRepairs, preview = false) =>
+		compileDocs({ ...options, preview, config: { linkRepairs } });
+	for (const to of [
+		'private.md',
+		'index.md#missing',
+		'gone',
+		'javascript:alert(1)',
+		'//evil.org',
+		'https://user:pw@example.org',
+		'http://example.org',
+		'https://example.org\\path',
+		'../index.md'
+	]) {
+		await assert.rejects(compile([{ ...link, to }]), /linkRepairs/);
+	}
+	for (const to of ['script.js', 'link.png', 'index.md', '../outside.png'])
+		await assert.rejects(compile([{ ...image, to }]), /linkRepairs/);
+	await assert.rejects(compile([link, link]), /Duplicate linkRepairs/);
+	await assert.rejects(compile({}), /linkRepairs/);
+	const preview = await compile(
+		[
+			{ ...link, to: 'removed.md' },
+			{ ...image, to: 'https://cdn.example.org/logo.png' }
+		],
+		true
+	);
+	assert.equal(preview.unresolved.get('/').issues.length, 1);
+	assert.match(preview.html.get('/'), /src="https:\/\/cdn.example.org\/logo.png"/);
+});
+
 test('maps exact missing references to HTTPS while protecting local files and drafts', async (t) => {
 	const options = await fixture(t, {
 		'guides/upgrade.md': [

@@ -129,6 +129,7 @@ export async function loadProject(values, directory) {
 			fallbackTitles: config.fallbackTitles,
 			fallbackImageAlts: config.fallbackImageAlts,
 			fragmentAliases: config.fragmentAliases,
+			linkRepairs: config.linkRepairs,
 			redirects: config.redirects,
 			externalLinks: config.externalLinks,
 			repositoryLinks: config.repositoryLinks,

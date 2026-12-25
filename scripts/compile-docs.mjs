@@ -424,6 +424,66 @@ function fallbackImageAlts(entries = {}) {
 	return map;
 }
 
+// A manual repair belongs to a specific article and spelling. A link and
+// an image with the same URL can have entirely different destinations.
+function linkRepairs(entries = []) {
+	if (!Array.isArray(entries)) throw new Error('linkRepairs must be an array.');
+	const repairs = new Map();
+	for (const entry of entries) {
+		const { source, kind, from, to } = entry ?? {};
+		if (
+			!isPublicPath(source) ||
+			!['link', 'heading', 'image'].includes(kind) ||
+			typeof from !== 'string' ||
+			!from ||
+			isExternalUrl(from) ||
+			typeof to !== 'string' ||
+			!to ||
+			to.trim() !== to ||
+			/[\\\p{Cc}\p{Bidi_Control}]/u.test(to)
+		)
+			throw new Error('Invalid linkRepairs entry.');
+		const key = JSON.stringify([source, kind, from]);
+		if (repairs.has(key)) throw new Error('Duplicate linkRepairs entry for ' + source);
+		repairs.set(key, to);
+	}
+	return repairs;
+}
+
+// Resolve directly against published content. Never chain repairs, follow
+// redirects, or forward the old query to a replacement on another site.
+function repairDestination(context, kind, target, to, suffix) {
+	if (isExternalUrl(to)) {
+		const url = URL.parse(to);
+		if (/^https:\/\/[^/\s]/i.test(to) && url && !url.username && !url.password) return url.href;
+		return;
+	}
+	const { basePath, contentRoot } = context;
+	if (kind === 'image') {
+		if (!/\.(?:avif|gif|jpe?g|png|svg|webp)$/i.test(to) || !isPublicFile(contentRoot, to)) return;
+		context.assets.set(to, path.join(contentRoot, to));
+		return basePath + '/content/' + to.split('/').map(encodeURIComponent).join('/');
+	}
+	const [name, fragment] = to.split(/#(.*)/s);
+	const page = name.startsWith('/')
+		? context.routes.get(name)
+		: context.sources.get(name || (kind === 'heading' ? target : undefined));
+	if (!page) return;
+	const destination = basePath + page.route + suffix.split('#')[0];
+	if (fragment === undefined) return destination;
+	const id = resolveFragment(context.prepared.get(sourceOf(page)), decode(fragment));
+	if (id) return destination + '#' + encodeURIComponent(id);
+}
+
+function repairable(context, asset) {
+	// Outside references can be replaced as literal text. Never look them up
+	// on disk. A skipped source or symlink inside the tree stays protected.
+	if (asset.startsWith('../')) return isPublicPath(asset.replace(/^(?:\.\.\/)+/, ''));
+	return (
+		absent(context.contentRoot, asset) || !!publicEntry(context.contentRoot, asset)?.isDirectory()
+	);
+}
+
 function resolveResource(context, page, url, key, label, shortcode) {
 	if (isExternalUrl(url)) return url;
 	const { basePath, sources, routes, assets, contentRoot, staticRoot } = context;
@@ -443,14 +503,57 @@ function resolveResource(context, page, url, key, label, shortcode) {
 		: path.posix.resolve(landing ? page.route : path.posix.dirname(page.route), pathname);
 	// Validation is identical in both modes. Only a live preview replaces a
 	// broken destination with a marker. Keep intentional page fallbacks usable.
-	function issue(kind, reason, target, fallback = null) {
-		context.report('error', kind, `${source}: ${reason}: ${url}`, source, target, hash);
-		return context.preview ? { reason, severity: 'error', href: null } : fallback;
+	function problem(severity, kind, reason, target, fallback) {
+		const heading = kind === 'heading';
+		const type = kind === 'repository' ? 'link' : kind;
+		if (
+			(context.onMissing || context.linkRepairs.size) &&
+			(heading || !isDraftPath(context, asset.replace(/\.mdx?$/i, '')))
+		) {
+			const canRepair = heading || kind === 'repository' || repairable(context, asset);
+			const to = canRepair
+				? context.linkRepairs.get(JSON.stringify([source, type, url]))
+				: undefined;
+			if (to !== undefined) {
+				const href = repairDestination(context, type, target, to, suffix);
+				if (href) return href;
+				const message =
+					'Invalid linkRepairs destination for ' +
+					source +
+					'. Choose a published target or HTTPS URL.';
+				if (!context.preview) throw new Error(message);
+				context.report('error', kind, message, source, target, hash);
+				return { reason: 'Invalid repair destination', severity: 'error', href: null };
+			}
+			context.onMissing?.({
+				source,
+				url,
+				file,
+				hash,
+				label,
+				kind,
+				severity,
+				canRepair,
+				...(heading
+					? { target, headings: context.prepared.get(target).headings }
+					: { key, asset, absolute })
+			});
+		}
+		const error = severity === 'error';
+		context.report(
+			error ? 'error' : 'linkWarning',
+			kind,
+			`${source}: ${reason}: ${url}`,
+			source,
+			target,
+			hash
+		);
+		return context.preview ? { reason, severity, href: error ? null : fallback } : fallback;
 	}
-	function warn(kind, reason, target, href = null) {
-		context.report('linkWarning', kind, `${source}: ${reason}: ${url}`, source, target, hash);
-		return context.preview ? { reason, severity: 'warning', href } : href;
-	}
+	const issue = (kind, reason, target, fallback = null) =>
+		problem('error', kind, reason, target, fallback);
+	const warn = (kind, reason, target, href = null) =>
+		problem('warning', kind, reason, target, href);
 
 	function pageLink(target) {
 		const destination = raw ? basePath + target.route : '';
@@ -472,16 +575,6 @@ function resolveResource(context, page, url, key, label, shortcode) {
 			if (external) return external;
 		}
 		if (id && id !== hash) return destination + suffix.split('#')[0] + '#' + encodeURI(id);
-		if (!id)
-			context.onMissing?.({
-				target: sourceOf(target),
-				hash,
-				source,
-				url,
-				file,
-				label,
-				headings: prepared.headings
-			});
 		if (!id && !raw)
 			return warn('heading', 'heading link target not found, removed link', sourceOf(target));
 		if (!id && shortcode)
@@ -614,8 +707,6 @@ function resolveResource(context, page, url, key, label, shortcode) {
 		}
 	}
 
-	if (!isDraftPath(context, asset))
-		context.onMissing?.({ key, file, asset, absolute, url, source, hash, label });
 	if (shortcode && absolute && !isDraftPath(context, asset))
 		return warn('link', 'Hugo reference outside the imported site, removed link', file);
 	if (key === 'src') return issue('image', 'Image target not found', asset, url);
@@ -756,6 +847,7 @@ export async function compileDocs(options, cache) {
 		repository: repositoryBase(options.config?.site?.repositoryUrl),
 		repositoryLinks: repositoryLinks(options.config?.repositoryLinks),
 		externalLinks: externalLinks(options.config?.externalLinks),
+		linkRepairs: linkRepairs(options.config?.linkRepairs),
 		repositoryPath: repositoryDirectory(contentRoot, options.config?.site?.repositoryPath),
 		fragmentAliases: options.config?.fragmentAliases,
 		prepared,

@@ -115,6 +115,7 @@ async function validateImport(options) {
 			options.onPage?.(page);
 		},
 		onMissing(resource) {
+			if (resource.kind === 'repository') return;
 			if (resource.target) fragments.push(resource);
 			if (resource.key === 'href') missing.push(resource);
 			if (resource.key === 'src') images.push(resource);
