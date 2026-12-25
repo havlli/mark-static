@@ -25,6 +25,8 @@ function isPublicFile(root, file) {
 	return publicEntry(root, file)?.isFile();
 }
 
+const imageExtension = /\.(?:avif|gif|jpe?g|png|svg|webp)$/i;
+
 function isAsset(root, file) {
 	return !/\.(?:md|mdx|markdown|html?|js|mjs)$/i.test(file) && isPublicFile(root, file);
 }
@@ -158,7 +160,7 @@ function resourcePath(source, url, contentRoot, key, repairs) {
 		file.includes('/') &&
 		(prefix === 'content' || prefix === 'docs' || prefix === path.basename(contentRoot));
 	let asset = rooted ? file.slice(prefix.length + 1) : file;
-	if (key === 'src' && /\.(?:avif|gif|jpe?g|png|svg|webp)$/i.test(file)) {
+	if (key === 'src' && imageExtension.test(file)) {
 		if (!isLandingFile(source)) asset = directoryRelative(source, pathname, file) ?? asset;
 		else if (
 			raw.startsWith('../') &&
@@ -191,6 +193,34 @@ function referenceTail(raw) {
 	if (/%2f/i.test(raw)) return;
 	const tail = decode(raw.replace(/^(?:\/|(?:\.\.?\/)+)/, ''));
 	if (isPublicPath(tail) && !/[%?#\p{Cc}\p{Bidi_Control}]/u.test(tail)) return tail;
+}
+
+// A copied site can retain its old deployment prefix in image URLs. Require
+// a unique path under the Markdown root, keeping at least one directory.
+function prefixedImage(context, source, url, { raw, file, asset }) {
+	const { contentRoot, staticRoot, imageRoot, linkRepairs } = context;
+	if (
+		!raw.startsWith('/') ||
+		!imageExtension.test(asset) ||
+		!referenceTail(raw) ||
+		linkRepairs.has(JSON.stringify([source, 'image', url])) ||
+		!absent(contentRoot, file) ||
+		(file !== asset && !absent(contentRoot, asset)) ||
+		!absent(staticRoot, file) ||
+		(imageRoot && !absent(imageRoot, asset))
+	)
+		return;
+
+	let match;
+	const last = asset.lastIndexOf('/');
+	for (let i = asset.indexOf('/'); i >= 0 && i < last; i = asset.indexOf('/', i + 1)) {
+		const candidate = asset.slice(i + 1);
+		if (absent(contentRoot, candidate)) continue;
+		// Stop at conflicting files, symlinks or inaccessible path components.
+		if (match || !isPublicFile(contentRoot, candidate)) return;
+		match = candidate;
+	}
+	return match;
 }
 
 function missingLanding(context, raw, file, asset, absolute) {
@@ -516,7 +546,7 @@ function repairDestination(context, kind, target, to, suffix) {
 	}
 	const { basePath, contentRoot } = context;
 	if (kind === 'image') {
-		if (!/\.(?:avif|gif|jpe?g|png|svg|webp)$/i.test(to) || !isPublicFile(contentRoot, to)) return;
+		if (!imageExtension.test(to) || !isPublicFile(contentRoot, to)) return;
 		context.assets.set(to, path.join(contentRoot, to));
 		return basePath + '/content/' + to.split('/').map(encodeURIComponent).join('/');
 	}
@@ -558,13 +588,8 @@ function resolveResource(context, page, url, key, label, shortcode) {
 function resolveLocalResource(context, page, url, key, label, shortcode) {
 	const { basePath, sources, routes, assets, contentRoot, staticRoot } = context;
 	const source = sourceOf(page);
-	const { raw, suffix, pathname, absolute, file, asset } = resourcePath(
-		source,
-		url,
-		contentRoot,
-		key,
-		context.linkRepairs
-	);
+	const resource = resourcePath(source, url, contentRoot, key, context.linkRepairs);
+	const { raw, suffix, pathname, absolute, file, asset } = resource;
 	const hash = decode(url.split('#').slice(1).join('#'));
 	let prefixMatches;
 	// A folder's README links to children from inside the folder. A paired
@@ -709,13 +734,19 @@ function resolveLocalResource(context, page, url, key, label, shortcode) {
 	}
 
 	let sourceFile;
+	let output = asset;
 	if (isAsset(contentRoot, asset)) sourceFile = path.join(contentRoot, asset);
 	else if (absolute && isAsset(staticRoot, file)) return basePath + url;
-	else if (absolute && key === 'src')
+	else if (absolute && key === 'src') {
 		sourceFile = imageSource(contentRoot, context.imageRoot, asset);
+		if (!sourceFile) {
+			output = prefixedImage(context, source, url, resource);
+			if (output) sourceFile = path.join(contentRoot, output);
+		}
+	}
 	if (sourceFile) {
-		assets.set(asset, sourceFile);
-		return basePath + '/content/' + asset.split('/').map(encodeURIComponent).join('/') + suffix;
+		assets.set(output, sourceFile);
+		return basePath + '/content/' + output.split('/').map(encodeURIComponent).join('/') + suffix;
 	}
 
 	if (key === 'href') {

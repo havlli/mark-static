@@ -1730,6 +1730,137 @@ test('Prettier example renders tab labels, notices and versions while retaining 
 	}
 });
 
+test('recovers missing site prefixes on Markdown and HTML images at their real paths', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Home\n\n![Screen](/project/images/guide/shot%201.webp?size=2#light)',
+		'api/page.md': [
+			'# API',
+			'<img alt="Diagram" src="/v1.2/en/assets/diagram.svg#graph">',
+			'![Again](/project/images/guide/shot%201.webp)'
+		].join('\n\n'),
+		'images/guide/shot 1.webp': 'screen',
+		'assets/diagram.svg': '<svg/>',
+		'images/guide/unused.png': 'unused',
+		'draft.md': '---\ndraft: true\n---\n# Draft\n\n![Private](/project/images/private.png)',
+		'images/private.png': 'private'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	assert.match(
+		result.html.get('/'),
+		/src="\/manual\/content\/images\/guide\/shot%201.webp\?size=2#light"/
+	);
+	assert.match(
+		result.html.get('/content/api/page'),
+		/src="\/manual\/content\/assets\/diagram.svg#graph"/
+	);
+	assert.deepEqual([...result.assets.keys()].sort(), [
+		'assets/diagram.svg',
+		'images/guide/shot 1.webp'
+	]);
+	const preview = await compileDocs({ ...options, preview: true });
+	assert.equal(preview.unresolved.size, 0);
+	assert.deepEqual(preview.html, result.html);
+	assert.deepEqual(preview.assets, result.assets);
+});
+
+test('image prefix recovery rechecks exact paths and ambiguous suffixes during preview', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Home\n\n![Screen](/book/v2/images/shot.png)',
+		'images/shot.png': 'short'
+	});
+	const compile = createDocsCompiler({ ...options, preview: true });
+	const original = await compile();
+	assert.deepEqual([...original.assets.keys()], ['images/shot.png']);
+	const write = async (name) => {
+		const file = path.join(options.rootDir, 'docs', name);
+		await fs.mkdir(path.dirname(file), { recursive: true });
+		await fs.writeFile(file, name);
+		return file;
+	};
+	const other = await write('v2/images/shot.png');
+	const conflict = await compile([other]);
+	assert.equal(conflict.unresolved.get('/').issues[0].url, '/book/v2/images/shot.png');
+	assert.equal(conflict.assets.size, 0);
+	const exact = await write('book/v2/images/shot.png');
+	const restored = await compile([exact]);
+	assert.deepEqual([...restored.assets.keys()], ['book/v2/images/shot.png']);
+	assert.equal(restored.unresolved.size, 0);
+	await fs.unlink(exact);
+	await fs.unlink(other);
+	assert.deepEqual((await compile([exact, other])).html, original.html);
+});
+
+test('image prefix recovery respects static files, image roots and reviewed repairs', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Home',
+			'![Static](/book/img/site.png) ![Root](/book/img/root.png)',
+			'![Review](/book/img/review.png) ![Recovered](/book/img/local.png)'
+		].join('\n\n'),
+		'../static/book/img/site.png': 'site',
+		'../website/book/img/root.png': 'root',
+		'img/site.png': 'other',
+		'img/root.png': 'other',
+		'img/review.png': 'other',
+		'img/local.png': 'local',
+		'manual.png': 'chosen'
+	});
+	options.config = {
+		imageRoot: '../website',
+		linkRepairs: [
+			{ source: 'index.md', kind: 'image', from: '/book/img/review.png', to: 'manual.png' }
+		]
+	};
+	const { html, assets, errors } = await compileDocs(options);
+	assert.deepEqual(errors, []);
+	assert.match(html.get('/'), /src="\/manual\/book\/img\/site.png"/);
+	assert.equal(
+		assets.get('book/img/root.png'),
+		path.join(options.rootDir, 'website/book/img/root.png')
+	);
+	assert.deepEqual([...assets.keys()].sort(), ['book/img/root.png', 'img/local.png', 'manual.png']);
+});
+
+test('image prefix recovery never guesses by filename or bypasses unsafe paths', async (t) => {
+	const missing = [
+		'/old/logo.png',
+		'old/img/logo.png',
+		'/old/img/file.pdf',
+		'/old/.hidden/img/logo.png',
+		'/old/node_modules/img/logo.png',
+		'/old/jump/../img/logo.png',
+		'/old/jump/%2e%2e/img/logo.png',
+		'/old%2Fimg/logo.png',
+		'/old/%5C/img/logo.png',
+		'/old/%252F/img/logo.png',
+		'/old//img/logo.png',
+		'/old/img/logo.png/',
+		'/linked/img/logo.png',
+		'/old/img/alias.png',
+		'/old/linked/img/logo.png',
+		'/old/img/external.png'
+	];
+	const options = await fixture(t, {
+		'index.md': [
+			'# Home',
+			'[Download](/old/img/logo.png)',
+			...missing.map((url) => '![Test](' + url + ')')
+		].join('\n\n'),
+		'logo.png': 'root',
+		'img/logo.png': 'logo',
+		'img/file.pdf': 'file',
+		'../website/img/external.png': 'outside'
+	});
+	const docs = path.join(options.rootDir, 'docs');
+	await fs.symlink('../website', path.join(docs, 'linked'));
+	await fs.symlink('logo.png', path.join(docs, 'img/alias.png'));
+	const { errors, assets } = await compileDocs({ ...options, config: { imageRoot: '../website' } });
+	assert.equal(assets.size, 0);
+	assert.equal(errors.length, missing.length + 1);
+	assert.match(errors[0], /link target not found/);
+});
+
 test('a configured image root serves referenced root-relative raster images only', async (t) => {
 	const options = await fixture(t, {
 		'index.md':
