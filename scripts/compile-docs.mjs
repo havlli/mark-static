@@ -4,6 +4,7 @@ import { slug } from 'github-slugger';
 import { isExternalUrl, prepareMarkdown } from '../src/lib/markdown/render-content.js';
 import { createContentManifest, isLandingFile, stripOrderPrefix } from './generate-content.mjs';
 import { planRedirects } from './redirects.mjs';
+import { mappedPage, prefixPath, urlPrefixes } from './url-prefixes.mjs';
 import { absent, isPublicPath, publicEntry, resolveDirectory } from './content-paths.mjs';
 
 export { isPublicPath, publicEntry };
@@ -678,6 +679,15 @@ function resolveResource(context, page, url, key, label, shortcode) {
 		if (target === undefined) {
 			const match = shortPage(context, page, pathname, file);
 			if (match) return pageLink(match);
+			if (
+				absolute &&
+				context.urlPrefixes.size &&
+				!context.linkRepairs.has(JSON.stringify([source, 'link', url]))
+			) {
+				const path = prefixPath(context, raw, pathname, file, asset);
+				const mapped = path && mappedPage(context, path);
+				if (mapped) return pageLink(mapped);
+			}
 		}
 
 		// Link to JavaScript examples as source. Never serve them as scripts.
@@ -848,6 +858,7 @@ export async function compileDocs(options, cache) {
 		repository: repositoryBase(options.config?.site?.repositoryUrl),
 		repositoryLinks: repositoryLinks(options.config?.repositoryLinks),
 		externalLinks: externalLinks(options.config?.externalLinks),
+		urlPrefixes: urlPrefixes(options.config?.urlPrefixes),
 		linkRepairs: linkRepairs(options.config?.linkRepairs),
 		repositoryPath: repositoryDirectory(contentRoot, options.config?.site?.repositoryPath),
 		fragmentAliases: options.config?.fragmentAliases,

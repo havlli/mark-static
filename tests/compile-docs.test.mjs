@@ -1664,6 +1664,91 @@ test('resolves HTML page names to Markdown without publishing real HTML files or
 	);
 });
 
+test('URL prefixes map missing site paths to published pages and validate fragments on each build', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Start',
+			'[Home](/en/docs/) [Intro](/en/docs/intro/?a=1#setup) [Guides](/en/docs/guides/index.html)',
+			'[Article](/en/docs/guides/Hello%20World.md) [Slug](/en/docs/welcome.html)',
+			'[Nested](/en/docs/next/help) [Section](/en/docs/next/)',
+			'[Missing](/en/docs/intro#gone) [Unknown](/en/docs/new) [Relative](en/docs/intro)',
+			'[Unrelated](/en/docs2/intro) ![Image](/en/docs/intro)'
+		].join('\n\n'),
+		'intro.md': '---\nslug: welcome\n---\n# Intro\n\n## Installation {#setup}',
+		'guides/README.md': '# Guides',
+		'guides/Hello World.md': '# Hello',
+		'guides/help.md': '# Help'
+	});
+	options.config = { urlPrefixes: { '/en/docs/': '/', '/en/docs/next/': '/guides/' } };
+	const compile = createDocsCompiler(options);
+	const { html, errors, assets } = await compile();
+	const home = html.get('/');
+	assert.match(home, /href="\/manual\/">Home/);
+	assert.match(home, /href="\/manual\/content\/welcome\?a=1#setup"/);
+	assert.match(home, /href="\/manual\/content\/welcome">Slug/);
+	assert.match(home, /href="\/manual\/content\/guides">Guides/);
+	assert.match(home, /href="\/manual\/content\/guides\/hello-world"/);
+	assert.match(home, /href="\/manual\/content\/guides\/help"/);
+	assert.match(home, /href="\/manual\/content\/guides">Section/);
+	assert.equal(assets.size, 0);
+	assert.equal(errors.length, 5);
+	assert.match(errors.join(), /heading link target not found: \/en\/docs\/intro#gone/);
+	const file = path.join(options.rootDir, 'docs/new.md');
+	await fs.writeFile(file, '# New');
+	const next = await compile([file]);
+	assert.equal(next.errors.length, 4);
+	assert.match(next.html.get('/'), /href="\/manual\/content\/new"/);
+});
+
+test('URL prefixes respect existing routes and explicit mappings and never chain or bypass protected paths', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Home',
+			'[Real](/old/real) [Redirect](/old/redirect) [External](/old/hosted) [Override](/old/exact)',
+			'[Conflict](/old/paired) [Draft](/old/draft) [Hidden](/old/private) [Chain](/a/real)',
+			'[Traversal](/old/a/../hosted.md) [Encoded](/old%2Fhosted.md) [Linked](/linked/real)'
+		].join('\n\n'),
+		'old/real.md': '# Current',
+		'old/draft.md': '---\ndraft: true\n---\n# Unpublished',
+		'private.md': '---\ndraft: true\n---\n# Unpublished',
+		'draft.md': '# Public',
+		'real.md': '# Real',
+		'paired.md': '# File',
+		'paired/index.md': '# Landing',
+		'redirect.md': '# Redirect',
+		'hosted.md': '# Hosted',
+		'exact.md': '# Exact'
+	});
+	await fs.symlink(options.rootDir, path.join(options.rootDir, 'docs/linked'), 'junction');
+	options.config = {
+		urlPrefixes: { '/old/': '/', '/a/': '/b/', '/b/': '/', '/linked/': '/' },
+		redirects: { '/old/redirect': 'real.md' },
+		externalLinks: { 'old/hosted': 'https://docs.example.org/page' },
+		linkRepairs: [{ source: 'index.md', kind: 'link', from: '/old/exact', to: 'real.md' }]
+	};
+	const { html, errors } = await compileDocs(options);
+	const home = html.get('/');
+	assert.match(home, /href="\/manual\/content\/old\/real">Real/);
+	assert.match(home, /href="\/manual\/content\/real">Redirect/);
+	assert.match(home, /href="https:\/\/docs.example.org\/page"/);
+	assert.match(home, /href="\/manual\/content\/real">Override/);
+	assert.equal(errors.length, 7);
+	for (const urlPrefixes of [
+		[],
+		null,
+		{ '/': '/guides/' },
+		{ 'old/': '/' },
+		{ '/old': '/' },
+		{ '/old/': 'https://example.org/' },
+		{ '/old/': '/../' },
+		{ '/old/': '/old/' },
+		{ '/old//': '/' },
+		{ '/node_modules/': '/' },
+		{ '/old/': '/guides/?q/' }
+	])
+		await assert.rejects(compileDocs({ ...options, config: { urlPrefixes } }), /urlPrefixes/);
+});
+
 test('individual repairs use the exact source, kind and URL after normal resolution', async (t) => {
 	const options = await fixture(t, {
 		'index.md': [
