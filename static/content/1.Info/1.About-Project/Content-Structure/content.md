@@ -65,11 +65,15 @@ The folder route becomes `/content/guides`, and child pages stay below it.
 
 If a link names a missing landing file, mark-static uses the published landing page in the same folder. For example, `guide/index.md#setup` can reach the Setup heading in `guide/README.md`. This works at the documentation root too. The compiler preserves queries, checks the heading and respects existing files and explicit mappings. It never picks an arbitrary child page.
 
-You can also put `guides.md` beside `guides/`. The file supplies the title, content and ordering for the folder. Relative links and images still resolve from the file's location.
+You can also put `guides.md` beside a `guides/` folder containing child pages. When neither sets a custom slug, the file supplies the title, content and ordering for the folder. Relative links and images still resolve from the file's location.
 
 If both `guides.md` and `guides/index.md` exist, the index keeps `/content/guides`. The sibling file gets `/content/guides-overview`, or `/content/guides-overview-2` if that URL is taken. Use `guides.md` to link to the file and `guides/` to link to the folder.
 
 ## Page Folders With Assets
+
+A folder without a published page anywhere inside it leaves its slug available. For example, `release.md` can set `slug: release` and display `![Screenshot](./release/screenshot.png)`. The page keeps `/content/release` and the screenshot folder stays out of navigation.
+
+If you later publish a page inside `release/`, the duplicate slug error points to `release.md`. Remove its explicit slug to use automatic pairing, or set a different slug to keep the page separate.
 
 Use `content.md` when a page needs local assets grouped beside the Markdown:
 

@@ -712,7 +712,9 @@ static/content/
 
 Numeric prefixes control sorting and are removed from URLs. The generator normalizes spaces, dots, mixed case and punctuation into URL-safe slugs.
 
-When `guide.md` sits beside `guide/`, it becomes the landing page at `/content/guide` and keeps its own relative links and assets. If the folder already has a published landing page, that page keeps `/content/guide` and the file gets `/content/guide-overview` (then `-overview-2`, and so on if taken). Link to `guide.md` for the file and `guide/` for the folder. Automatic pairing requires matching names ignoring case and no explicit slug overrides.
+A folder reserves a slug only if it contains a published page, even several levels down. For example, `release.md` can set `slug: release` and link to `./release/screenshot.png` when `release/` only holds assets.
+
+When `guide.md` sits beside a `guide/` folder with published pages, it becomes the landing page at `/content/guide` and keeps its own relative links and assets. If the folder already has a published landing page, that page keeps `/content/guide` and the file gets `/content/guide-overview` (then `-overview-2`, and so on if taken). Link to `guide.md` for the file and `guide/` for the folder. Automatic pairing requires matching names ignoring case and no explicit slug overrides. If an explicit slug conflicts with another page or section, the error names the Markdown file to edit.
 
 If sibling filenames differ only by dollar signs after removing numeric prefixes, mark-static spells out each `$` when needed to distinguish their URLs. For example, `slots.md` and `$$slots.md` get `/content/slots` and `/content/dollar-dollar-slots`. Explicit slugs and existing sibling URLs take priority. Other collisions still produce an error.
 
