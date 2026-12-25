@@ -303,6 +303,10 @@ If an empty HTML anchor repeats the ID of an adjacent heading, the heading keeps
 
 For API docs, a named reference such as `[Request]: #librequest` can still reach `lib.Request< Body>` after its parameters change. The compiler checks the reference name and fragment against the current headings. It also recovers joined table rows when each row has the full column count and starts with an HTML anchor.
 
+Import, `check` and `build` validate the URLs that will appear in article links and images after rendering and rewriting. This syntax check runs offline. It cannot tell whether a remote page exists. Live preview marks invalid URLs in place. Fix the destination in the source or wrap a placeholder such as `https://example.org:PORT` in inline code to keep it literal.
+
+Escaped backticks around a bare URL stay outside the link, including in tables. Markdown links and images also preserve bracketed IPv6 hosts such as `http://[::1]:8080/`. If a custom HTML `id` or anchor `name` contains an invalid percent escape, choose a stable ID such as `progress-percent` and update its links. The static renderer decodes every anchor, including ones with no incoming links.
+
 Repository paths such as `/docs/reference.md` work alongside relative links. Set `site.repositoryUrl` to a GitHub repository such as `https://github.com/acme/project` to link to Markdown, JavaScript and TypeScript sources outside the Markdown directory. The compiler points `../README.md` and `../examples/start.js` at the default branch without reading those files. For a nested Markdown directory, set `site.repositoryPath` to its path in the repository, such as `packages/client/docs`. It defaults to the directory name.
 
 For links to `.js` and `.mjs` examples inside the Markdown directory, the compiler checks that the file exists and links to the source on GitHub. The static site excludes the scripts.
@@ -907,7 +911,7 @@ pnpm check:generated
 
 Development and builds use a live in-memory manifest. For the repository snapshot, `pnpm generate` writes `src/lib/generated/content.js` from the Markdown tree.
 
-`pnpm docs:check` validates documentation pages for missing titles, duplicate headings, missing image alt text, broken local assets, and broken internal links.
+`pnpm docs:check` validates documentation pages for missing titles, duplicate headings, missing image alt text, broken local assets, broken internal links, malformed URLs and invalid anchor encoding.
 
 `pnpm check:generated` regenerates content data and fails if the committed generated manifest is stale.
 

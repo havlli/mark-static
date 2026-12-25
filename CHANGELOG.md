@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Keep escaped backticks outside bare URLs in prose and tables. Preserve IPv6 hosts in Markdown links and images.
+- Report malformed article URLs and invalid percent escapes in HTML anchors with the source filename during import, checks and builds. Live preview flags malformed links and images without opening them.
 - Detect old URL prefixes in `import --guide` and review matches against published pages. Save a local `urlPrefixes` rule to repair current and future article links while preserving queries and checking headings.
 - Review shared destinations in `import --guide` and repair the entire group or selected entries together. Replay a reviewed group from `linkRepairGroups` with `--repair-group ID=destination`. The importer checks that the same links are still affected before saving.
 - Repair remaining links and images in `import --guide`. Search published pages and headings or enter a destination, then recheck each choice. Replay IDs from `unresolvedLinks` with `--repair-link ID=destination`. Saved repairs apply only to the matching source article, resource kind and URL.
