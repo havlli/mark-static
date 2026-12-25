@@ -1,6 +1,5 @@
-import { lstatSync } from 'node:fs';
 import path from 'node:path';
-import { isPublicPath } from './compile-docs.mjs';
+import { absent } from './content-paths.mjs';
 import { isLandingFile } from './generate-content.mjs';
 import { declaredRedirect, localArchive } from './historical-references.mjs';
 
@@ -290,20 +289,6 @@ function movedTarget(pages, index, target, hash, labels) {
 		const page = pages.get(moved.source);
 		if (page.headingGroups[0].some(({ id, depth }) => id === hash && depth === 1)) return moved;
 	}
-}
-
-// Never infer a different path for an existing file (including a skipped MDX
-// file or a draft), or follow a symlink while checking a missing path.
-export function absent(content, file) {
-	if (!isPublicPath(file)) return false;
-	let current = content;
-	for (const part of file.split('/')) {
-		current = path.join(current, part);
-		const entry = lstatSync(current, { throwIfNoEntry: false });
-		if (!entry) return true;
-		if (!entry.isDirectory()) return false;
-	}
-	return false;
 }
 
 function missingTarget(pages, target, hash, labels) {

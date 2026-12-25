@@ -1,8 +1,8 @@
 import { lstatSync } from 'node:fs';
 import path from 'node:path';
 import { URL } from 'node:url';
-import { isPublicPath } from './compile-docs.mjs';
-import { absent, legacyMember } from './heading-repairs.mjs';
+import { absent, isPublicPath } from './content-paths.mjs';
+import { legacyMember } from './heading-repairs.mjs';
 import { historicalSuggestions } from './historical-references.mjs';
 
 // Use only the origin and public path of an actual HTTPS hyperlink. Never

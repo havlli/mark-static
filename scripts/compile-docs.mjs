@@ -2,9 +2,9 @@ import path from 'node:path';
 import { URL } from 'node:url';
 import { slug } from 'github-slugger';
 import { isExternalUrl, prepareMarkdown } from '../src/lib/markdown/render-content.js';
-import { createContentManifest, isLandingFile } from './generate-content.mjs';
+import { createContentManifest, isLandingFile, stripOrderPrefix } from './generate-content.mjs';
 import { planRedirects } from './redirects.mjs';
-import { isPublicPath, publicEntry, resolveDirectory } from './content-paths.mjs';
+import { absent, isPublicPath, publicEntry, resolveDirectory } from './content-paths.mjs';
 
 export { isPublicPath, publicEntry };
 
@@ -51,13 +51,13 @@ function indexPages(pages, draftPaths, documentsByRoute) {
 	const stems = new Map();
 	const routes = new Map();
 	const foldedPaths = new Map();
+	const shortNames = new Map();
 	const glossaries = new Map();
-	// Some sites lowercase their clean URLs. Only accept that spelling if
-	// the entire path identifies one page, including any folder landing.
-	function addPath(name, page) {
+	// Several spellings may refer to one page, but never guess between pages.
+	function addPath(index, name, page) {
 		const key = name.toLowerCase();
-		if (!foldedPaths.has(key)) foldedPaths.set(key, page);
-		else if (foldedPaths.get(key) !== page) foldedPaths.set(key, null);
+		if (!index.has(key)) index.set(key, page);
+		else if (index.get(key) !== page) index.set(key, null);
 	}
 	for (const page of pages) {
 		const glossary = documentsByRoute.get(page.route).glossary;
@@ -77,19 +77,56 @@ function indexPages(pages, draftPaths, documentsByRoute) {
 		sources.set(source, page);
 		const stem = source.replace(/\.mdx?$/i, '');
 		stems.set(stem, stems.has(stem) ? null : page);
-		addPath(stem, page);
+		addPath(foldedPaths, stem, page);
 		// A directory page can be linked by its filename or its parent folder.
 		const home = page.slugPath === page.edition;
 		if (home || source !== page.sourcePath) {
 			const directory = home ? path.posix.dirname(source) : page.sourcePath;
 			const folder = directory === '.' ? '' : directory;
 			sources.set(folder, page);
-			addPath(folder, page);
+			addPath(foldedPaths, folder, page);
+		}
+		if (!home) {
+			// A folder landing is known by its folder, never by a generic
+			// README or index. Preserve API punctuation such as $state and @render.
+			const name = path.posix.basename(source === page.sourcePath ? stem : page.sourcePath);
+			const prefix = page.edition + '/';
+			const plain = stripOrderPrefix(name);
+			addPath(shortNames, prefix + name, page);
+			addPath(shortNames, prefix + plain, page);
+			addPath(shortNames, prefix + path.posix.basename(page.route), page);
+			if (!isLandingFile(source)) {
+				const ext = path.posix.extname(source);
+				addPath(shortNames, prefix + name + ext, page);
+				addPath(shortNames, prefix + plain + ext, page);
+			}
 		}
 		routes.set(page.route, page);
 	}
 	for (const draft of draftPaths) foldedPaths.set(draft.toLowerCase(), null);
-	return { sources, stems, routes, foldedPaths, glossaries };
+	return { sources, stems, routes, foldedPaths, shortNames, glossaries };
+}
+
+function shortPage(context, page, pathname, file) {
+	// A directory, leading slash or ./ explicitly scopes a link. Don't
+	// discard that information by looking up only its final path segment.
+	if (pathname.includes('/') || !isPublicPath(pathname)) return;
+	const ext = path.posix.extname(pathname).toLowerCase();
+	if (ext && !['.md', '.mdx', '.html'].includes(ext)) return;
+	const name = pathname.replace(/\.html$/i, '');
+	if (isLandingFile(name) || isLandingFile(name + '.md')) return;
+	const match = context.shortNames.get((page.edition + '/' + name).toLowerCase());
+	if (!match) return;
+	const stem = file.replace(/\.(?:mdx?|html)$/i, '');
+	if (context.foldedPaths.get(stem.toLowerCase()) === null) return;
+	// A real file, directory, symlink or unpublished source at the requested
+	// location must never silently become a link into a different section.
+	if (!absent(context.contentRoot, file)) return;
+	if (ext !== '.md' && ext !== '.mdx') {
+		if (!absent(context.contentRoot, stem + '.md') || !absent(context.contentRoot, stem + '.mdx'))
+			return;
+	}
+	return match;
 }
 
 function glossaryLink(terms, label) {
@@ -415,8 +452,58 @@ function resolveResource(context, page, url, key, label, shortcode) {
 		return context.preview ? { reason, severity: 'warning', href } : href;
 	}
 
+	function pageLink(target) {
+		const destination = raw ? basePath + target.route : '';
+		if (!hash) return destination + suffix;
+		const prepared = context.prepared.get(sourceOf(target));
+		let id = resolveFragment(prepared, hash);
+		if (!id) {
+			const alias = resolveAlias(context, page, target, sourceOf(target) + '#' + hash, suffix);
+			if (alias !== undefined) return alias;
+		}
+		if (!id && url.startsWith('#')) {
+			const { references } = context.documentsByRoute.get(page.route);
+			id = resolveApiReference(prepared.anchors, target.headings, references, url);
+		}
+		// A published page can have a legacy reference hosted separately.
+		// Only an exact path and fragment can opt in. Never apply a mount.
+		if (!id && raw) {
+			const external = context.externalLinks(file, suffix);
+			if (external) return external;
+		}
+		if (id && id !== hash) return destination + suffix.split('#')[0] + '#' + encodeURI(id);
+		if (!id)
+			context.onMissing?.({
+				target: sourceOf(target),
+				hash,
+				source,
+				url,
+				file,
+				label,
+				headings: prepared.headings
+			});
+		if (!id && !raw)
+			return warn('heading', 'heading link target not found, removed link', sourceOf(target));
+		if (!id && shortcode)
+			return warn(
+				'heading',
+				'Hugo reference section not found, linked to the page',
+				sourceOf(target),
+				destination + suffix.split('#')[0]
+			);
+		if (!id)
+			return issue(
+				'heading',
+				'heading link target not found',
+				sourceOf(target),
+				destination + suffix
+			);
+		return destination + suffix;
+	}
+
+	let target;
 	if (key === 'href') {
-		let target = raw ? sources.get(file) : page;
+		target = raw ? sources.get(file) : page;
 		// A site-relative legacy URL may have the same spelling as a source
 		// folder. Keep explicit relative paths to existing sources intact.
 		const targets = raw && (absolute || !target) && context.redirects.get('/' + file);
@@ -447,54 +534,7 @@ function resolveResource(context, page, url, key, label, shortcode) {
 			const local = directoryRelative(source, pathname, file);
 			if (local) target ??= cleanPage(context, local, local, false);
 		}
-		if (target) {
-			const destination = raw ? basePath + target.route : '';
-			if (!hash) return destination + suffix;
-			const prepared = context.prepared.get(sourceOf(target));
-			let id = resolveFragment(prepared, hash);
-			if (!id) {
-				const alias = resolveAlias(context, page, target, sourceOf(target) + '#' + hash, suffix);
-				if (alias !== undefined) return alias;
-			}
-			if (!id && url.startsWith('#')) {
-				const { references } = context.documentsByRoute.get(page.route);
-				id = resolveApiReference(prepared.anchors, target.headings, references, url);
-			}
-			// A published page can have a legacy reference hosted separately.
-			// Only an exact path and fragment can opt in. Never apply a mount.
-			if (!id && raw) {
-				const external = context.externalLinks(file, suffix);
-				if (external) return external;
-			}
-			if (id && id !== hash) return destination + suffix.split('#')[0] + '#' + encodeURI(id);
-			if (!id)
-				context.onMissing?.({
-					target: sourceOf(target),
-					hash,
-					source,
-					url,
-					file,
-					label,
-					headings: prepared.headings
-				});
-			if (!id && !raw)
-				return warn('heading', 'heading link target not found, removed link', sourceOf(target));
-			if (!id && shortcode)
-				return warn(
-					'heading',
-					'Hugo reference section not found, linked to the page',
-					sourceOf(target),
-					destination + suffix.split('#')[0]
-				);
-			if (!id)
-				return issue(
-					'heading',
-					'heading link target not found',
-					sourceOf(target),
-					destination + suffix
-				);
-			return destination + suffix;
-		}
+		if (target) return pageLink(target);
 		if (/\.mdx?$/i.test(asset) && !asset.startsWith('../') && !isPublicFile(contentRoot, asset)) {
 			const alias = resolveAlias(context, page, null, asset + (hash ? '#' + hash : ''), suffix);
 			if (alias !== undefined) return alias;
@@ -537,6 +577,13 @@ function resolveResource(context, page, url, key, label, shortcode) {
 		if (url === 'g' && !isDraftPath(context, file)) {
 			const destination = glossaryLink(context.glossaries.get(page.edition), label);
 			if (destination) return basePath + destination;
+		}
+
+		// A null lookup is a conflict or a protected path. Only an absent
+		// destination permits a wider search after explicit mappings.
+		if (target === undefined) {
+			const match = shortPage(context, page, pathname, file);
+			if (match) return pageLink(match);
 		}
 
 		// Link to JavaScript examples as source. Never serve them as scripts.

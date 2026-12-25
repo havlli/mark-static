@@ -240,6 +240,8 @@ Links such as `/docs/req_config`, `/docs/req_config/` and `/docs/req_config.html
 
 An unclaimed `/docs/` link can reach the Markdown homepage. Existing files, explicit redirects and published routes take priority over inferred matches. If only the letter case differs, the full path must identify a single page. These rules rewrite article links. To serve old URLs directly to visitors, configure `redirects`.
 
+When a bare link such as `[State]($state#updates)` has no local target or configured mapping, mark-static looks for a unique page in the same version and language. It recognizes filenames with or without numeric prefixes, folder landing names and slugs. For example, `$state` can reach `02-runes/01-$state.md`. The compiler keeps query strings and checks the destination heading. Use an explicit path such as `./setup` to limit the link to its own directory, or `../guide/setup.md` to disambiguate repeated names.
+
 If an empty HTML anchor repeats the ID of an adjacent heading, the heading keeps the ID. When separate sections share an ID, the first destination keeps it. Later headings get unique suffixes without taking IDs already used elsewhere on the page. Links, search and the table of contents use the final IDs.
 
 For API docs, a named reference such as `[Request]: #librequest` can still reach `lib.Request< Body>` after its parameters change. The compiler checks the reference name and fragment against the current headings. It also recovers joined table rows when each row has the full column count and starts with an HTML anchor.

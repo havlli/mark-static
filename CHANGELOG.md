@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Resolve bare page names across directories within a version and language. Keep local destinations and configured mappings first, and check fragments against the matched page.
 - Read unquoted YAML titles and descriptions such as `{#if ...}` and `bind:` without changing the source. Report the file path for invalid frontmatter and distinguish colliding API filenames such as `slots.md` and `$$slots.md`.
 - Recover companion examples, images and source links from a local checkout with `import --repository`. Keep edits in a copied Markdown folder and use `--repository-path` to identify nested documentation.
 - Generate an overview for missing or empty documentation homepages. Choose an introductory article per edition, respect explicit ordering and support `homepage.startPage` for the default edition.

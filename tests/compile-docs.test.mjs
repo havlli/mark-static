@@ -915,6 +915,133 @@ test('resolves extensionless source paths including /docs links and rechecks the
 	assert.match((await compile([file])).errors.join(), /link target not found: \/docs\/req_config/);
 });
 
+test('resolves unique short names across directories and checks the actual destination', async (t) => {
+	const options = await fixture(t, {
+		'01-guide/start.md': [
+			'# Start',
+			'[State](%24state?mode=all#Deep-state) [Render](@render) [Full](07-@render.md)',
+			'[Options](options.html#old) [Alias](settings) [MDX](options.mdx)',
+			'[Folder](resources) [Unicode](%E5%85%A5%E9%97%A8) [Broken](options#gone)'
+		].join('\n\n'),
+		'02-runes/01-$state.md': '# State\n\n## Deep state',
+		'03-template/07-@render.md': '# Render',
+		'api/02-Options.mdx': '---\nslug: settings\n---\n# Options\n\n## Configure',
+		'api/04-resources/README.md': '# Resources',
+		'api/入门.md': '# Welcome'
+	});
+	options.config = {
+		staticMdx: true,
+		fragmentAliases: { 'api/02-Options.mdx#old': '#configure' }
+	};
+	const missing = [];
+	const { html, errors } = await compileDocs({ ...options, onMissing: (r) => missing.push(r) });
+	const article = html.get('/content/guide/start');
+	assert.match(article, /href="\/manual\/content\/runes\/state\?mode=all#deep-state"/);
+	assert.equal(article.match(/href="\/manual\/content\/template\/render"/g).length, 2);
+	assert.match(article, /href="\/manual\/content\/api\/settings#configure"/);
+	assert.equal(article.match(/href="\/manual\/content\/api\/settings"/g).length, 2);
+	assert.match(article, /href="\/manual\/content\/api\/resources"/);
+	assert.ok(
+		findOne(
+			(node) => node.attribs.href === '/manual/content/api/入门',
+			parseDocument(article).children
+		)
+	);
+	assert.deepEqual(errors, ['01-guide/start.md: heading link target not found: options#gone']);
+	assert.deepEqual(
+		missing.map((r) => r.target),
+		['api/02-Options.mdx']
+	);
+});
+
+test('short names respect local files, explicit destinations and path boundaries', async (t) => {
+	const options = await fixture(t, {
+		'guide/start.md': [
+			'# Start',
+			'[Sibling](local) [File](asset) [Site](remote) [Old](old) [Source](code)',
+			'[Legacy](moved.md#old) [Reference](reference)',
+			'[Draft](private) [MDX](skip) [Link](linked) [Directory](empty)',
+			'[Relative](./topic) [Wrong](wrong/topic) [Root](/topic) [Encoded](wrong%2Ftopic)',
+			'[Index](README) [Different format](topic.mdx) ![Image](topic)',
+			'[reference]: https://example.org/ref'
+		].join('\n\n'),
+		'guide/asset': 'File',
+		'guide/local.md': '# Sibling',
+		'guide/private.md': '---\ndraft: true\n---\n# Draft',
+		'guide/skip.mdx': '# Skipped',
+		'guide/empty/child.md': '# Child',
+		'api/topic.md': '# Topic',
+		'api/README.md': '# API',
+		...Object.fromEntries(
+			[
+				'local',
+				'asset',
+				'remote',
+				'old',
+				'code',
+				'moved',
+				'reference',
+				'private',
+				'skip',
+				'linked',
+				'empty'
+			].map((name) => ['api/' + name + '.md', '# ' + name])
+		)
+	});
+	await fs.symlink('../api/topic.md', path.join(options.rootDir, 'docs/guide/linked'));
+	options.config = {
+		site: { repositoryUrl: 'https://github.com/acme/manual' },
+		externalLinks: { 'guide/remote': 'https://example.org/remote' },
+		repositoryLinks: { 'guide/code': 'examples/' },
+		redirects: { '/guide/old': 'guide/local.md' },
+		fragmentAliases: { 'guide/moved.md#old': 'guide/local.md#sibling' }
+	};
+	const { html, errors } = await compileDocs(options);
+	const article = html.get('/content/guide/start');
+	assert.equal(article.match(/href="\/manual\/content\/guide\/local"/g).length, 2);
+	assert.match(article, /href="\/manual\/content\/guide\/local#sibling"/);
+	assert.match(article, /href="\/manual\/content\/guide\/asset"/);
+	assert.match(article, /href="https:\/\/example.org\/remote"/);
+	assert.match(article, /href="https:\/\/example.org\/ref"/);
+	assert.match(article, /href="https:\/\/github.com\/acme\/manual\/tree\/HEAD\/examples"/);
+	assert.doesNotMatch(article, /href="\/manual\/content\/api/);
+	assert.equal(errors.length, 11);
+	assert.match(errors.join(), /Image target not found: topic/);
+});
+
+test('short names stay in one edition and become ambiguous or resolve again on edits', async (t) => {
+	const options = await fixture(t, {
+		'guide/start.md': '# Start\n\n[Setup](setup) [Other](nur)',
+		'api/01-setup.md': '# Setup',
+		'de/guide/start.md': '# Anfang\n\n[Setup](setup)',
+		'de/info/02-setup.md': '# Einrichten',
+		'de/info/nur.md': '# Nur',
+		'v1/guide/start.md': '# Older\n\n[Setup](setup)'
+	});
+	options.config = { locales: ['en', 'de'], versions: ['current', 'v1'] };
+	const compile = createDocsCompiler({ ...options, preview: true });
+	const first = await compile();
+	const route = '/content/guide/start';
+	assert.match(first.html.get(route), /href="\/manual\/content\/api\/setup"/);
+	assert.match(
+		first.html.get('/content/de/guide/start'),
+		/href="\/manual\/content\/de\/info\/setup"/
+	);
+	assert.equal(first.errors.length, 2);
+	const collision = path.join(options.rootDir, 'docs/guide/02-SETUP.md');
+	await fs.writeFile(collision, '---\nslug: other\n---\n# Conflict');
+	const conflict = await compile([collision]);
+	assert.equal(conflict.errors.length, 3);
+	assert.doesNotMatch(conflict.html.get(route), /href="\/manual\/content\/api\/setup"/);
+	assert.deepEqual(
+		conflict.unresolved.get(route).issues.map((r) => r.url),
+		['setup', 'nur']
+	);
+	await fs.unlink(collision);
+	const restored = await compile([collision]);
+	assert.equal(restored.html.get(route), first.html.get(route));
+});
+
 test('clean URLs keep assets and landings and never guess the first page in a directory', async (t) => {
 	const options = await fixture(t, {
 		'index.md':

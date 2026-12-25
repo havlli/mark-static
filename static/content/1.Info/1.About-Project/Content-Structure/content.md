@@ -108,6 +108,8 @@ Links such as `/docs/reference.md#options` can use repository paths. An unclaime
 
 Existing files, published routes and configured redirects take priority over inferred matches. Article links use the published slug and keep their query and fragment. To serve old URLs directly, configure `redirects`.
 
+A bare link such as `[Options](options#retry)` can reach `reference/02-options.md` from another directory. The name must identify a single published page in the same language and version. You can use a filename, a slug or the name of a folder with a landing page. Numeric prefixes are optional. If two sections have an options page, write the relative path explicitly. Use `./options` when only a local match is appropriate.
+
 A fragment can target a Markdown heading, an HTML ID on an anchor, heading, span, div or horizontal rule, or an `<a name="...">` anchor. An empty anchor next to a heading can repeat its ID. The compiler keeps that ID on the heading. When separate sections share an ID, the first keeps it and later headings get unique suffixes. Search and the table of contents use the same IDs as the article.
 
 Imported bookmarks such as `#vi-usefaketimers` for `vi.useFakeTimers` or `#silent` for `--silent` work without JavaScript. A page with a single H1 of `Vi` also accepts `#fn` for `vi.fn`. The compiler skips ambiguous aliases and preserves existing anchors and manual mappings.

@@ -12,6 +12,20 @@ export function isPublicPath(file) {
 	);
 }
 
+// Never infer a different path for an existing file (including a skipped MDX
+// file or a draft), or follow a symlink while checking a missing path.
+export function absent(content, file) {
+	if (!isPublicPath(file)) return false;
+	let current = content;
+	for (const part of file.split('/')) {
+		current = path.join(current, part);
+		const entry = lstatSync(current, { throwIfNoEntry: false });
+		if (!entry) return true;
+		if (!entry.isDirectory()) return false;
+	}
+	return false;
+}
+
 // Check every component before reading a link target, including intermediate directories.
 export function publicEntry(root, file) {
 	if (!root || !isPublicPath(file)) return;

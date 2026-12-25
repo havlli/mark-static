@@ -1635,6 +1635,20 @@ test('import declines conflicting releases, incomplete archive evidence and nonl
 	assert.equal(plan.errors.length, 8);
 });
 
+test('import repairs headings on the canonical target of a cross-directory link', async (t) => {
+	const source = '# Start\n\n[Retry](options?mode=all#retry-delay) [Render](@render)';
+	const { cwd, inspect, run } = await importFixture(t, {
+		'docs/guide/start.md': source,
+		'docs/api/01-options.md': '# Options\n\n## Retry\n\n### Delay {#wait}',
+		'docs/syntax/02-@render.md': '# Render'
+	});
+	const plan = await inspect('--write');
+	assert.deepEqual(plan.config.fragmentAliases, { 'api/01-options.md#retry-delay': '#wait' });
+	assert.deepEqual([...plan.errors, ...plan.warnings, ...plan.externalLinkSuggestions], []);
+	assert.match((await run('check')).stdout, /Checked 3/);
+	assert.equal(await fs.readFile(path.join(cwd, 'docs/guide/start.md'), 'utf8'), source);
+});
+
 test('import resolves directory URLs locally before proposing hosted links or repository paths', async (t) => {
 	const { inspect, run } = await importFixture(t, {
 		'package.json': '{"repository":"acme/manual"}',
