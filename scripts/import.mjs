@@ -19,6 +19,7 @@ import {
 } from './detect-import.mjs';
 import { suggestExternalLinks } from './external-link-suggestions.mjs';
 import { planGeneratedDocs } from './generated-docs.mjs';
+import { count, guideLinks, line, printLinks, replayFlags } from './guide-links.mjs';
 import { repairHeadings } from './heading-repairs.mjs';
 import { changelogLink } from './historical-references.mjs';
 import {
@@ -42,10 +43,6 @@ import { isRedirectPath } from './redirects.mjs';
 import { apiReview } from './verify-api.mjs';
 
 const filename = 'markstatic.config.js';
-
-function count(amount, noun) {
-	return amount + ' ' + noun + (amount === 1 ? '' : 's');
-}
 
 function imageRoots(content, local, images, source, projectRoot) {
 	if (!images.size) return [];
@@ -142,7 +139,7 @@ export async function planImport(
 	repairIds = [],
 	repository,
 	reviewApi = apiReview(),
-	{ linkRepairs = [] } = {}
+	{ linkRepairs = [], onManifest } = {}
 ) {
 	const detected = detectRepository(content, repository);
 	const { config, frameworks, repositoryRoot, projectRoot, local, homepage, major, packages } =
@@ -343,6 +340,7 @@ export async function planImport(
 			'Use --generated-docs <directory> to fill template markers from matching generated Markdown.'
 		);
 	const { manifest, errors, warnings } = compiled;
+	onManifest?.(manifest);
 	const recoveryHint = !repository && repositoryHint(compiled);
 	return {
 		config,
@@ -361,9 +359,6 @@ export async function planImport(
 		warnings
 	};
 }
-
-// Markdown text and filenames are untrusted terminal input.
-const line = (value) => value.replace(/[\p{Cc}\p{Bidi_Control}]/gu, ' ');
 
 function printIssues(plan) {
 	const { beforeRepairs, errors, warnings, issueGroups } = plan;
@@ -498,27 +493,17 @@ function printReport(plan, source, guide, interactive) {
 		console.log('Use --accept-external-links to include all suggested HTTPS mappings.');
 }
 
-function printLinks(links, start) {
-	for (const [i, { id, source, kind, severity, label, url, occurrences }] of links.entries()) {
-		const number = start === undefined ? '' : start + i + 1 + '. ';
-		const text = label ? ' “' + label + '”' : '';
-		const repeated = occurrences > 1 ? ' (' + occurrences + ' uses)' : '';
-		console.log(
-			line(`  ${number}[${id}] ${severity} · ${source} · ${kind}${text} → ${url}${repeated}`)
-		);
-	}
-}
-
-async function guideImport(plan, buildPlan, write, commonJS) {
+async function guideImport(plan, buildPlan, write, commonJS, manifest) {
 	const rl = createInterface({ input: process.stdin, output: process.stdout });
 	try {
 		const choices = plan.repairSuggestions;
+		let ids = [];
 		if (choices.length) {
 			const answer = await rl.question(
 				'Choose repair numbers separated by spaces, or press Enter to skip: '
 			);
 			if (answer.trim()) {
-				const ids = answer
+				ids = answer
 					.trim()
 					.split(/[ ,]+/)
 					.map((value) => {
@@ -527,13 +512,13 @@ async function guideImport(plan, buildPlan, write, commonJS) {
 						return choices[value - 1].id;
 					});
 				plan = await buildPlan(ids);
-				console.log(
-					'To repeat this selection, add ' +
-						plan.appliedRepairs.map(({ id }) => '--accept-repair ' + id).join(' ')
-				);
 				printIssues(plan);
 			}
 		}
+		if (plan.unresolvedLinks.length)
+			plan = await guideLinks(rl, plan, manifest, (repairs) => buildPlan(ids, repairs));
+		if (plan.appliedRepairs.length)
+			console.log('To repeat this selection, add ' + replayFlags(plan.appliedRepairs));
 		if (write) {
 			const source = configSource(plan.config, commonJS);
 			if (source.length <= 3000) console.log('\n' + source);
@@ -592,7 +577,7 @@ export async function importDocs(args) {
 		values['generated-docs'] === undefined
 			? undefined
 			: await resolveContent(path.resolve(values['generated-docs']));
-	const buildPlan = (ids, linkRepairs = values['repair-link']) =>
+	const buildPlan = (ids, linkRepairs = [], onManifest) =>
 		planImport(
 			root,
 			content,
@@ -602,10 +587,9 @@ export async function importDocs(args) {
 			ids,
 			repository,
 			reviewApi,
-			{ linkRepairs }
+			{ linkRepairs, onManifest }
 		);
 	const ids = values['accept-repair'];
-	let plan = await buildPlan(ids);
 	const commonJS = commonJSConfig(root);
 	const interactive =
 		values.guide &&
@@ -615,9 +599,13 @@ export async function importDocs(args) {
 		!ids.length &&
 		process.stdin.isTTY &&
 		process.stdout.isTTY;
+	let manifest;
+	let plan = await buildPlan(ids, values['repair-link'], (value) => {
+		if (interactive) manifest = value;
+	});
 	if (interactive) {
 		printReport(plan, '', true, true);
-		plan = await guideImport(plan, buildPlan, values.write, commonJS);
+		plan = await guideImport(plan, buildPlan, values.write, commonJS, manifest);
 		if (!plan) return console.log('No files changed.');
 	}
 	const source = configSource(plan.config, commonJS);

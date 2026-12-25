@@ -121,6 +121,7 @@ test('published package contains the scaffold CLI template payload', async () =>
 	assert.equal(files.has('scripts/deploy.mjs'), true);
 	assert.equal(files.has('scripts/import.mjs'), true);
 	assert.equal(files.has('scripts/import-repairs.mjs'), true);
+	assert.equal(files.has('scripts/guide-links.mjs'), true);
 	assert.equal(files.has('scripts/detect-import.mjs'), true);
 	assert.equal(files.has('scripts/external-link-suggestions.mjs'), true);
 	assert.equal(files.has('scripts/hosted-api.mjs'), true);
@@ -937,6 +938,79 @@ test('manual link choices follow accepted suggestions and reject invalid or stal
 	await fs.writeFile(path.join(cwd, 'docs/guide.md'), '# Guide\n\n## Old');
 	await assert.rejects(run('import', '--write', ...chosen), /stale/);
 	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+});
+
+test('interactive guided import rechecks each destination and confirms the combined selection', async (t) => {
+	const source = [
+		'# Start',
+		'[Hosted](/api/start) [Official](https://docs.example.org/api/start)',
+		'[Old](guide.md#old) [Moved](gone.md) ![Logo](lost.png)'
+	].join('\n\n');
+	const { cwd, run, inspect } = await importFixture(t, {
+		'docs/index.md': source,
+		'docs/guide.md': '# Guide\n\n## Installation steps {#setup}',
+		'docs/logo.png': 'image',
+		'terminal.mjs': `
+			import readline from 'node:readline/promises';
+			import { syncBuiltinESMExports } from 'node:module';
+			process.stdin.isTTY = process.stdout.isTTY = true;
+			const answers = JSON.parse(process.env.ANSWERS);
+			readline.createInterface = () => ({
+				async question(prompt) {
+					console.log(prompt);
+					if (!answers.length) throw new Error('Unexpected question: ' + prompt);
+					return answers.shift();
+				},
+				close() {
+					if (answers.length) throw new Error('Unused answers: ' + answers);
+				}
+			});
+			syncBuiltinESMExports();
+		`
+	});
+	const guide = async (answers, mode = '--write') => {
+		const { stdout } = await execFileAsync(
+			process.execPath,
+			['--import', './terminal.mjs', createSiteScript, 'import', '--guide', mode],
+			{ cwd, env: { ...process.env, ANSWERS: JSON.stringify(answers), NO_COLOR: '1' } }
+		);
+		return stdout;
+	};
+	const plan = await inspect();
+	const id = (url) => plan.unresolvedLinks.find((link) => link.url === url).id;
+	const moved = id('gone.md');
+	const dry = await guide(['', moved, "https://example.org/what's-new", ''], '--dry-run');
+	assert.match(dry, /unverified/);
+	assert.ok(dry.includes("--repair-link '" + moved + "=https://example.org/what'\\''s-new'"));
+	assert.doesNotMatch(dry, /Create markstatic/);
+	const declined = await guide(['1', '1', '', '', 'n']);
+	assert.match(declined, /No files changed/);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	const output = await guide([
+		'1',
+		'99',
+		moved,
+		'?zzzzzzzzzz',
+		'?installation steps',
+		'1',
+		id('guide.md#old'),
+		'#missing',
+		'#setup',
+		id('lost.png'),
+		'logo.png',
+		'y'
+	]);
+	assert.match(output, /Choose a listed link/);
+	assert.match(output, /No published pages matched/);
+	assert.match(output, /Installation steps → \/content\/guide#setup/);
+	assert.match(output, /Headings in guide.md/);
+	assert.match(output, /Invalid linkRepairs destination/);
+	assert.match(output, /0 errors and 0 warnings/);
+	assert.ok(output.includes('--accept-repair ' + plan.repairSuggestions[0].id));
+	assert.ok(output.includes("--repair-link '" + moved + "=/content/guide#setup'"));
+	assert.match(output, /Created markstatic.config.js/);
+	assert.match((await run('check')).stdout, /Checked 2/);
+	assert.equal(await fs.readFile(path.join(cwd, 'docs/index.md'), 'utf8'), source);
 });
 
 test('guided import allows one reviewed image root and reports any images still missing', async (t) => {

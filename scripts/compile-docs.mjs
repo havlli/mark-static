@@ -8,7 +8,7 @@ import { absent, isPublicPath, publicEntry, resolveDirectory } from './content-p
 
 export { isPublicPath, publicEntry };
 
-function sourceOf(page) {
+export function sourceOf(page) {
 	return decodeURIComponent(page.contentFile.slice('/content/'.length));
 }
 
