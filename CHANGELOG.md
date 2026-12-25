@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Search documentation with English questions. Rank sections by keyword rarity, coverage and proximity, and highlight the matching passage.
+- Rank titles and headings containing all search keywords in any order above scattered mentions. Correct typos in unfinished words and API names.
+- Add local fuzzy search for misspelled words and API names. When a query has no direct results, the search dialog labels the closest matches and links to their sections.
 - Render frontmatter-only Rspress and VitePress homepages, including Zustand's localized actions. Support paired `%{#id}%` heading IDs in translated Markdown.
 - Link to standalone anchors and named admonitions. Synchronize keyed VitePress tabs, check sibling headings within each panel and keep the skip link separate from article bookmarks.
 
@@ -12,6 +15,7 @@ All notable changes to this project will be documented in this file.
 - Resolve links ending in `.html` to published Markdown pages. Support referenced SVGs in an explicit `imageRoot` inside the Markdown folder.
 - Render code groups and Markdown tabs with keyboard navigation, links into panels and readable static fallbacks. Support VitePress, VuePress and static Docusaurus examples.
 - Render titled admonitions, collapsible details and GitHub alerts. Support custom Markdown heading IDs in titles, navigation, link checks and search.
+- Search inline identifiers, code examples and named API entries. Results rank exact titles and headings first, show excerpts and link to the matching section. The browser loads the current edition's search index on demand.
 - Resolve extensionless Markdown links, repository-root paths, explicit HTML anchors and unambiguous heading variants in imported Markdown. Preserve non-Latin filenames that previously became `untitled`.
 - Eliminate duplicate article IDs and use the rendered heading IDs for navigation, search and link validation.
 - Recover joined table rows with explicit anchors and resolve named references to changed API signatures. Use `fragmentAliases` to map missing headings and moved Markdown files to published sections, including links from other pages.

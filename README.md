@@ -44,6 +44,22 @@ The package supplies the application, search, styling and build tools. Update th
 
 Run `npx mark-static check` to validate the content and `npx mark-static preview` to serve the production build locally.
 
+## Search the documentation
+
+Press **Ctrl+K** or **Cmd+K** to search the current version and language. Type an API name such as `requestTimeout`, `fastify.listen` or `FST_ERR_NOT_FOUND`. Exact titles and headings rank above mentions in prose and code examples. You can also find a heading like `requestTimeout` by typing `request timeout`.
+
+Type keywords in any order. For example, `pipelines transactions` finds **Transactions and pipelines**. Search favors titles and headings containing all the words, then looks for the words together in a section. You can leave out connecting words or type just the start of a word.
+
+You can also ask a question such as `How do I use code groups?`. In English editions, search skips common connecting words and recognizes common word endings. It gives more weight to distinctive terms in the current edition and favors passages where the words appear close together. Exact headings and API names still take priority.
+
+When a longer query has no complete match, search can suggest a section containing most of its keywords. It also tries nearby spellings even while you're typing. For example, both `reqeustTimeout` and `reqeustTi` can find `requestTimeout`. The dialog labels approximate results **Closest matches** and keeps your original query.
+
+Fuzzy search works on queries up to six words and 64 characters long. It allows one edit for terms of four to eight characters and two edits for longer terms. Adding, removing or replacing a character counts as one edit, as does swapping two adjacent characters.
+
+Each page appears once with its best matching section and a short excerpt. Press **Enter** to open the first result, use the arrow keys to choose another result, or press **Esc** to close search.
+
+Search runs locally in the browser. The first time you open it, the site loads a static JSON index for that edition. Deploy the entire build directory, including the `mark-static-search-*.json` files.
+
 ## Upgrade a standalone site
 
 From the root of a project scaffolded with pnpm, inspect the proposed changes and try the packaged renderer.
@@ -417,6 +433,8 @@ Keep `children()` to render the packaged component inside your wrapper. Omit it 
 | `search`         | `SearchModal.svelte` | `searchIndex`, `onClose`                                            |
 
 Use relative imports for shared files inside `theme/`. The managed preview watches the components and CSS. Remove an override to restore its default. For a custom search dialog, keep a heading with `id="site-search-title"` for its accessible name.
+
+Each `searchIndex` entry includes the page's `route`, `title`, `breadcrumb`, `description`, `tags`, `headings` and combined `searchText`. Use `sections` for direct links and excerpts. Each section has an `id`, a `title`, plain `text` and code examples in `code`. An empty ID points to the page itself. Render excerpts as text.
 
 ## Repository scripts
 

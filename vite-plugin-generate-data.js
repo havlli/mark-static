@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { clearTimeout, setTimeout } from 'node:timers';
@@ -38,6 +39,26 @@ async function stageAssets(rootDir, contentRoot, assets, previous, changed) {
 		await fs.mkdir(path.dirname(output), { recursive: true });
 		await fs.copyFile(source, output);
 	}
+	return reset;
+}
+
+// Only send the active edition's text when search is opened. Content hashes
+// keep cached indexes in sync with the deployed routes and heading IDs.
+async function stageSearch(rootDir, manifest, previous) {
+	const byEdition = new Map(manifest.editions.map(({ prefix }) => [prefix, []]));
+	for (const { edition, route, sections } of manifest.searchIndex)
+		byEdition.get(edition).push([route, sections]);
+	const files = new Set();
+	for (const edition of manifest.editions) {
+		const data = JSON.stringify(byEdition.get(edition.prefix));
+		const hash = createHash('sha256').update(data).digest('hex').slice(0, 16);
+		edition.searchFile = 'mark-static-search-' + hash + '.json';
+		const file = path.join(rootDir, publicDir, edition.searchFile);
+		files.add(file);
+		if (!previous.has(file)) await fs.writeFile(file, data);
+	}
+	for (const file of previous) if (!files.has(file)) await fs.rm(file, { force: true });
+	return files;
 }
 
 export default function dataGenerator(options) {
@@ -47,6 +68,7 @@ export default function dataGenerator(options) {
 	const contentRoot = path.resolve(rootDir, contentDir);
 	const compile = createDocsCompiler(options);
 	let previous;
+	let searchFiles = new Set();
 	let modules;
 	let buildWarnings;
 	let legacyPages = new Map();
@@ -60,7 +82,7 @@ export default function dataGenerator(options) {
 			for (const issue of [...errors, ...linkWarnings]) console.warn(issue);
 		}
 
-		await stageAssets(rootDir, contentRoot, assets, previous, changed);
+		const reset = await stageAssets(rootDir, contentRoot, assets, previous, changed);
 		const next = new Map();
 		for (const [route, redirect] of redirects) {
 			const body = redirectHtml(redirect, options.basePath);
@@ -74,6 +96,10 @@ export default function dataGenerator(options) {
 			}
 		}
 		legacyPages = next;
+		if (reset) searchFiles.clear();
+		searchFiles = await stageSearch(rootDir, manifest, searchFiles);
+		manifest.searchIndex = [];
+		for (const page of manifest.pages) delete page.searchText;
 		previous = assets;
 		// Avoid including the absolute source location in a managed site's bundle.
 		if (path.isAbsolute(contentDir)) manifest.contentDir = '.';

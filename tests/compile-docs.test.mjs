@@ -9,6 +9,7 @@ import { parseDocument } from 'htmlparser2';
 import { findAll, findOne, innerText } from 'domutils';
 import { compileDocs, createDocsCompiler } from '../scripts/compile-docs.mjs';
 import { redirectHtml } from '../scripts/redirects.mjs';
+import { createSearch } from '../src/lib/search.js';
 
 async function fixture(t, files) {
 	const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mark-static-render-'));
@@ -374,6 +375,47 @@ test('keeps one destination for adjacent explicit anchors and headings in either
 	assert.match(page, /<h2 id="options">Options<\/h2>/);
 	assert.match(page, /<a id="Options" name="old">/);
 	assert.match(page, /href="https:\/\/example.com"[^>]*>Reference<\/a>/);
+});
+
+test('distinct sections keep their original link targets, unique navigation and searchable IDs after edits', async (t) => {
+	const body = [
+		'# API',
+		'<a id="options"></a>',
+		'## Options (Object)',
+		'## Transport',
+		'### Options',
+		'Transport-specific values.',
+		'## Streams',
+		'### Options',
+		'<a name="options-2"></a>'
+	].join('\n\n');
+	const options = await fixture(t, {
+		'index.md':
+			'# Start\n\n[Original](api.md#options) [Transport](api.md#options-3) [Streams](api.md#options-1)',
+		'api.md': body
+	});
+	const compile = createDocsCompiler(options);
+	const { html, manifest, errors, warnings } = await compile();
+	assert.deepEqual([...errors, ...warnings], []);
+	const page = html.get('/content/api');
+	assert.match(page, /<a id="options"><\/a>/);
+	assert.match(page, /<h3 id="options-3">Options<\/h3>/);
+	assert.match(page, /<h3 id="options-1">Options<\/h3>/);
+	const api = manifest.pages.find((item) => item.route === '/content/api');
+	assert.deepEqual(
+		api.headings.filter((h) => h.title === 'Options').map((h) => h.id),
+		['options-3', 'options-1']
+	);
+	assert.equal(
+		createSearch(manifest.searchIndex)('Transport-specific values')[0].route,
+		'/content/api#options-3'
+	);
+	const file = path.join(options.rootDir, 'docs/api.md');
+	await fs.writeFile(file, body.replace('<a id="options"></a>', ''));
+	const updated = await compile([file]);
+	assert.match(updated.errors.join(), /heading link target not found: api.md#options-3/);
+	assert.match(updated.html.get('/content/api'), /<h3 id="options">Options<\/h3>/);
+	assert.deepEqual(updated.manifest, (await compileDocs(options)).manifest);
 });
 
 test('preserves exact fragments and rewrites only unambiguous heading variants', async (t) => {
@@ -888,6 +930,92 @@ test('external image roots and source links reject traversal, symlinks, hidden p
 		await assert.rejects(compileDocs({ ...options, config: { imageRoot } }), /imageRoot/);
 });
 
+test('custom heading IDs survive title changes, collisions and search indexing', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Home\n\n[Setup](guide.md#Quick.Setup) [API](guide.md#api)',
+		'guide.md': [
+			'# **Getting started** {#Quick.Setup}',
+			'',
+			'## API',
+			'',
+			'## Stable endpoint {/* #api */}',
+			'',
+			'## A duplicate {#api}',
+			'## Internal {#_internal_}',
+			'',
+			'Überblick {#Überblick}',
+			'---'
+		].join('\n')
+	});
+	const compile = createDocsCompiler(options);
+	const { html, manifest, warnings, errors } = await compile();
+	assert.deepEqual([...errors, ...warnings], []);
+	const page = manifest.pages.find((entry) => entry.route === '/content/guide');
+	assert.equal(page.title, 'Getting started');
+	assert.deepEqual(
+		page.headings.map((item) => item.id),
+		['Quick.Setup', 'api-1', 'api', 'api-2', '_internal_', 'Überblick']
+	);
+	assert.match(html.get('/'), /href="\/manual\/content\/guide#Quick.Setup"/);
+	assert.match(
+		html.get('/content/guide'),
+		/<h1 id="Quick.Setup"><strong>Getting started<\/strong><\/h1>/
+	);
+	assert.doesNotMatch(JSON.stringify(manifest.searchIndex), /\{#|\{\/\*/);
+	assert.equal(
+		createSearch(manifest.searchIndex)('Stable endpoint')[0].route,
+		'/content/guide#api'
+	);
+	const file = path.join(options.rootDir, 'docs/guide.md');
+	await fs.writeFile(file, '# New text {#Quick.Setup}\n\n## Moved {#api}');
+	const updated = await compile([file]);
+	assert.deepEqual(updated.errors, []);
+	assert.match(updated.html.get('/content/guide'), /id="api">Moved/);
+});
+
+test('checks links in every tab and sends search hits to the panel containing the match', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Setup {#ms-panel-1}',
+			'',
+			'::: tabs',
+			'== macOS',
+			'Use [the guide][guide].',
+			'== Linux',
+			'~~~sh',
+			'uniqueLinuxInstall',
+			'~~~',
+			':::note',
+			'## More {#more-linux}',
+			'![Install](screen.png)',
+			':::',
+			':::',
+			'',
+			'Outside the tabs.',
+			'',
+			'[guide]: guide.md#run'
+		].join('\n'),
+		'guide.md': '# Instructions {#run}\n\n[Back](index.md#more-linux)',
+		'screen.png': 'image'
+	});
+	const { manifest, html, assets, errors, warnings } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	const root = html.get('/');
+	assert.match(root, /href="\/manual\/content\/guide#run"/);
+	assert.match(root, /src="\/manual\/content\/screen.png"/);
+	assert.ok(assets.has('screen.png'));
+	assert.match(root, /data-ms-panel="Linux" id="ms-panel-3"/);
+	assert.match(html.get('/content/guide'), /href="\/manual\/#more-linux"/);
+	const search = createSearch(manifest.searchIndex);
+	assert.equal(search('uniqueLinuxInstall')[0].route, '/#ms-panel-3');
+	assert.equal(search('More')[0].route, '/#more-linux');
+	assert.equal(search('Outside the tabs')[0].route, '/#ms-panel-1');
+	assert.equal(search('macOS')[0].route, '/#ms-panel-2');
+	assert.doesNotMatch(JSON.stringify(manifest.searchIndex), /:::|== Linux/);
+	await fs.rm(path.join(options.rootDir, 'docs/screen.png'));
+	assert.match((await compileDocs(options)).errors.join(), /Image target not found/);
+});
+
 test('resolves HTML page names to Markdown without publishing real HTML files or drafts', async (t) => {
 	const options = await fixture(t, {
 		'index.md':
@@ -1048,6 +1176,48 @@ test('both landing pages survive edits without claiming existing sibling routes'
 	const restored = await compile([landing]);
 	assert.deepEqual(restored.html, original.html);
 	assert.deepEqual(restored.manifest, original.manifest);
+});
+
+test('keeps canonical heading IDs while serving punctuated, CLI and qualified API bookmarks', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Start\n\n[Mock](vi.md?x=1#vi-usefaketimers) [Short](vi.md#useFakeTimers) [CLI](vi.md#silent) [Flag](vi.md#configplugin-plugin) [Both](vi.md#output-banner-output-footer) [Old](vi.md#old-name)',
+		'vi.md': [
+			'# Vi',
+			'## vi.useFakeTimers',
+			'## `--silent`',
+			'## `--configPlugin <plugin>`',
+			'## output.banner/output.footer',
+			'## Old name {#current}',
+			'<hr id="legacy-rule" onclick="bad()">',
+			'[Here](#VI-USEFAKETIMERS) [Legacy](#legacy-rule)'
+		].join('\n\n')
+	});
+	const { manifest, html, errors, warnings } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	const api = html.get('/content/vi');
+	const home = html.get('/');
+	assert.match(home, /vi\?x=1#viusefaketimers">Mock/);
+	assert.match(home, /vi#viusefaketimers">Short/);
+	assert.match(home, /vi#--silent">CLI/);
+	assert.match(home, /vi#--configplugin-plugin">Flag/);
+	assert.match(home, /vi#outputbanneroutputfooter">Both/);
+	assert.match(home, /vi#current">Old/);
+	assert.match(api, /href="#viusefaketimers"/);
+	assert.match(api, /id="legacy-rule"/);
+	assert.doesNotMatch(api, /onclick/);
+	const ids = findAll((node) => node.attribs.id, parseDocument(api).children).map(
+		(node) => node.attribs.id
+	);
+	assert.equal(new Set(ids).size, ids.length);
+	for (const id of ['viusefaketimers', 'vi-usefaketimers', 'usefaketimers', 'old-name', 'silent'])
+		assert.ok(ids.includes(id), id);
+	const page = manifest.pages.find((p) => p.route === '/content/vi');
+	assert.equal(page.headings.length, 6);
+	assert.equal(
+		createSearch(manifest.searchIndex)('vi.useFakeTimers')[0].route,
+		'/content/vi#viusefaketimers'
+	);
 });
 
 test('explicit IDs, names and manual aliases win and ambiguous aliases disappear on edits', async (t) => {
@@ -1297,4 +1467,71 @@ test('Markdown plugins can transform prose while keeping closed and unfinished f
 		'AFTER',
 		'BEFORE'
 	]);
+});
+
+test('frontmatter-only Rspress homes resolve language-local actions and index feature text', async (t) => {
+	const home = [
+		'---',
+		'pageType: home',
+		'hero:',
+		'  text: Bear necessities for React state',
+		'  tagline: "A tiny, predictable store."',
+		'  actions:',
+		'    - { text: Start, link: "/learn/intro#install" }',
+		'    - { text: Demo, link: "https://example.org/demo?x=1&y=2" }',
+		'features:',
+		'  - title: React and vanilla',
+		'    details: Share stores across environments.',
+		'---',
+		''
+	].join('\n');
+	const options = await fixture(t, {
+		'en/index.md': home,
+		'en/learn/intro.md': '# Introduction\n\n## Install',
+		'en/authored.md': home + '# Authored content'
+	});
+	const { manifest, html, errors, warnings } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	const page = manifest.pages.find((entry) => entry.route === '/content/en');
+	assert.equal(page.title, 'Bear necessities for React state');
+	assert.match(html.get(page.route), /href="\/manual\/content\/en\/learn\/intro#install"/);
+	assert.match(html.get(page.route), /href="https:\/\/example.org\/demo\?x=1&amp;y=2"/);
+	assert.equal(
+		createSearch(manifest.searchIndex)('Share stores')[0].route,
+		'/content/en#react-and-vanilla'
+	);
+	assert.doesNotMatch(html.get('/content/en/authored'), /Bear necessities|Share stores/);
+
+	await fs.writeFile(
+		path.join(options.rootDir, 'docs/en/index.md'),
+		home.replace('/learn/intro', '/missing')
+	);
+	assert.match((await compileDocs(options)).errors.join('\n'), /link target not found.*missing/);
+});
+
+test('paired percent heading IDs support translations, punctuation and duplicates', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Home\n\n[Setup](guide.md#_setup_) [Why](guide.md#why)',
+		'guide.md': [
+			'# **Getting started** %{#_setup_}%',
+			'## 为什么 _Pinia_？%{#why}%',
+			'## Migration %{#vuex-≤4}%',
+			'## Another %{#why}%'
+		].join('\n')
+	});
+	const { manifest, html, errors, warnings } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	const page = manifest.pages.find((entry) => entry.route === '/content/guide');
+	assert.equal(page.title, 'Getting started');
+	assert.deepEqual(
+		page.headings.map(({ id }) => id),
+		['_setup_', 'why', 'vuex-≤4', 'why-1']
+	);
+	assert.equal(page.headings[1].title, '为什么 Pinia？');
+	assert.match(html.get(page.route), /id="why">[^<]+<em>Pinia<\/em>/);
+	assert.doesNotMatch(JSON.stringify(manifest.searchIndex), /%\{#/);
+	assert.equal(
+		createSearch(manifest.searchIndex)('Migration')[0].route,
+		'/content/guide#vuex-%E2%89%A44'
+	);
 });

@@ -1,70 +1,64 @@
 <script>
 	import { getDocs } from '#lib/docs-context.js';
 	import { onMount } from 'svelte';
-	import { toLowerCaseNoDashes, removeDashes } from '#lib/text-utils.js';
+	import { createSearch } from '#lib/search.js';
 	import BaseAnchor from '#lib/shared/BaseAnchor.svelte';
 
+	let { searchIndex, query = $bindable(''), onClose = () => {} } = $props();
 	const docs = getDocs();
-	const { searchIndex, messages } = $derived(docs());
-
-	let { onClose = () => {} } = $props();
-
-	function removeStaticPath(route) {
-		return route.split('/').slice(2).join('/');
-	}
-
-	function groupByParent(filteredData) {
-		const grouped = filteredData.reduce((acc, item) => {
-			const parent = item.breadcrumb.slice(0, -1).join(' / ') || item.section;
-
-			if (!acc[parent]) {
-				acc[parent] = {
-					parent,
-					subcategories: []
-				};
-			}
-
-			acc[parent].subcategories.push(item);
-
-			return acc;
-		}, Object.create(null));
-
-		return Object.values(grouped);
-	}
-
-	function search(value) {
-		const normalizedQuery = toLowerCaseNoDashes(value.trim());
-		const filteredData = searchIndex.filter(
-			(item) =>
-				normalizedQuery.length === 0 ||
-				toLowerCaseNoDashes(
-					[item.title, item.description, item.tags.join(' '), item.searchText].join(' ')
-				).includes(normalizedQuery)
-		);
-
-		return groupByParent(filteredData);
-	}
-
-	let query = $state('');
+	const messages = $derived(docs().messages);
+	const search = $derived(createSearch(searchIndex ?? [], docs().edition.locale));
 	let searchInput;
-	const searchResults = $derived(search(query));
-	const resultCount = $derived(
-		searchResults.reduce((count, group) => count + group.subcategories.length, 0)
-	);
-	const statusMessage = $derived(
-		(query.trim() ? messages.found : messages.available)
-			.replace('{count}', String(resultCount))
-			.replace('{query}', () => query)
-	);
+	let results;
+	const matches = $derived(search(query));
+	const statusMessage = $derived.by(() => {
+		if (!searchIndex) return messages.loadingSearch;
+		const results = matches[0]?.fuzzy || matches[0]?.partial ? messages.closest : messages.found;
+		return (query.trim() ? results : messages.available)
+			.replace('{count}', String(matches.length))
+			.replace('{query}', () => query);
+	});
 
-	onMount(() => searchInput?.focus());
+	function navigate(event) {
+		if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+			return;
+		if (event.key === 'Enter' && event.target === searchInput) {
+			event.preventDefault();
+			results.querySelector('a')?.click();
+			return;
+		}
+		if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+		const links = Array.from(results.querySelectorAll('a'));
+		const current = links.indexOf(event.target);
+		if (current === -1 && event.target !== searchInput) return;
+		event.preventDefault();
+		const next =
+			event.key === 'ArrowDown' ? current + 1 : current === -1 ? links.length - 1 : current - 1;
+		(links[next] ?? searchInput).focus();
+	}
+
+	$effect(() => {
+		if (!searchIndex || !window.requestIdleCallback) return;
+		const { prepare } = search;
+		let handle = window.requestIdleCallback(warmUp);
+		function warmUp(deadline) {
+			if (!prepare(deadline)) handle = window.requestIdleCallback(warmUp);
+		}
+		return () => window.cancelIdleCallback(handle);
+	});
+
+	onMount(() => searchInput.focus());
 </script>
 
-<div class="card bg-animated relative mt-8 mb-auto w-full max-w-[800px] shadow-xl backdrop-blur-lg">
-	<header class="bg-white/10 dark:bg-black/10 flex items-center">
+<svelte:window onkeydown={navigate} />
+
+<div
+	class="card search-panel relative mt-4 flex w-full max-w-[800px] flex-col overflow-hidden shadow-xl sm:mt-8"
+>
+	<header class="flex items-center gap-3 px-4 py-2">
 		<h2 id="site-search-title" class="sr-only">{messages.search}</h2>
 		<label for="site-search-input" class="sr-only">{messages.search}</label>
-		<i class="fa-solid fa-magnifying-glass text-xl ms-4"></i>
+		<i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
 		<input
 			id="site-search-input"
 			type="search"
@@ -74,99 +68,89 @@
 			data-autofocus
 			bind:this={searchInput}
 			bind:value={query}
-			class="m-2 ms-4 w-full border-0 bg-transparent px-3 py-2 text-lg placeholder-surface-900/50 dark:placeholder-surface-50/50"
+			oninput={() => (results.scrollTop = 0)}
+			class="min-w-0 flex-1 border-0 bg-transparent px-2 py-2 text-lg"
 		/>
 		<button
 			type="button"
-			class="btn-icon m-2 shrink-0 hover:variant-soft-primary"
+			class="btn-icon hover:variant-soft-primary"
 			aria-label={messages.closeSearch}
 			onclick={onClose}
 		>
-			<i class="fa-solid fa-xmark"></i>
+			<i class="fa-solid fa-xmark" aria-hidden="true"></i>
 		</button>
 	</header>
-	<p id="site-search-status" class="sr-only" aria-live="polite">{statusMessage}</p>
+	<p id="site-search-status" class="status px-4 py-2 text-xs" aria-live="polite">{statusMessage}</p>
 	<nav
+		bind:this={results}
 		id="site-search-results"
 		aria-label={messages.results}
-		class="list-nav hide-scrollbar max-h-[480px] overflow-x-auto bg-transparent"
+		class="min-h-0 max-h-[480px] overflow-y-auto p-2"
 	>
-		{#each searchResults as groupedSearchResults (groupedSearchResults.parent)}
-			<div class="text-sm font-bold p-4">{removeDashes(groupedSearchResults.parent)}</div>
-			<ul>
-				{#each groupedSearchResults.subcategories as subcategory (subcategory.route)}
-					<li class="text-lg">
-						<BaseAnchor
-							target={subcategory.route}
-							onclick={onClose}
-							classes="!rounded-none justify-between hover:variant-soft focus:variant-filled-primary"
-						>
-							<div class="flex items-center gap-4">
-								<i class="fa-solid fa-file"></i>
-								<span class="flex-auto font-bold opacity-75">
-									{removeDashes(subcategory.title)}
-								</span>
-							</div>
-							<span class="hidden md:block text-xs opacity-50">
-								{removeStaticPath(subcategory.route)}
+		<ul>
+			{#each matches as { entry, route, heading, snippet } (entry.route)}
+				{const section = $derived(heading && heading !== entry.title)}
+				{const path = $derived(section ? entry.breadcrumb : entry.breadcrumb.slice(0, -1))}
+				<li>
+					<BaseAnchor target={route} onclick={onClose} classes="search-result">
+						{#if path.length}
+							<span class="context text-xs">{path.join(' / ')}</span>
+						{/if}
+						<span class="font-semibold">{section ? heading : entry.title}</span>
+						{#if snippet && (snippet.before || snippet.match || snippet.after)}
+							<span class="excerpt text-sm">
+								{snippet.before}{#if snippet.match}<mark>{snippet.match}</mark>{/if}{snippet.after}
 							</span>
-						</BaseAnchor>
+						{/if}
+					</BaseAnchor>
+				</li>
+			{:else}
+				{#if searchIndex}
+					<li class="p-4 text-sm">
+						{messages.empty} <code class="code">{query}</code>.
 					</li>
-				{/each}
-			</ul>
-		{/each}
-		{#if searchResults.length === 0}
-			<div class="p-4">
-				<p class="text-sm">
-					{messages.empty} <code class="code">{query}</code>.
-				</p>
-			</div>
-		{/if}
+				{/if}
+			{/each}
+		</ul>
 	</nav>
-	<footer
-		class="hidden md:flex items-center gap-2 bg-white/10 dark:bg-black/10 p-4 text-xs font-bold"
-	>
-		<div>
-			<kbd class="kbd">Esc</kbd>
-			{messages.close}
-		</div>
-		<div>
-			<kbd class="kbd">Tab</kbd>
-			{messages.navigate}
-		</div>
-		<div>
-			<kbd class="kbd">Enter</kbd>
-			{messages.select}
-		</div>
+	<footer class="hidden items-center gap-4 px-4 py-3 text-xs md:flex">
+		<span><kbd class="kbd">↑</kbd> <kbd class="kbd">↓</kbd> {messages.navigate}</span>
+		<span><kbd class="kbd">Enter</kbd> {messages.select}</span>
+		<span><kbd class="kbd">Esc</kbd> {messages.close}</span>
 	</footer>
 </div>
 
 <style>
-	.bg-animated {
-		background: linear-gradient(
-			-45deg,
-			rgba(var(--color-surface-700) / 0.15) 50%,
-			rgba(var(--color-surface-200) / 0.15) 100%
-		);
-		background-size: 500% 500%;
-		animation: gradient 5s ease infinite;
+	.search-panel {
+		max-height: calc(100dvh - 3rem);
+		background: var(--ms-surface-solid);
+		overflow-wrap: anywhere;
 	}
 
-	@media (prefers-reduced-motion: reduce) {
-		.bg-animated {
-			animation: none;
-		}
+	.status,
+	footer {
+		background: var(--ms-surface-muted);
+		color: var(--ms-text-muted);
 	}
 
-	@keyframes gradient {
-		0% {
-			background-position: 0% 50%;
-		}
-		50% {
-			background-position: 100% 50%;
-		}
-		100% {
-			background-position: 0% 50%;
-		}
+	nav :global(.search-result) {
+		display: grid;
+		gap: 0.25rem;
+		padding: 0.75rem;
+		border-radius: var(--ms-radius-md);
+	}
+
+	nav :global(.search-result:is(:hover, :focus-visible)) {
+		background: color-mix(in oklab, var(--ms-accent) 12%, transparent);
+	}
+
+	.context {
+		color: var(--ms-text-muted);
+	}
+
+	mark {
+		background: color-mix(in oklab, var(--ms-accent) 25%, transparent);
+		color: inherit;
+		font-weight: 600;
 	}
 </style>

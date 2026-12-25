@@ -2,8 +2,13 @@
 	import { contentManifest } from 'virtual:mark-static/content';
 	import { createReader } from '#lib/editions.js';
 	import { site } from '#lib/site-config.js';
+	import { asset } from '$app/paths';
 
-	const read = createReader(contentManifest, site.docsLabel);
+	const read = createReader(contentManifest, site.docsLabel, async (file) => {
+		const response = await globalThis.fetch(asset(file));
+		if (!response.ok) throw new Error(response.statusText);
+		return response.json();
+	});
 </script>
 
 <script>
@@ -24,7 +29,7 @@
 	let { children } = $props();
 	const docs = $derived(read(page.data.page));
 	setDocs(() => docs);
-	const { firstPageRoute, searchIndex, messages, edition, languages, versions } = $derived(docs);
+	const { firstPageRoute, loadSearch, messages, edition, languages, versions } = $derived(docs);
 	const alternates = $derived(languages.filter((item) => item.matched));
 	$effect(() => {
 		document.documentElement.lang = edition.locale;
@@ -33,7 +38,11 @@
 
 	const isModalOpen = $derived($isSearchOpen || $isDrawerOpen);
 
-	const closeSearch = () => isSearchOpen.set(false);
+	let query = $state('');
+	function closeSearch() {
+		isSearchOpen.set(false);
+		query = '';
+	}
 	const closeDrawer = () => isDrawerOpen.set(false);
 
 	const closeSearchFromBackdrop = (event) => {
@@ -93,9 +102,18 @@
 		onclick={closeSearchFromBackdrop}
 		onkeydown={closeSearchFromBackdropKeydown}
 	>
-		<ThemeSlot name="SearchModal" {edition} {messages} {searchIndex} onClose={closeSearch}>
-			<SearchModal onClose={closeSearch} />
-		</ThemeSlot>
+		{#await loadSearch()}
+			<SearchModal bind:query onClose={closeSearch} />
+		{:then searchIndex}
+			<ThemeSlot name="SearchModal" {edition} {messages} {searchIndex} onClose={closeSearch}>
+				<SearchModal bind:query {searchIndex} onClose={closeSearch} />
+			</ThemeSlot>
+		{:catch}
+			<div class="card mt-8 flex w-full max-w-[800px] items-center justify-between gap-4 p-4">
+				<h2 id="site-search-title" role="alert">{messages.searchUnavailable}</h2>
+				<button class="btn" type="button" onclick={closeSearch}>{messages.closeSearch}</button>
+			</div>
+		{/await}
 	</div>
 {/if}
 {#if $isDrawerOpen}

@@ -76,7 +76,7 @@
 		"docs:check": "node scripts/check-docs.mjs",
 		"package:check": "node scripts/check-package.mjs",
 		"check:generated": "node scripts/check-generated.mjs",
-		"test": "node --test tests/compile-docs.test.mjs tests/create-site.test.mjs tests/editions.test.mjs tests/generate-content.test.mjs tests/render-content.test.mjs",
+		"test": "node --test tests/compile-docs.test.mjs tests/create-site.test.mjs tests/editions.test.mjs tests/generate-content.test.mjs tests/render-content.test.mjs tests/search.test.mjs",
 		"test:smoke": "node --test tests/package-smoke.test.mjs",
 		"prepack": "pnpm package:check && pnpm docs:check && pnpm check:generated",
 		"pack:check": "pnpm pack --dry-run",
