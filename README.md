@@ -41,6 +41,28 @@ npx mark-static build --strict
 
 Use `--static-mdx` during both review and writing to include MDX files as static Markdown. JSX components and framework-specific templates may need a trusted transform. For an existing config, run the read-only report and merge the settings you want by hand. Use `--json` for all diagnostics and `--dry-run` to explicitly request the default read-only behavior.
 
+### Work through import issues
+
+```bash
+npx mark-static import ./docs --guide
+```
+
+The report groups repeated problems by cause and destination. Build errors come first, with the largest groups at the top. Each group shows an example and a next step. For example, 187 missing links under `api/` may need just one hosted directory mapping.
+
+In a terminal, review the proposed settings, evidence and affected link counts. Enter the repair numbers you want, separated by spaces, or press Enter to skip them. The importer rechecks your choices and shows the remaining errors and warnings. Add `--write` to the guided command to confirm and save a new config after the check.
+
+The guide can suggest a renamed heading when both the old fragment and the link text resemble a published heading on the same page. Check that the meaning still fits. You can also choose individual HTTPS mappings or one of several matching image directories. These choices stay out of the config until you select them.
+
+For scripts, use the IDs in `repairSuggestions` from `--json`. Replace `REPAIR_ID` below with an ID from your report. Repeat `--accept-repair` for more choices and keep the same import options when saving.
+
+```bash
+npx mark-static import ./docs --json
+npx mark-static import ./docs --accept-repair REPAIR_ID --dry-run
+npx mark-static import ./docs --accept-repair REPAIR_ID --write
+```
+
+JSON output, piped commands and explicit selections skip prompts. A changed destination gets a new ID. Unknown IDs and conflicting image directories stop the command before it writes. The JSON report includes `appliedRepairs`, the remaining `repairSuggestions`, all `issueGroups` and the original diagnostic lists for the resulting config. When you select repairs, `beforeRepairs` gives the starting counts.
+
 ### Repair headings and API references
 
 `mark-static import` automatically adds local repairs to the proposed `fragmentAliases` and checks the result. For example, an old link to `options.md#retry-delay` can reach the `delay` heading under `retry`. A link labelled `RequestOptions` targeting `#parameter-requestoptions` can reach a unique `client.request(options, callback)` method.
@@ -88,7 +110,7 @@ npx mark-static import ./docs --accept-external-links --dry-run
 npx mark-static import ./docs --accept-external-links --write
 ```
 
-`--accept-external-links` includes all suggestions and rechecks the remaining issues. To use only some suggestions, copy those entries into `externalLinks` by hand. Wildcards also cover future missing links under the same prefix.
+`--accept-external-links` includes all HTTPS suggestions and rechecks the remaining issues. Use `--guide` or `--accept-repair` to choose individual mappings. Wildcards also cover future missing links under the same prefix.
 
 ## Build a static site
 

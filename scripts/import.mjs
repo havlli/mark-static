@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { lstatSync } from 'node:fs';
 import path from 'node:path';
+import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import {
 	compileDocs,
@@ -14,6 +15,7 @@ import { suggestExternalLinks } from './external-link-suggestions.mjs';
 import { planGeneratedDocs } from './generated-docs.mjs';
 import { repairHeadings } from './heading-repairs.mjs';
 import { changelogLink } from './historical-references.mjs';
+import { applyRepairs, groupIssues, sourceAnchors, suggestRepairs } from './import-repairs.mjs';
 import { configSource, resolveContent } from './project.mjs';
 import { isRedirectPath } from './redirects.mjs';
 
@@ -81,8 +83,11 @@ async function validateImport(options) {
 	const missing = [];
 	const pages = new Map();
 	const fragments = [];
+	const images = [];
+	const diagnostics = [];
 	const compiled = await compileDocs({
 		...options,
+		onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
 		onPage(page) {
 			pages.set(page.source, page);
 			options.onPage?.(page);
@@ -90,10 +95,11 @@ async function validateImport(options) {
 		onMissing(resource) {
 			if (resource.target) fragments.push(resource);
 			if (resource.key === 'href') missing.push(resource);
+			if (resource.key === 'src') images.push(resource);
 			options.onMissing?.(resource);
 		}
 	});
-	return { ...compiled, missing, pages, fragments };
+	return { ...compiled, missing, pages, fragments, images, diagnostics };
 }
 
 export async function planImport(
@@ -101,7 +107,8 @@ export async function planImport(
 	content,
 	staticMdx = false,
 	acceptExternalLinks = false,
-	mirror
+	mirror,
+	repairIds = []
 ) {
 	const { config, frameworks, repositoryRoot, local, homepage, major, packages } =
 		detectImport(content);
@@ -122,7 +129,6 @@ export async function planImport(
 	config.content = { dir: relativeDir(root, content) };
 	const notes = new Set();
 	if (staticMdx) config.staticMdx = true;
-	const images = new Set();
 	const hosted = new Set();
 	const titles = new Map(),
 		links = new Map(),
@@ -146,9 +152,8 @@ export async function planImport(
 			}
 		},
 		onMissing(resource) {
-			const { key, file, absolute, asset } = resource;
-			if (key === 'src' && absolute) images.add(asset);
-			else if (key === 'href') {
+			const { key, file } = resource;
+			if (key === 'href') {
 				const mapped = repositoryLink(repositoryRoot, config.site.repositoryPath, resource);
 				if (mapped) links.set(file, mapped);
 			}
@@ -170,21 +175,11 @@ export async function planImport(
 		notes.add(
 			`Skipped ${count(mdxFiles, 'MDX file')}. Use --static-mdx to include MDX as static Markdown.`
 		);
+	const images = new Set(
+		compiled.images.filter(({ absolute }) => absolute).map(({ asset }) => asset)
+	);
 	const roots = imageRoots(content, local, images);
-	if (roots.length > 1)
-		notes.add(
-			'Several directories match missing images. Choose imageRoot manually from ' +
-				roots.join(', ') +
-				'.'
-		);
-	else if (roots.length) {
-		config.imageRoot = roots[0];
-		notes.add(
-			'Review imageRoot before publishing. The site will use referenced images from ' +
-				roots[0] +
-				'.'
-		);
-	}
+	if (roots.length === 1) config.imageRoot = roots[0];
 	if (titles.size) config.fallbackTitles = Object.fromEntries(titles);
 	if (links.size) config.repositoryLinks = Object.fromEntries(links);
 	// Some generators give a page outside the indexed folder a public
@@ -220,18 +215,17 @@ export async function planImport(
 		}
 	}
 	const headingRepairs = repairHeadings(content, compiled);
-	if (headingRepairs.length)
+	if (headingRepairs.length) {
 		config.fragmentAliases = Object.fromEntries(headingRepairs.map(({ from, to }) => [from, to]));
-	const unresolved = compiled.fragments.filter(
-		({ target, hash }) => !config.fragmentAliases?.[target + '#' + hash]
-	);
+		compiled = await validateImport(options);
+	}
 	const externalLinkSuggestions = suggestExternalLinks(
 		content,
 		homepage,
 		hosted,
 		compiled.missing,
 		config.repositoryLinks,
-		unresolved,
+		compiled.fragments,
 		{
 			pages: compiled.pages,
 			major,
@@ -241,13 +235,27 @@ export async function planImport(
 			)
 		}
 	);
-	if (acceptExternalLinks && externalLinkSuggestions.length) {
-		config.externalLinks = Object.fromEntries(
-			externalLinkSuggestions.map(({ pattern, url }) => [pattern, url])
-		);
+	const anchors = sourceAnchors(compiled);
+	const suggestions = suggestRepairs(content, compiled, externalLinkSuggestions, roots, anchors);
+	const repairs = applyRepairs(config, suggestions, repairIds, acceptExternalLinks);
+	if (repairs.appliedRepairs.length) {
+		repairs.beforeRepairs = { errors: compiled.errors.length, warnings: compiled.warnings.length };
+		compiled = await validateImport(options);
 	}
-	for (const { target, file, hash } of unresolved) {
-		if (compiled.pages.get(target).generatedSections && !config.externalLinks?.[file + '#' + hash])
+	if (config.imageRoot)
+		notes.add(
+			'Review imageRoot before publishing. The site will use referenced images from ' +
+				config.imageRoot +
+				'.'
+		);
+	else if (roots.length > 1)
+		notes.add(
+			'Several directories match missing images. Choose one imageRoot from ' +
+				roots.join(', ') +
+				'.'
+		);
+	for (const { target } of compiled.fragments) {
+		if (compiled.pages.get(target).generatedSections)
 			notes.add(
 				target +
 					' contains an autogenerated section marker. Check the generated Markdown for missing headings.'
@@ -257,24 +265,7 @@ export async function planImport(
 		notes.add(
 			'Use --generated-docs <directory> to fill template markers from matching generated Markdown.'
 		);
-	if (headingRepairs.length || config.externalLinks) compiled = await compileDocs(options);
 	const { manifest, errors, warnings } = compiled;
-	if (
-		warnings.some(
-			(message) => message.includes('includeRoots') || message.includes('missing or unsafe include')
-		)
-	)
-		notes.add(
-			'Restore the referenced example files or configure includeRoots for trusted source directories.'
-		);
-	if (errors.some((message) => message.includes('Image target not found')))
-		notes.add('Check image paths or set imageRoot relative to the Markdown folder.');
-	if (errors.some((message) => message.includes('link target not found')))
-		notes.add(
-			'Check source paths and headings. Use fragmentAliases for moved sections or externalLinks for hosted pages.'
-		);
-	if (warnings.some((message) => message.includes('site.repositoryUrl')))
-		notes.add('Set site.repositoryUrl to a GitHub repository to keep source links.');
 	return {
 		config,
 		frameworks,
@@ -283,10 +274,139 @@ export async function planImport(
 		generatedRepairs,
 		headingRepairs,
 		externalLinkSuggestions,
+		...repairs,
+		issueGroups: groupIssues(compiled.diagnostics, anchors),
 		notes: [...notes],
 		errors,
 		warnings
 	};
+}
+
+// Markdown text and filenames are untrusted terminal input.
+const line = (value) => value.replace(/[\p{Cc}\p{Bidi_Control}]/gu, ' ');
+
+function printIssues(plan) {
+	const { beforeRepairs, errors, warnings, issueGroups } = plan;
+	if (beforeRepairs)
+		console.log(
+			`Before review there were ${count(beforeRepairs.errors, 'error')} and ${count(beforeRepairs.warnings, 'warning')}.`
+		);
+	console.log(
+		`Validation found ${count(errors.length, 'error')} and ${count(warnings.length, 'warning')} with these settings.`
+	);
+	const actions = new Set();
+	for (const { severity, target, count: size, files, examples, action } of issueGroups.slice(
+		0,
+		8
+	)) {
+		const where = files > 1 ? ' across ' + count(files, 'file') : '';
+		console.log('  ' + count(size, severity) + where + (target ? ' → ' + line(target) : ''));
+		console.log('    ' + line(examples[0]));
+		if (!actions.has(action)) console.log('    ' + action);
+		actions.add(action);
+	}
+	if (issueGroups.length > 8)
+		console.log('Use --json to see all ' + count(issueGroups.length, 'issue group') + '.');
+}
+
+function printRepairs(items, numbered) {
+	for (const [i, { id, setting, from, to, occurrences, source, evidence }] of items.entries()) {
+		const prefix = numbered ? i + 1 + '. ' : '';
+		const mapping = from ? from + ' → ' + to : to;
+		const affected = count(occurrences, setting === 'imageRoot' ? 'image' : 'link');
+		console.log(line(`  ${prefix}[${id}] ${setting}  ${mapping} (${affected})`));
+		console.log(line(`    ${evidence}. See ${source}.`));
+	}
+}
+
+function printReport(plan, source, guide, interactive) {
+	console.log(
+		line(`Found ${count(plan.pages, 'documentation page')} in ${plan.config.content.dir}.`)
+	);
+	if (plan.frameworks.length) console.log('Detected ' + plan.frameworks.join(', ') + '.');
+	if (!guide && source.length <= 3000) console.log('\n' + source);
+	else
+		console.log(
+			'Proposed settings include ' +
+				Object.keys(plan.config).join(', ') +
+				'. Use --json to inspect the config.'
+		);
+	if (plan.generatedRepairs.length)
+		console.log(
+			'Recovered ' +
+				count(plan.generatedRepairs.length, 'generated section') +
+				' in generatedDocs. Review the snapshot before publishing.'
+		);
+	if (plan.headingRepairs.length) {
+		const links = plan.headingRepairs.reduce((total, item) => total + item.occurrences, 0);
+		console.log(
+			`Repaired ${count(links, 'link')} with fragmentAliases. Use --json to see the evidence.`
+		);
+	}
+	for (const note of plan.notes.slice(0, 5)) console.log(line(note));
+	if (plan.notes.length > 5) console.log('Use --json to see all import notes.');
+	const { repairSuggestions, appliedRepairs } = plan;
+	if (appliedRepairs.length) {
+		console.log('Applied ' + count(appliedRepairs.length, 'reviewed repair') + '.');
+		printRepairs(appliedRepairs.slice(0, 5));
+	}
+	printIssues(plan);
+	if (plan.externalLinkSuggestions.length)
+		console.log('Check external URLs before publishing. Remote pages have not been checked.');
+	if (!repairSuggestions.length) {
+		if (guide && plan.issueGroups.length)
+			console.log('The remaining issues need manual review. Use --json for all diagnostics.');
+		return;
+	}
+	console.log('\nReview ' + count(repairSuggestions.length, 'optional repair'));
+	printRepairs(guide ? repairSuggestions : repairSuggestions.slice(0, 5), interactive);
+	if (!guide)
+		console.log('Use --guide to review all suggestions and choose repairs in a terminal.');
+	if (!interactive)
+		console.log(
+			'Preview a fix with --accept-repair ' +
+				repairSuggestions[0].id +
+				' --dry-run. Repeat --accept-repair to combine fixes.'
+		);
+	if (repairSuggestions.some(({ setting }) => setting === 'externalLinks'))
+		console.log('Use --accept-external-links to include all suggested HTTPS mappings.');
+}
+
+async function guideImport(plan, buildPlan, write, commonJS) {
+	const rl = createInterface({ input: process.stdin, output: process.stdout });
+	try {
+		const choices = plan.repairSuggestions;
+		if (choices.length) {
+			const answer = await rl.question(
+				'Choose repair numbers separated by spaces, or press Enter to skip: '
+			);
+			if (answer.trim()) {
+				const ids = answer
+					.trim()
+					.split(/[ ,]+/)
+					.map((value) => {
+						if (!/^[1-9]\d*$/.test(value) || !choices[value - 1])
+							throw new Error('Invalid repair number. No files changed.');
+						return choices[value - 1].id;
+					});
+				plan = await buildPlan(ids);
+				console.log(
+					'To repeat this selection, add ' +
+						plan.appliedRepairs.map(({ id }) => '--accept-repair ' + id).join(' ')
+				);
+				printIssues(plan);
+			}
+		}
+		if (write) {
+			const source = configSource(plan.config, commonJS);
+			if (source.length <= 3000) console.log('\n' + source);
+			else console.log('Use --json to review the full config before saving.');
+			if (!/^y(es)?$/i.test((await rl.question('Create ' + filename + '? [y/N] ')).trim())) return;
+		}
+		return plan;
+	} finally {
+		rl.close();
+	}
 }
 
 export async function importDocs(args) {
@@ -297,6 +417,8 @@ export async function importDocs(args) {
 			write: { type: 'boolean' },
 			'dry-run': { type: 'boolean' },
 			json: { type: 'boolean' },
+			guide: { type: 'boolean' },
+			'accept-repair': { type: 'string', multiple: true, default: [] },
 			'generated-docs': { type: 'string' },
 			'accept-external-links': { type: 'boolean' },
 			'static-mdx': { type: 'boolean' }
@@ -308,16 +430,28 @@ export async function importDocs(args) {
 	const content = await resolveContent(
 		positionals[0] ? path.resolve(positionals[0]) : defaultDirectory(root)
 	);
-	const plan = await planImport(
-		root,
-		content,
-		values['static-mdx'],
-		values['accept-external-links'],
+	const mirror =
 		values['generated-docs'] === undefined
 			? undefined
-			: await resolveContent(path.resolve(values['generated-docs']))
-	);
-	const source = configSource(plan.config, commonJSConfig(root));
+			: await resolveContent(path.resolve(values['generated-docs']));
+	const buildPlan = (ids) =>
+		planImport(root, content, values['static-mdx'], values['accept-external-links'], mirror, ids);
+	const ids = values['accept-repair'];
+	let plan = await buildPlan(ids);
+	const commonJS = commonJSConfig(root);
+	const interactive =
+		values.guide &&
+		!values.json &&
+		!values['accept-external-links'] &&
+		!ids.length &&
+		process.stdin.isTTY &&
+		process.stdout.isTTY;
+	if (interactive) {
+		printReport(plan, '', true, true);
+		plan = await guideImport(plan, buildPlan, values.write, commonJS);
+		if (!plan) return console.log('No files changed.');
+	}
+	const source = configSource(plan.config, commonJS);
 	if (values.write) {
 		await fs.writeFile(filename, source, { flag: 'wx' }).catch((error) => {
 			if (error.code === 'EEXIST')
@@ -331,48 +465,7 @@ export async function importDocs(args) {
 		plan.written = filename;
 	}
 	if (values.json) return console.log(JSON.stringify(plan, null, 2));
-	console.log(`Found ${count(plan.pages, 'documentation page')} in ${plan.config.content.dir}.`);
-	if (plan.frameworks.length) console.log('Detected ' + plan.frameworks.join(', ') + '.');
-	console.log('\n' + source);
-	if (plan.generatedRepairs.length)
-		console.log(
-			'Recovered ' +
-				count(plan.generatedRepairs.length, 'generated section') +
-				' in generatedDocs. Review the snapshot before publishing.'
-		);
-	if (plan.headingRepairs.length) {
-		const links = plan.headingRepairs.reduce((total, item) => total + item.occurrences, 0);
-		console.log(
-			`Repaired ${count(links, 'link')} with fragmentAliases. Use --json to see the evidence.`
-		);
-	}
-	if (plan.externalLinkSuggestions.length) {
-		console.log(
-			plan.config.externalLinks
-				? 'Included external links (remote pages have not been checked)'
-				: 'External link suggestions (remote pages have not been checked)'
-		);
-		for (const { pattern, url, occurrences, evidence } of plan.externalLinkSuggestions) {
-			console.log(`  ${pattern} → ${url} (${count(occurrences, 'link')})`);
-			console.log('    ' + evidence);
-		}
-		if (!plan.config.externalLinks) {
-			console.log(
-				values.write
-					? 'Review these suggestions and add the mappings you want to externalLinks in ' +
-							filename +
-							'.'
-					: 'Review these mappings. Add --accept-external-links to include them in the config.'
-			);
-		}
-	}
-	for (const note of plan.notes) console.log(note);
-	console.log(
-		`Validation found ${count(plan.errors.length, 'error')} and ${count(plan.warnings.length, 'warning')} with these settings.`
-	);
-	const issues = [...plan.errors, ...plan.warnings];
-	for (const issue of issues.slice(0, 10)) console.log('  ' + issue);
-	if (issues.length > 10) console.log('Use --json to see all issues.');
+	if (!interactive) printReport(plan, source, values.guide, false);
 	if (values.write)
 		console.log('Created ' + filename + '. Run mark-static check to validate the site.');
 	else if (lstatSync(filename, { throwIfNoEntry: false }))

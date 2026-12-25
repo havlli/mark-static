@@ -91,6 +91,8 @@ test('prints help without scaffolding a project', async () => {
 	assert.match(stdout, /mark-static setup/);
 	assert.match(stdout, /mark-static eject/);
 	assert.match(stdout, /mark-static import/);
+	assert.match(stdout, /--guide/);
+	assert.match(stdout, /--accept-repair/);
 	assert.match(stdout, /--install, --no-install/);
 	assert.match(stdout, /--git, --no-git/);
 	assert.match(stdout, /--git-commit, --no-git-commit/);
@@ -116,6 +118,7 @@ test('published package contains the scaffold CLI template payload', async () =>
 	assert.equal(files.has('scripts/create-site.mjs'), true);
 	assert.equal(files.has('scripts/deploy.mjs'), true);
 	assert.equal(files.has('scripts/import.mjs'), true);
+	assert.equal(files.has('scripts/import-repairs.mjs'), true);
 	assert.equal(files.has('scripts/detect-import.mjs'), true);
 	assert.equal(files.has('scripts/external-link-suggestions.mjs'), true);
 	assert.equal(files.has('scripts/heading-repairs.mjs'), true);
@@ -507,6 +510,175 @@ test('import keeps unresolved targets visible, avoids ambiguous suggestions and 
 	assert.match(plan.warnings.join(' '), /site.repositoryUrl/);
 	await assert.rejects(run('import', '--write'), /Refusing to overwrite/);
 	assert.equal(await fs.readFile(path.join(cwd, 'other/config.js'), 'utf8'), 'keep');
+});
+
+test('guided import groups resolved destinations by severity and counts the final diagnostics', async (t) => {
+	const { run, inspect } = await importFixture(t, {
+		'docs/index.md': '# Start\n\n[One](gone.md) [Two](gone.md) [A](/api/start) [B](/api/end)',
+		'docs/a/guide.md': '# A\n\n[Gone](../gone.md) [Other](gone.md) [Missing](#lost) [Again](#lost)',
+		'docs/b/guide.md': '# B\n\n[Other](gone.md) ![](/icons/missing.png) [Gone](../a/guide.md#lost)',
+		'docs/c.md': '# C\n\n{{#include missing.rs}}',
+		'docs/templates.md':
+			'# Templates\n\n[User](%7B%7Buser.url%7D%7D) ![User](%7B%7Buser.icon%7D%7D)',
+		'docs/private.md': '---\ndraft: true\n---\n# Hidden\n\n[Hidden](../private-marker.md)'
+	});
+	const plan = await inspect('--guide');
+	assert.deepEqual(plan.repairSuggestions, []);
+	assert.doesNotMatch(JSON.stringify(plan), /private-marker/);
+	const { issueGroups } = plan;
+	assert.equal(issueGroups[0].target, 'gone.md');
+	assert.equal(issueGroups[0].count, 3);
+	assert.equal(issueGroups[0].files, 2);
+	assert.equal(issueGroups[0].examples.length, 2);
+	assert.equal(issueGroups[1].target, 'api/');
+	assert.equal(issueGroups[1].count, 2);
+	assert.equal(issueGroups.find(({ kind }) => kind === 'template').count, 2);
+	const links = issueGroups.filter(({ kind }) => kind === 'link');
+	assert.deepEqual(links.map(({ target }) => target).sort(), ['a/', 'api/', 'b/', 'gone.md']);
+	assert.deepEqual(
+		issueGroups
+			.filter(({ kind }) => kind === 'heading')
+			.map(({ severity, target, count }) => [severity, target, count]),
+		[
+			['error', 'a/guide.md', 1],
+			['warning', 'a/guide.md', 1]
+		]
+	);
+	for (const [kind, setting] of [
+		['image', 'imageRoot'],
+		['alt', 'fallbackImageAlts'],
+		['include', 'includeRoots']
+	])
+		assert.ok(issueGroups.find((group) => group.kind === kind).action.includes(setting));
+	for (const severity of ['error', 'warning']) {
+		const groups = issueGroups.filter((group) => group.severity === severity);
+		assert.equal(
+			groups.reduce((sum, group) => sum + group.count, 0),
+			plan[severity + 's'].length
+		);
+	}
+	const { stdout } = await run('import', '--guide');
+	assert.match(stdout, /3 errors across 2 files → gone.md/);
+	assert.match(stdout, /Use --json to see all .* issue groups/);
+	assert.doesNotMatch(stdout, /Choose repair numbers|export default/);
+});
+
+test('guided import rechecks chosen local and hosted repairs without changing the source', async (t) => {
+	const index = [
+		'# Start',
+		'[Installation](guide.md#instalation) [Installations](guide.html?view=all#instalation)',
+		'[Old](guide.md#retry-delay)',
+		'[Hosted](/remote/app) [Evidence](https://docs.example.org/remote/app)',
+		'[More](/more/api) [Evidence](https://docs.example.org/more/api)'
+	].join('\n\n');
+	const { cwd, run, inspect } = await importFixture(t, {
+		'docs/index.md': index,
+		'docs/guide.md':
+			'# Retry\n\n## Delay\n\n## Installation {#setup}\n\n[Installation](#instalation)',
+		'docs/draft.md': '---\ndraft: true\n---\n# Skipped\n\n[Secret](guide.md#instalation)'
+	});
+	const plan = await inspect();
+	assert.deepEqual(plan.config.fragmentAliases, { 'guide.md#retry-delay': '#delay' });
+	assert.equal(plan.config.externalLinks, undefined);
+	assert.equal(plan.repairSuggestions.length, 3);
+	const [heading] = plan.repairSuggestions;
+	assert.equal(heading.setting, 'fragmentAliases');
+	assert.equal(heading.from, 'guide.md#instalation');
+	assert.equal(heading.to, '#setup');
+	assert.equal(heading.occurrences, 3);
+	assert.match(heading.evidence, /Installation/);
+	const remote = plan.repairSuggestions.find(({ from }) => from === 'remote/app');
+	const other = plan.repairSuggestions.find(({ from }) => from === 'more/api');
+	const { stdout } = await run('import', '--guide');
+	assert.match(stdout, new RegExp('--accept-repair ' + heading.id));
+	assert.doesNotMatch(stdout, /Choose repair numbers/);
+	const args = ['--accept-repair', heading.id, '--accept-repair', remote.id];
+	const preview = await inspect(...args, '--dry-run');
+	assert.deepEqual(preview.beforeRepairs, { errors: 4, warnings: 1 });
+	assert.deepEqual(preview.repairSuggestions, [other]);
+	assert.deepEqual(preview.appliedRepairs, [heading, remote]);
+	assert.deepEqual(preview.config.externalLinks, { 'remote/app': remote.to });
+	assert.deepEqual(preview.config.fragmentAliases, {
+		...plan.config.fragmentAliases,
+		[heading.from]: heading.to
+	});
+	assert.deepEqual(preview.errors, ['index.md: link target not found: /more/api']);
+	assert.deepEqual(preview.warnings, []);
+	assert.equal(preview.issueGroups.length, 1);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	const saved = await inspect(...args, '--accept-external-links', '--write');
+	assert.equal(saved.appliedRepairs.length, 3);
+	assert.deepEqual(saved.repairSuggestions, []);
+	assert.deepEqual([...saved.errors, ...saved.warnings, ...saved.issueGroups], []);
+	assert.match((await run('check')).stdout, /Checked 2/);
+	assert.equal(await fs.readFile(path.join(cwd, 'docs/index.md'), 'utf8'), index);
+	await assert.rejects(run('import', ...args, '--write'), /Refusing to overwrite/);
+});
+
+test('guided import refuses stale choices and withholds ambiguous or conflicting heading matches', async (t) => {
+	const { cwd, run, inspect } = await importFixture(t, {
+		'docs/index.md': '# Start\n\n[Installation](#instalation)\n\n## Installation {#first}',
+		'docs/tie.md':
+			'# Tie\n\n[Installation](#instalation)\n\n## Installation A\n\n## Installation B',
+		'docs/conflict.md':
+			'# Conflict\n\n[Installation](#instalation) [Other](#instalation)\n\n## Installation',
+		'docs/version.md': '# Versions\n\n[Release 12](#release-12)\n\n## Release 13',
+		'docs/definitions.md':
+			'# Options\n\n[cacheDir](#cachedir)\n\n`cacheDir`\n: Cache path.\n\n## Cache directory',
+		'docs/list.md':
+			'# Settings\n\n[Installation](#instalation)\n\n<dl><dt id="instalation">Options</dt></dl>\n\n## Installation',
+		'docs/inline.md':
+			'# Manual\n\n[Installation](#instalation)\n\n**Installation**{ #instalation }\n\n## Installation'
+	});
+	const { repairSuggestions, issueGroups } = await inspect();
+	assert.equal(repairSuggestions.length, 1);
+	const anchors = issueGroups.filter(({ kind }) => kind === 'anchor');
+	assert.deepEqual(anchors.map(({ target }) => target).sort(), [
+		'definitions.md',
+		'inline.md',
+		'list.md'
+	]);
+	assert.match(anchors[0].action, /standalone/);
+	const [{ id }] = repairSuggestions;
+	await fs.writeFile(
+		path.join(cwd, 'docs/index.md'),
+		'# Start\n\n[Installation](#instalation)\n\n## Installation {#second}'
+	);
+	const [next] = (await inspect()).repairSuggestions;
+	assert.notEqual(next.id, id);
+	await assert.rejects(
+		run('import', '--accept-repair', next.id, '--accept-repair', id, '--write'),
+		/Unknown or stale repair ID/
+	);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+});
+
+test('guided import allows one reviewed image root and reports any images still missing', async (t) => {
+	const { cwd, run, inspect } = await importFixture(t, {
+		'docs/index.md': '# Start\n\n![A](/a.png) ![B](/b.png)',
+		'docs/public/a.png': 'first',
+		'docs/static/a.png': 'second',
+		'docs/static/b.png': 'other'
+	});
+	const plan = await inspect();
+	assert.equal(plan.config.imageRoot, undefined);
+	const [both, one] = plan.repairSuggestions;
+	assert.equal(both.setting, 'imageRoot');
+	assert.equal(both.to, 'static');
+	assert.equal(both.occurrences, 2);
+	assert.equal(one.to, 'public');
+	await assert.rejects(
+		run('import', '--accept-repair', both.id, '--accept-repair', one.id, '--write'),
+		/only one imageRoot/
+	);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	const trial = await inspect('--accept-repair', one.id);
+	assert.deepEqual(trial.errors, ['index.md: Image target not found: /b.png']);
+	assert.deepEqual(trial.repairSuggestions, []);
+	const result = await inspect('--accept-repair', both.id, '--write');
+	assert.equal(result.config.imageRoot, 'static');
+	assert.deepEqual(result.errors, []);
+	assert.match((await run('check')).stdout, /Checked 1/);
 });
 
 test('import repairs heading and API references and checks the saved aliases', async (t) => {

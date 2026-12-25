@@ -7,7 +7,8 @@ import { loadProject, applyTheme, copyApp, normalizeBase } from './project.mjs';
 
 const packageRoot = path.resolve(import.meta.dirname, '..');
 const marker = '.mark-static-build';
-const importHint = 'Run mark-static import on this directory for suggested settings.';
+const importHint =
+	'Run mark-static import --guide on this directory to review issues and suggested repairs.';
 
 async function checkOutput(output, content) {
 	const stat = await fs.lstat(output).catch((error) => {

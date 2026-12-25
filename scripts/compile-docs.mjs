@@ -283,7 +283,13 @@ function resolveAlias(context, page, target, key, suffix) {
 				encodeURIComponent(id)
 			);
 	}
-	context.errors.push('Invalid fragment alias for ' + key + ': ' + alias);
+	context.report(
+		'error',
+		'alias',
+		'Invalid fragment alias for ' + key + ': ' + alias,
+		sourceOf(page),
+		key
+	);
 	return null;
 }
 
@@ -396,8 +402,10 @@ function resolveResource(context, page, url, key, label, shortcode) {
 	const route = absolute
 		? '/' + file
 		: path.posix.resolve(landing ? page.route : path.posix.dirname(page.route), pathname);
-	const issue = (message) => context.errors.push(`${source}: ${message}: ${url}`);
-	const warn = (message) => context.linkWarnings.add(`${source}: ${message}: ${url}`);
+	const issue = (kind, message, target) =>
+		context.report('error', kind, `${source}: ${message}: ${url}`, source, target, hash);
+	const warn = (kind, message, target) =>
+		context.report('linkWarning', kind, `${source}: ${message}: ${url}`, source, target, hash);
 
 	if (key === 'href') {
 		let target = raw ? sources.get(file) : page;
@@ -462,14 +470,14 @@ function resolveResource(context, page, url, key, label, shortcode) {
 					headings: prepared.headings
 				});
 			if (!id && !raw) {
-				warn('heading link target not found, removed link');
+				warn('heading', 'heading link target not found, removed link', sourceOf(target));
 				return null;
 			}
 			if (!id && shortcode) {
-				warn('Hugo reference section not found, linked to the page');
+				warn('heading', 'Hugo reference section not found, linked to the page', sourceOf(target));
 				return destination + suffix.split('#')[0];
 			}
-			if (!id) issue('heading link target not found');
+			if (!id) issue('heading', 'heading link target not found', sourceOf(target));
 			return destination + suffix;
 		}
 		if (/\.mdx?$/i.test(asset) && !asset.startsWith('../') && !isPublicFile(contentRoot, asset)) {
@@ -502,7 +510,11 @@ function resolveResource(context, page, url, key, label, shortcode) {
 		const mapped = context.repositoryLinks.get(file);
 		if (mapped && !/\.mdx?$/i.test(file)) {
 			if (context.repository) return repositoryLink(context.repository, mapped, suffix);
-			issue('repositoryLinks requires a GitHub site.repositoryUrl');
+			issue(
+				'repository',
+				'repositoryLinks requires a GitHub site.repositoryUrl',
+				'site.repositoryUrl'
+			);
 			return null;
 		}
 		// Prefer a real local destination over a bare reference label written as (label).
@@ -519,7 +531,11 @@ function resolveResource(context, page, url, key, label, shortcode) {
 		const outside =
 			!absolute && file.startsWith('../') && /\.(?:md|markdown|[cm]?[jt]sx?)$/i.test(file);
 		if (example && !context.repositoryPath) {
-			warn('JavaScript source, removed link (set site.repositoryPath)');
+			warn(
+				'repository',
+				'JavaScript source, removed link (set site.repositoryPath)',
+				'site.repositoryPath'
+			);
 			return null;
 		}
 		if (example || outside) {
@@ -529,7 +545,11 @@ function resolveResource(context, page, url, key, label, shortcode) {
 			if (isPublicPath(repoFile)) {
 				if (context.repository) return repositoryLink(context.repository, repoFile, suffix);
 				const reason = example ? 'JavaScript source' : 'outside the documentation folder';
-				warn(reason + ', removed link (set site.repositoryUrl)');
+				warn(
+					'repository',
+					reason + ', removed link (set site.repositoryUrl)',
+					'site.repositoryUrl'
+				);
 				return null;
 			}
 		}
@@ -538,10 +558,11 @@ function resolveResource(context, page, url, key, label, shortcode) {
 	if (!isDraftPath(context, asset))
 		context.onMissing?.({ key, file, asset, absolute, url, source, hash, label });
 	if (shortcode && absolute && !isDraftPath(context, asset)) {
-		warn('Hugo reference outside the imported site, removed link');
+		warn('link', 'Hugo reference outside the imported site, removed link', file);
 		return null;
 	}
-	issue(key === 'src' ? 'Image target not found' : 'link target not found');
+	if (key === 'src') issue('image', 'Image target not found', asset);
+	else issue('link', 'link target not found', file);
 	return url;
 }
 
@@ -646,6 +667,27 @@ export async function compileDocs(options, cache) {
 	});
 	if (cache) cache.rendered = prepared;
 	const contentRoot = path.resolve(options.rootDir, options.contentDir);
+	const errors = [],
+		warnings = [];
+	const linkWarnings = new Set();
+	// Report the resolved destination while it's still available. Keep the
+	// same ordering and deduplication as the plain check/build diagnostics.
+	function report(level, kind, message, source, target, hash) {
+		if (level === 'error') errors.push(message);
+		else if (level === 'warning') warnings.push(message);
+		else {
+			if (linkWarnings.has(message)) return;
+			linkWarnings.add(message);
+		}
+		options.onDiagnostic?.({
+			severity: level === 'error' ? 'error' : 'warning',
+			kind,
+			message,
+			source,
+			target,
+			hash
+		});
+	}
 	const context = {
 		...indexPages(manifest.pages, draftPaths, documentsByRoute),
 		draftPaths,
@@ -662,8 +704,7 @@ export async function compileDocs(options, cache) {
 		prepared,
 		documentsByRoute,
 		assets: new Map(),
-		linkWarnings: new Set(),
-		errors: []
+		report
 	};
 	const redirects = planRedirects(options.config?.redirects, context, (page, hash) =>
 		resolveFragment(prepared.get(sourceOf(page)), hash)
@@ -676,7 +717,6 @@ export async function compileDocs(options, cache) {
 	const html = new Map();
 	const includePrefixes = new Set();
 	const missingRoots = new Map();
-	const warnings = [];
 	const imageAlts = fallbackImageAlts(options.config?.fallbackImageAlts);
 	for (const page of manifest.pages) {
 		const source = sourceOf(page);
@@ -701,8 +741,8 @@ export async function compileDocs(options, cache) {
 			}
 			for (const { prefix } of result.includes.files.values())
 				if (prefix) includePrefixes.add(prefix);
-			context.errors.push(...result.includes.errors);
-			for (const issue of result.includes.warnings) context.linkWarnings.add(issue);
+			for (const issue of result.includes.errors) report('error', 'include', issue, source);
+			for (const issue of result.includes.warnings) report('linkWarning', 'include', issue, source);
 		}
 		options.onPage?.({
 			source,
@@ -721,8 +761,11 @@ export async function compileDocs(options, cache) {
 			resources: result.resources
 		});
 		if (untitled) {
-			warnings.push(
-				`${source}: missing page title. Add a frontmatter title, an H1 heading or a fallbackTitles entry.`
+			report(
+				'warning',
+				'title',
+				`${source}: missing page title. Add a frontmatter title, an H1 heading or a fallbackTitles entry.`,
+				source
 			);
 		}
 		// Starting a section resets its descendants. Siblings still share a
@@ -737,14 +780,20 @@ export async function compileDocs(options, cache) {
 				const key = /^[a-z_$][\w$]*(?:\.[a-z_$][\w$]*)+(?:\(\))?$/i.test(name)
 					? name
 					: name.toLowerCase();
-				if (seen.has(key)) warnings.push(`${source}: duplicate level ${depth} heading: ${title}`);
+				if (seen.has(key))
+					report(
+						'warning',
+						'duplicate',
+						`${source}: duplicate level ${depth} heading: ${title}`,
+						source
+					);
 				seen.add(key);
 			}
 		}
 		const alts = imageAlts.get(source);
 		const urls = result.resources.map(({ url, key, attribs, label, shortcode }) => {
 			if (key === 'src' && !attribs.alt?.trim() && !alts?.has(url))
-				warnings.push(`${source}: image is missing alt text: ${url}`);
+				report('warning', 'alt', `${source}: image is missing alt text: ${url}`, source);
 			return resolveResource(context, page, url, key, label, shortcode);
 		});
 		if (!result.urls || urls.some((url, i) => url !== result.urls[i])) {
@@ -763,17 +812,20 @@ export async function compileDocs(options, cache) {
 	}
 	for (const [dir, paths] of missingRoots) {
 		const count = paths.size;
-		context.linkWarnings.add(
+		report(
+			'linkWarning',
+			'include',
 			'Missing include directory ' +
 				dir +
 				' (' +
 				count +
 				(count === 1 ? ' file' : ' files') +
 				'). Restore the examples or set includeRoots. First reference: ' +
-				paths.values().next().value
+				paths.values().next().value,
+			undefined,
+			dir
 		);
 	}
-	const linkWarnings = [...context.linkWarnings];
 	warnings.push(...linkWarnings);
 	return {
 		manifest,
@@ -781,9 +833,9 @@ export async function compileDocs(options, cache) {
 		html,
 		redirects,
 		assets: context.assets,
-		errors: context.errors,
+		errors,
 		warnings,
-		linkWarnings,
+		linkWarnings: [...linkWarnings],
 		stats
 	};
 }
