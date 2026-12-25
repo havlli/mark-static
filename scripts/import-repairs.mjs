@@ -230,32 +230,99 @@ export function individualLinks(resources) {
 	);
 }
 
-export function applyLinkRepairs(config, links, selections) {
+// The compiler knows which published page a missing heading belongs to.
+// Otherwise only an exact root-relative URL is independent of the source.
+export function linkRepairGroups(links) {
+	const buckets = new Map();
+	for (const link of links) {
+		const { kind, target, url } = link;
+		let suffix = url;
+		if (kind === 'heading') suffix = url.slice(url.search(/[?#]/));
+		else if (!url.startsWith('/') || url.startsWith('//')) continue;
+		const key = JSON.stringify([kind, target, suffix]);
+		if (!buckets.has(key)) buckets.set(key, { destination: (target ?? '') + suffix, members: [] });
+		buckets.get(key).members.push(link);
+	}
+	const groups = [];
+	for (const { destination, members } of buckets.values()) {
+		if (members.length < 2) continue;
+		// Bind replay to the reviewed scope, independent of discovery order.
+		const scope = members
+			.map(({ id, severity, occurrences }) => [id, severity, occurrences])
+			.sort();
+		let errors = 0,
+			warnings = 0;
+		for (const link of members) {
+			if (link.severity === 'error') errors += link.occurrences;
+			else warnings += link.occurrences;
+		}
+		groups.push({
+			id: hash('sha256', JSON.stringify(scope)).slice(0, 12),
+			kind: members[0].kind,
+			destination,
+			linkIds: members.map(({ id }) => id),
+			files: new Set(members.map(({ source }) => source)).size,
+			occurrences: errors + warnings,
+			errors,
+			warnings
+		});
+	}
+	return groups.sort(
+		(a, b) => b.errors - a.errors || b.warnings - a.warnings || a.id.localeCompare(b.id)
+	);
+}
+
+function selectionParts(value, flag) {
+	const match = /^([a-f0-9]{12})=(.+)$/s.exec(value);
+	if (!match) throw new Error('Use ' + flag + ' ID=destination. Run import --guide for IDs.');
+	return match.slice(1);
+}
+
+export function applyLinkRepairs(config, links, selections, groupSelections = []) {
 	const available = new Map(links.map((link) => [link.id, link]));
 	const applied = [];
-	for (const selection of selections) {
-		const match = /^([a-f0-9]{12})=(.+)$/s.exec(selection);
-		if (!match)
-			throw new Error('Use --repair-link ID=destination. Run import --guide for link IDs.');
-		const [, id, to] = match;
-		const link = available.get(id);
-		if (!link)
-			throw new Error('Unknown, stale or duplicate link ID ' + id + '. Run import --guide again.');
-		available.delete(id);
-		const { source, kind, url: from, occurrences } = link;
-		(config.linkRepairs ??= []).push({ source, kind, from, to });
+	function apply(ids, to, group) {
+		const first = available.get(ids[0]);
+		for (const id of ids) {
+			const { source, kind, url: from } = available.get(id);
+			(config.linkRepairs ??= []).push({ source, kind, from, to });
+			available.delete(id);
+		}
 		applied.push({
-			id,
+			id: group?.id ?? first.id,
 			setting: 'linkRepairs',
-			source,
-			kind,
-			from,
+			source: first.source,
+			kind: first.kind,
+			from: group?.destination ?? first.url,
 			to,
-			occurrences,
+			occurrences: group?.occurrences ?? first.occurrences,
+			...(group && { linkIds: ids, files: group.files }),
 			evidence: /^https:\/\//i.test(to)
 				? 'User-selected HTTPS destination (unverified)'
 				: 'User-selected local destination'
 		});
+	}
+
+	// Individual exceptions come first. A group reviewed after fixing one
+	// member must replay against precisely the remaining set of links.
+	for (const selection of selections) {
+		const [id, to] = selectionParts(selection, '--repair-link');
+		if (!available.has(id))
+			throw new Error('Unknown, stale or duplicate link ID ' + id + '. Run import --guide again.');
+		apply([id], to);
+	}
+	if (groupSelections.length) {
+		const groups = new Map(linkRepairGroups(available.values()).map((group) => [group.id, group]));
+		for (const selection of groupSelections) {
+			const [id, to] = selectionParts(selection, '--repair-group');
+			const group = groups.get(id);
+			if (!group)
+				throw new Error(
+					'Unknown, stale or duplicate group ID ' + id + '. Run import --guide again.'
+				);
+			groups.delete(id);
+			apply(group.linkIds, to, group);
+		}
 	}
 	return applied;
 }

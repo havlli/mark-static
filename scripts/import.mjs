@@ -19,7 +19,7 @@ import {
 } from './detect-import.mjs';
 import { suggestExternalLinks } from './external-link-suggestions.mjs';
 import { planGeneratedDocs } from './generated-docs.mjs';
-import { count, guideLinks, line, printLinks, replayFlags } from './guide-links.mjs';
+import { count, guideLinks, line, printLinkReport, replayFlags } from './guide-links.mjs';
 import { repairHeadings } from './heading-repairs.mjs';
 import { changelogLink } from './historical-references.mjs';
 import {
@@ -27,6 +27,7 @@ import {
 	applyRepairs,
 	groupIssues,
 	individualLinks,
+	linkRepairGroups,
 	sourceAnchors,
 	suggestRepairs
 } from './import-repairs.mjs';
@@ -139,7 +140,7 @@ export async function planImport(
 	repairIds = [],
 	repository,
 	reviewApi = apiReview(),
-	{ linkRepairs = [], onManifest } = {}
+	{ linkRepairs = [], groupRepairs = [], onManifest } = {}
 ) {
 	const detected = detectRepository(content, repository);
 	const { config, frameworks, repositoryRoot, projectRoot, local, homepage, major, packages } =
@@ -289,12 +290,14 @@ export async function planImport(
 		compiled = await validateImport(options);
 	}
 	let unresolvedLinks = individualLinks(compiled.unresolvedLinks);
-	if (linkRepairs.length) {
+	if (linkRepairs.length || groupRepairs.length) {
 		repairs.beforeRepairs ??= {
 			errors: compiled.errors.length,
 			warnings: compiled.warnings.length
 		};
-		repairs.appliedRepairs.push(...applyLinkRepairs(config, unresolvedLinks, linkRepairs));
+		repairs.appliedRepairs.push(
+			...applyLinkRepairs(config, unresolvedLinks, linkRepairs, groupRepairs)
+		);
 		compiled = await validateImport(options);
 		unresolvedLinks = individualLinks(compiled.unresolvedLinks);
 		anchors = sourceAnchors(compiled);
@@ -352,6 +355,7 @@ export async function planImport(
 		headingRepairs,
 		externalLinkSuggestions,
 		unresolvedLinks,
+		linkRepairGroups: linkRepairGroups(unresolvedLinks),
 		...repairs,
 		issueGroups: groupIssues(compiled.diagnostics, anchors),
 		notes: recoveryHint ? [recoveryHint, ...notes] : [...notes],
@@ -466,13 +470,11 @@ function printReport(plan, source, guide, interactive) {
 		console.log('Check unverified external URLs before publishing.');
 	if (plan.unresolvedLinks.length && !interactive) {
 		if (guide) {
-			console.log('\nIndividual links and images');
-			printLinks(plan.unresolvedLinks);
+			printLinkReport(plan);
+		} else
 			console.log(
-				'Use --repair-link ' + plan.unresolvedLinks[0].id + '=destination. Repeat for more links.'
+				'Use --guide to review shared destinations and repair individual links and images.'
 			);
-			console.log('Choose a Markdown path, a path with #anchor, an image path or an HTTPS URL.');
-		} else console.log('Use --guide to repair individual links and images.');
 	}
 	if (!repairSuggestions.length) {
 		if (guide && plan.issueGroups.length && !plan.unresolvedLinks.length)
@@ -516,7 +518,7 @@ async function guideImport(plan, buildPlan, write, commonJS, manifest) {
 			}
 		}
 		if (plan.unresolvedLinks.length)
-			plan = await guideLinks(rl, plan, manifest, (repairs) => buildPlan(ids, repairs));
+			plan = await guideLinks(rl, plan, manifest, (linkRepairs) => buildPlan(ids, { linkRepairs }));
 		if (plan.appliedRepairs.length)
 			console.log('To repeat this selection, add ' + replayFlags(plan.appliedRepairs));
 		if (write) {
@@ -542,6 +544,7 @@ export async function importDocs(args) {
 			guide: { type: 'boolean' },
 			'accept-repair': { type: 'string', multiple: true, default: [] },
 			'repair-link': { type: 'string', multiple: true, default: [] },
+			'repair-group': { type: 'string', multiple: true, default: [] },
 			'generated-docs': { type: 'string' },
 			repository: { type: 'string' },
 			'repository-path': { type: 'string' },
@@ -577,7 +580,7 @@ export async function importDocs(args) {
 		values['generated-docs'] === undefined
 			? undefined
 			: await resolveContent(path.resolve(values['generated-docs']));
-	const buildPlan = (ids, linkRepairs = [], onManifest) =>
+	const buildPlan = (ids, repairs = {}) =>
 		planImport(
 			root,
 			content,
@@ -587,7 +590,7 @@ export async function importDocs(args) {
 			ids,
 			repository,
 			reviewApi,
-			{ linkRepairs, onManifest }
+			repairs
 		);
 	const ids = values['accept-repair'];
 	const commonJS = commonJSConfig(root);
@@ -596,12 +599,17 @@ export async function importDocs(args) {
 		!values.json &&
 		!values['accept-external-links'] &&
 		!values['repair-link'].length &&
+		!values['repair-group'].length &&
 		!ids.length &&
 		process.stdin.isTTY &&
 		process.stdout.isTTY;
 	let manifest;
-	let plan = await buildPlan(ids, values['repair-link'], (value) => {
-		if (interactive) manifest = value;
+	let plan = await buildPlan(ids, {
+		linkRepairs: values['repair-link'],
+		groupRepairs: values['repair-group'],
+		onManifest(value) {
+			if (interactive) manifest = value;
+		}
 	});
 	if (interactive) {
 		printReport(plan, '', true, true);

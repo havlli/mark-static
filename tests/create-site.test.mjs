@@ -940,6 +940,111 @@ test('manual link choices follow accepted suggestions and reject invalid or stal
 	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
 });
 
+test('bulk guided repairs group exact destinations and preserve the original source scope', async (t) => {
+	const shared = '[Read](/lost.png) ![See](/lost.png) [Other](missing.md)';
+	const source =
+		'# Start\n\n' + shared + ' [Again](/lost.png) [Old](guide.md#retired) [More](/lost.png?x=1)';
+	const { cwd, run, inspect } = await importFixture(t, {
+		'docs/index.md': source,
+		'docs/guide.md': '# Guide\n\n[Here](#retired)\n\n## Installation {#setup}',
+		'docs/nested/page.md':
+			'# Page\n\n' + shared + ' [Old](../guide.md#retired) [Another](/lost.png#other)',
+		'docs/other.md': '# Different\n\n[Other](#retired) [With query](guide.md?x=1#retired)',
+		'docs/hidden.md': '---\ndraft: true\n---\n# Hidden\n\n' + shared,
+		'docs/logo.png': 'image'
+	});
+	const plan = await inspect('--guide');
+	assert.equal(plan.linkRepairGroups.length, 3);
+	assert.equal(plan.config.linkRepairs, undefined);
+	const [link, heading, image] = plan.linkRepairGroups;
+	assert.deepEqual(
+		[link.kind, link.destination, link.files, link.occurrences],
+		['link', '/lost.png', 2, 3]
+	);
+	assert.deepEqual(
+		[heading.destination, heading.files, heading.errors, heading.warnings],
+		['guide.md#retired', 3, 2, 1]
+	);
+	assert.deepEqual([image.kind, image.destination, image.occurrences], ['image', '/lost.png', 2]);
+	assert.deepEqual(
+		new Set(heading.linkIds),
+		new Set(
+			plan.unresolvedLinks
+				.filter((l) => l.target === 'guide.md' && !l.url.includes('?'))
+				.map((l) => l.id)
+		)
+	);
+	const { stdout } = await run('import', '--guide');
+	assert.ok(stdout.includes('--repair-group ' + link.id + '=destination'));
+	assert.match(stdout, /2 errors, 1 warning across 3 files/);
+	assert.doesNotMatch(stdout, /hidden.md/);
+
+	const pick = (group, to) => ['--repair-group', group.id + '=' + to];
+	const args = [
+		...pick(link, 'https://docs.example.org/logo?view=full'),
+		...pick(heading, '#setup'),
+		...pick(image, 'logo.png')
+	];
+	const result = await inspect(...args, '--dry-run');
+	assert.deepEqual(result.linkRepairGroups, []);
+	assert.deepEqual(result.unresolvedLinks.map((l) => l.url).sort(), [
+		'#retired',
+		'/lost.png#other',
+		'/lost.png?x=1',
+		'guide.md?x=1#retired',
+		'missing.md',
+		'missing.md'
+	]);
+	assert.equal(result.beforeRepairs.errors - result.errors.length, 7);
+	assert.equal(result.beforeRepairs.warnings - result.warnings.length, 1);
+	assert.equal(result.appliedRepairs.length, 3);
+	assert.deepEqual(result.appliedRepairs[1].linkIds, heading.linkIds);
+	assert.equal(result.config.linkRepairs.length, 7);
+	assert.equal(result.config.externalLinks, undefined);
+	assert.equal(result.config.fragmentAliases, undefined);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	assert.deepEqual((await inspect(...args, '--write')).config, result.config);
+	assert.equal(await fs.readFile(path.join(cwd, 'docs/index.md'), 'utf8'), source);
+});
+
+test('bulk repair IDs track the reviewed members and reject conflicts before writing', async (t) => {
+	const page = '# Page\n\n[Missing](/gone)';
+	const { cwd, run, inspect } = await importFixture(t, {
+		'docs/index.md': '# Home\n\n[Missing](/gone)',
+		'docs/a.md': page,
+		'docs/b.md': page
+	});
+	const plan = await inspect();
+	const [group] = plan.linkRepairGroups;
+	const all = ['--repair-group', group.id + '=index.md'];
+	const exception = ['--repair-link', group.linkIds[0] + '=a.md'];
+	const [subset] = (await inspect(...exception)).linkRepairGroups;
+	assert.notEqual(subset.id, group.id);
+	assert.equal(subset.linkIds.length, 2);
+	const mixed = await inspect('--repair-group', subset.id + '=index.md', ...exception);
+	assert.deepEqual(mixed.errors, []);
+	assert.deepEqual(
+		mixed.config.linkRepairs.map((repair) => repair.to),
+		['a.md', 'index.md', 'index.md']
+	);
+	for (const args of [
+		['--repair-group', 'wrong'],
+		[...all, ...all],
+		[...all, ...exception],
+		['--repair-group', group.id + '=javascript:alert(1)'],
+		['--repair-group', group.id + '=index.md#missing']
+	])
+		await assert.rejects(run('import', '--write', ...args), /repair-group|group ID|linkRepairs/);
+	await fs.writeFile(path.join(cwd, 'docs/a.md'), page + ' [Unrelated](/other)');
+	assert.equal((await inspect()).linkRepairGroups[0].id, group.id);
+	await fs.writeFile(path.join(cwd, 'docs/a.md'), page + ' [Again](/gone)');
+	await assert.rejects(run('import', '--write', ...all), /stale/);
+	await fs.writeFile(path.join(cwd, 'docs/a.md'), page);
+	await fs.writeFile(path.join(cwd, 'docs/new.md'), page);
+	await assert.rejects(run('import', '--write', ...all), /stale/);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+});
+
 test('interactive guided import rechecks each destination and confirms the combined selection', async (t) => {
 	const source = [
 		'# Start',

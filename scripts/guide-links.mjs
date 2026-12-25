@@ -8,7 +8,7 @@ export function count(amount, noun) {
 	return amount + ' ' + noun + (amount === 1 ? '' : 's');
 }
 
-export function printLinks(links, start) {
+function printLinks(links, start) {
 	for (const [i, { id, source, kind, severity, label, url, occurrences }] of links.entries()) {
 		const number = start === undefined ? '' : start + i + 1 + '. ';
 		const text = label ? ' “' + label + '”' : '';
@@ -17,6 +17,39 @@ export function printLinks(links, start) {
 			line(`  ${number}[${id}] ${severity} · ${source} · ${kind}${text} → ${url}${repeated}`)
 		);
 	}
+}
+
+function printGroup({ id, destination, kind, files, errors, warnings }, number) {
+	const prefix = number ? number + '. ' : '';
+	const totals = [errors && count(errors, 'error'), warnings && count(warnings, 'warning')]
+		.filter(Boolean)
+		.join(', ');
+	console.log(
+		line(`  ${prefix}[${id}] ${kind} · ${destination} (${totals} across ${count(files, 'file')})`)
+	);
+}
+
+export function printLinkReport({ unresolvedLinks, linkRepairGroups }) {
+	const remaining = new Map(unresolvedLinks.map((link) => [link.id, link]));
+	if (linkRepairGroups.length) {
+		console.log('\nShared destinations');
+		for (const group of linkRepairGroups) {
+			printGroup(group);
+			printLinks(group.linkIds.map((id) => remaining.get(id)));
+			for (const id of group.linkIds) remaining.delete(id);
+		}
+		console.log(
+			'Use --repair-group ' + linkRepairGroups[0].id + '=destination to fix a whole group.'
+		);
+	}
+	if (remaining.size) {
+		console.log('\nIndividual links and images');
+		printLinks([...remaining.values()]);
+	}
+	console.log(
+		'Use --repair-link ' + unresolvedLinks[0].id + '=destination. Repeat for more links.'
+	);
+	console.log('Choose a Markdown path, a path with #anchor, an image path or an HTTPS URL.');
 }
 
 export function replayFlags(items) {
