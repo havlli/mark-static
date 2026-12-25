@@ -124,6 +124,7 @@ test('published package contains the scaffold CLI template payload', async () =>
 	assert.equal(files.has('scripts/detect-import.mjs'), true);
 	assert.equal(files.has('scripts/external-link-suggestions.mjs'), true);
 	assert.equal(files.has('scripts/hosted-api.mjs'), true);
+	assert.equal(files.has('scripts/verify-api.mjs'), true);
 	assert.equal(files.has('scripts/heading-repairs.mjs'), true);
 	assert.equal(files.has('scripts/generated-docs.mjs'), true);
 	assert.equal(files.has('scripts/historical-references.mjs'), true);
@@ -1167,6 +1168,137 @@ test('hosted API detection respects package homepages and trailing slash deploym
 		'{"homepage":"https://other.example.org","devDependencies":{"typedoc":"1"}}'
 	);
 	assert.deepEqual((await inspect()).externalLinkSuggestions, []);
+});
+
+test('API verification checks one page per symbol and keeps review separate from acceptance', async (t) => {
+	const { cwd } = await importFixture(t, {
+		'docs/typedoc.json': '{}',
+		'docs/a.md': '# A',
+		'docs/b.md': '# B',
+		'docs/index.md': [
+			'# Manual',
+			'[A](https://docs.example.org/a.html) [B](https://docs.example.org/b.html)',
+			'[Client](api/classes/Client.md) [Open](api/classes/Client.md#open-)',
+			'[Wrong case](api/classes/Client.md#Open-) [Missing](api/classes/Client.md#missing)',
+			'[Close](api/classes/Client.md#close) [Other](api/classes/Other.md)',
+			'[Docs](https://another.example.org/docs/install) [Install](docs/install)'
+		].join('\n\n'),
+		'mock.mjs': `
+			import { appendFileSync } from 'node:fs';
+			globalThis.fetch = async (url, options) => {
+				appendFileSync('requests', [url, options.redirect, options.credentials].join(' ') + '\\n');
+				if (url.pathname === '/api/classes/Client.html')
+					return new Response(null, {status: 301, headers: {location: 'client'}});
+				const html = '<title>_Client&lt;T&gt; | Docs</title><h2 id="open-">Open</h2>' +
+					'<a name="close"></a><!-- <i id="missing"> -->' +
+					'<script>const text = "<i id=missing>"</script><template><i id="missing"></i></template>';
+				return new Response(html, {headers: {'content-type':'text/html; charset=utf-8'}});
+			};
+		`
+	});
+	const run = async (...args) => {
+		const { stdout } = await execFileAsync(
+			process.execPath,
+			['--import', './mock.mjs', createSiteScript, 'import', '--json', ...args],
+			{ cwd }
+		);
+		return JSON.parse(stdout);
+	};
+	const requests = path.join(cwd, 'requests');
+	const offline = await run('--accept-external-links');
+	assert.equal(offline.externalLinkSuggestions.length, 7);
+	assert.ok(offline.notes.some((note) => note.includes('--verify-api https://docs.example.org')));
+	const mismatch = await run('--verify-api', 'https://other.example.org');
+	assert.deepEqual(
+		mismatch.externalLinkSuggestions.map(({ pattern }) => pattern),
+		['docs/install']
+	);
+	assert.equal(await exists(requests), false);
+	const verify = ['--verify-api', 'https://docs.example.org'];
+	const plan = await run(...verify, '--guide');
+	assert.equal(plan.config.externalLinks, undefined);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	assert.deepEqual((await fs.readFile(requests, 'utf8')).trim().split('\n').sort(), [
+		'https://docs.example.org/api/classes/Client.html manual omit',
+		'https://docs.example.org/api/classes/Other.html manual omit',
+		'https://docs.example.org/api/classes/client manual omit'
+	]);
+	assert.equal(plan.externalLinkSuggestions.filter((item) => item.verified).length, 3);
+	const open = plan.repairSuggestions.find(({ from }) => from.endsWith('#open-'));
+	const selected = await run(...verify, '--accept-repair', open.id);
+	assert.deepEqual(selected.config.externalLinks, {
+		'api/classes/Client.md#open-': 'https://docs.example.org/api/classes/client#open-'
+	});
+	const accepted = await run(...verify, '--accept-external-links', '--write');
+	assert.deepEqual(accepted.config.externalLinks, {
+		'api/classes/Client.md': 'https://docs.example.org/api/classes/client',
+		'api/classes/Client.md#open-': 'https://docs.example.org/api/classes/client#open-',
+		'api/classes/Client.md#close': 'https://docs.example.org/api/classes/client#close',
+		'docs/install': 'https://another.example.org/docs/install'
+	});
+	assert.equal(accepted.errors.length, 3);
+	assert.equal(accepted.written, 'markstatic.config.js');
+});
+
+test('API verification rejects unsafe redirects and unconfirmed responses', async (t) => {
+	const { apiReview } = await import('../scripts/verify-api.mjs');
+	const site = 'https://docs.example.org';
+	for (const url of [
+		'',
+		'http://example.org',
+		'https://user@docs.example.org',
+		site + ':8443',
+		site + '/api',
+		site + '?query',
+		site + '#hash'
+	])
+		assert.throws(() => apiReview(url), /single HTTPS origin/);
+	const responses = {
+		Cross: '//elsewhere.example.org/api/classes/Cross',
+		Login: '/login',
+		Query: '/api/classes/Query?token=private',
+		Downgrade: 'http://docs.example.org/api/classes/Downgrade',
+		Credentials: 'https://user@docs.example.org/api/classes/Credentials',
+		Offline: () => {
+			throw new Error('offline');
+		},
+		TooLarge: () => html('<title>TooLarge</title>' + 'a'.repeat(2 * 1024 * 1024)),
+		SoftError: () => html('<title>SoftError | 404</title>'),
+		NotHtml: () => new globalThis.Response('<title>NotHtml</title>'),
+		NotFound: () => html('<title>NotFound</title>', 404),
+		Good: () => html('<h1>Function <code>Good()</code></h1>')
+	};
+	const html = (body, status = 200) =>
+		new globalThis.Response(body, { status, headers: { 'content-type': 'text/html' } });
+	const urls = Object.keys(responses).map((symbol) => ({
+		url: site + '/api/classes/' + symbol + '.html',
+		example: { file: 'api/classes/' + symbol + '.md' },
+		hostedApi: true
+	}));
+	const calls = [];
+	t.mock.method(globalThis, 'fetch', async (url) => {
+		calls.push(url.href);
+		const result = responses[url.pathname.split('/').pop().split('.')[0]];
+		if (typeof result === 'function') return result();
+		return new globalThis.Response(null, { status: 302, headers: { location: result } });
+	});
+	const review = apiReview(site);
+	const checked = await review(urls, new Set());
+	assert.deepEqual(
+		checked.map((item) => item.url),
+		[site + '/api/classes/Good.html']
+	);
+	assert.deepEqual(await review(urls, new Set()), checked);
+	assert.deepEqual(calls.sort(), urls.map((item) => item.url).sort());
+	calls.length = 0;
+	const notes = new Set();
+	const many = Array.from({ length: 42 }, (_, i) => ({
+		...urls.at(-1),
+		url: site + '/v' + i + '/api/classes/Good.html'
+	}));
+	assert.equal((await apiReview(site)(many, notes)).length, 32);
+	assert.equal(calls.length, 32);
+	assert.ok([...notes].some((note) => note.includes('limited to 32')));
 });
 
 test('import previews companion sites, rechecks accepted mappings and never forwards by default', async (t) => {

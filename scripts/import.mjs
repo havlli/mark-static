@@ -32,6 +32,7 @@ import {
 } from './repository-recovery.mjs';
 import { configSource, resolveContent } from './project.mjs';
 import { isRedirectPath } from './redirects.mjs';
+import { apiReview } from './verify-api.mjs';
 
 const filename = 'markstatic.config.js';
 
@@ -129,7 +130,8 @@ export async function planImport(
 	acceptExternalLinks = false,
 	mirror,
 	repairIds = [],
-	repository
+	repository,
+	reviewApi = apiReview()
 ) {
 	const detected = detectRepository(content, repository);
 	const { config, frameworks, repositoryRoot, projectRoot, local, homepage, major, packages } =
@@ -249,7 +251,7 @@ export async function planImport(
 		config.fragmentAliases = Object.fromEntries(headingRepairs.map(({ from, to }) => [from, to]));
 		compiled = await validateImport(options);
 	}
-	const externalLinkSuggestions = suggestExternalLinks(
+	const external = suggestExternalLinks(
 		content,
 		homepage,
 		hosted,
@@ -267,6 +269,7 @@ export async function planImport(
 			)
 		}
 	);
+	const externalLinkSuggestions = await reviewApi(external, notes);
 	const anchors = sourceAnchors(compiled);
 	const suggestions = suggestRepairs(content, compiled, externalLinkSuggestions, roots, anchors);
 	const repairs = applyRepairs(config, suggestions, repairIds, acceptExternalLinks);
@@ -412,8 +415,8 @@ function printReport(plan, source, guide, interactive) {
 		printRepairs(appliedRepairs.slice(0, 5));
 	}
 	printIssues(plan);
-	if (plan.externalLinkSuggestions.length)
-		console.log('Check external URLs before publishing. Remote pages have not been checked.');
+	if (plan.externalLinkSuggestions.some((item) => !item.verified))
+		console.log('Check unverified external URLs before publishing.');
 	if (!repairSuggestions.length) {
 		if (guide && plan.issueGroups.length)
 			console.log('The remaining issues need manual review. Use --json for all diagnostics.');
@@ -484,12 +487,14 @@ export async function importDocs(args) {
 			repository: { type: 'string' },
 			'repository-path': { type: 'string' },
 			'accept-external-links': { type: 'boolean' },
+			'verify-api': { type: 'string' },
 			'static-mdx': { type: 'boolean' }
 		}
 	});
 	if (positionals.length > 1) throw new Error('Expected one Markdown directory.');
 	if (values.write && values['dry-run']) throw new Error('Choose --write or --dry-run.');
 	const root = process.cwd();
+	const reviewApi = apiReview(values['verify-api']);
 	const checkout = repositoryOptions(values.repository, values['repository-path']);
 	const content = await resolveContent(
 		positionals[0]
@@ -521,7 +526,8 @@ export async function importDocs(args) {
 			values['accept-external-links'],
 			mirror,
 			ids,
-			repository
+			repository,
+			reviewApi
 		);
 	const ids = values['accept-repair'];
 	let plan = await buildPlan(ids);

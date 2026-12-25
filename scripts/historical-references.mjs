@@ -192,6 +192,7 @@ function typedoc(links, pages, hosted, site) {
 	}
 	if (origins.size !== 1 || paths.size < 2) return;
 	return {
+		hostedApi: true,
 		url: [...origins][0] + '/' + file + '#' + hash,
 		evidence: 'Scoped API member and ' + paths.size + ' matching published documentation paths'
 	};

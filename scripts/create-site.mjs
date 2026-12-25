@@ -169,7 +169,8 @@ function helpText() {
   mark-static check [directory]
   mark-static import [directory] [--guide] [--accept-repair id] [--dry-run | --write]
                      [--repository directory] [--repository-path subdirectory]
-                     [--static-mdx] [--generated-docs directory] [--accept-external-links] [--json]
+                     [--static-mdx] [--generated-docs directory] [--verify-api https://host]
+                     [--accept-external-links] [--json]
   mark-static preview [directory] [--port number] [--host localhost] [--legacy]
   mark-static migrate [project] [--dry-run | --apply | --rollback]
   mark-static override <header|sidebar|search> [--list]
@@ -197,6 +198,7 @@ Commands:
                      Repeat --accept-repair <id> to recheck selected fixes without prompting.
                      Only --write creates markstatic.config.js. Existing files are protected.
                      Use --accept-external-links to include reviewed HTTPS mappings.
+                     Use --verify-api https://host to check suggested TypeDoc pages and anchors.
                      Use --generated-docs to fill template markers from matching generated Markdown.
                      Use --static-mdx to include MDX as Markdown or --json for a full report.
   generate           Write the standalone content manifest.
