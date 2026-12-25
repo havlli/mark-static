@@ -89,6 +89,24 @@ test('validates rendered URLs after sanitization and reference resolution in bot
 	}
 });
 
+test('rejects undecodable HTML anchors before prerendering, even without inbound links', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Manual',
+			'<a id="percent%"></a> <a name="bad%FF"></a>',
+			'<span id="valid%20anchor">OK</span> <a name="valid%E2%82%AC"></a>',
+			'`<a id="code%">` <script id="stripped%"></script>'
+		].join('\n\n')
+	});
+	for (const preview of [true, false]) {
+		const { errors } = await compileDocs({ ...options, preview });
+		assert.deepEqual(errors, [
+			'index.md: Invalid percent encoding in anchor: percent%',
+			'index.md: Invalid percent encoding in anchor: bad%FF'
+		]);
+	}
+});
+
 test('reports broken anchors, links to drafts, missing files and private assets', async (t) => {
 	const options = await fixture(t, {
 		'README.md':

@@ -982,6 +982,16 @@ export async function compileDocs(options, cache) {
 				seen.add(key);
 			}
 		}
+		// SvelteKit decodes every rendered ID and named anchor while crawling,
+		// including destinations that have no incoming links.
+		for (const id of result.anchors) {
+			if (!id.includes('%')) continue;
+			try {
+				decodeURI(id);
+			} catch {
+				report('error', 'id', `${source}: Invalid percent encoding in anchor: ${id}`, source, id);
+			}
+		}
 		const alts = imageAlts.get(source);
 		const urls = result.resources.map(({ url, key, attribs, label, shortcode }, i) => {
 			if (key === 'src' && !attribs.alt?.trim() && !alts?.has(url))

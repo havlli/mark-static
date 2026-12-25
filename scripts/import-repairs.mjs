@@ -3,6 +3,7 @@ import { imageSource, resolveImageRoot } from './compile-docs.mjs';
 
 const actions = {
 	url: 'Correct the URL or put example text in a code span.',
+	id: 'Use a stable anchor without malformed percent escapes and update links to it.',
 	heading: 'Check the section name on the destination page or map the old ID in fragmentAliases.',
 	anchor:
 		'Check the matching definition or ID in the source. Restore the missing anchor with a standalone {#id} line.',
