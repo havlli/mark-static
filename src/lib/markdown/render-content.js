@@ -321,10 +321,13 @@ export async function prepareMarkdown(body, allowAlias = () => true) {
 		while (anchors.has(attribs.id));
 		anchors.add(attribs.id);
 	}
-	const resources = links.map(({ attribs }) => {
+	const resources = links.map((node) => {
+		const { attribs } = node;
 		const key = attribs.src ? 'src' : 'href';
 		if (key === 'src') attribs.loading = 'lazy';
-		return { key, url: attribs[key], attribs };
+		const url = attribs[key];
+		const label = key === 'href' && !isExternalUrl(url) ? clean(innerText(node)) : undefined;
+		return { key, url, attribs, label };
 	});
 	const { headings, headingGroups, sections } = indexSections(document);
 	return {

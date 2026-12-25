@@ -11,6 +11,7 @@ import {
 } from './compile-docs.mjs';
 import { commonJSConfig, defaultDirectory, detectImport, relativeDir } from './detect-import.mjs';
 import { suggestExternalLinks } from './external-link-suggestions.mjs';
+import { repairHeadings } from './heading-repairs.mjs';
 import { configSource, resolveContent } from './project.mjs';
 import { isRedirectPath } from './redirects.mjs';
 
@@ -45,18 +46,6 @@ function imageRoots(content, local, images) {
 	return inside.length ? inside : matches;
 }
 
-// Require the complete heading, allowing only punctuation differences or a
-// trailing bracketed support label. A shared prefix is insufficient.
-function headingAlias(headings, hash) {
-	const fold = (text) => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
-	const key = fold(hash);
-	if (!key) return;
-	const matches = headings.filter(
-		({ title }) => fold(title) === key || fold(title.replace(/\s+\[[-\w ]+\]$/, '')) === key
-	);
-	if (matches.length === 1) return '#' + matches[0].id;
-}
-
 // Only suggest paths confirmed in this checkout. Never turn arbitrary missing
 // pages into external URLs, and never publish scripts or directory contents.
 function repositoryLink(root, repositoryPath, { file, absolute, url }) {
@@ -88,14 +77,22 @@ function addRedirects(redirects, source, redirectFrom, notes) {
 // repository mapping discovered on the first pass may already fix a link.
 async function validateImport(options) {
 	const missing = [];
+	const pages = new Map();
+	const fragments = [];
 	const compiled = await compileDocs({
 		...options,
+		onPage(page) {
+			const { source, anchors, headingGroups, sections, generatedSections } = page;
+			pages.set(source, { anchors, headingGroups, sections, generatedSections });
+			options.onPage?.(page);
+		},
 		onMissing(resource) {
+			if (resource.target) fragments.push(resource);
 			if (resource.key === 'href') missing.push(resource);
 			options.onMissing?.(resource);
 		}
 	});
-	return { ...compiled, missing };
+	return { ...compiled, missing, pages, fragments };
 }
 
 export async function planImport(root, content, staticMdx = false, acceptExternalLinks = false) {
@@ -108,7 +105,6 @@ export async function planImport(root, content, staticMdx = false, acceptExterna
 	const images = new Set();
 	const hosted = new Set();
 	const titles = new Map(),
-		aliases = new Map(),
 		links = new Map(),
 		redirects = new Map();
 	const options = {
@@ -130,11 +126,8 @@ export async function planImport(root, content, staticMdx = false, acceptExterna
 			}
 		},
 		onMissing(resource) {
-			const { target, hash, headings, key, file, absolute, asset } = resource;
-			if (target) {
-				const alias = headingAlias(headings, hash);
-				if (alias) aliases.set(target + '#' + hash, alias);
-			} else if (key === 'src' && absolute) images.add(asset);
+			const { key, file, absolute, asset } = resource;
+			if (key === 'src' && absolute) images.add(asset);
 			else if (key === 'href') {
 				const mapped = repositoryLink(repositoryRoot, config.site.repositoryPath, resource);
 				if (mapped) links.set(file, mapped);
@@ -162,14 +155,13 @@ export async function planImport(root, content, staticMdx = false, acceptExterna
 		);
 	}
 	if (titles.size) config.fallbackTitles = Object.fromEntries(titles);
-	if (aliases.size) config.fragmentAliases = Object.fromEntries(aliases);
 	if (links.size) config.repositoryLinks = Object.fromEntries(links);
 	const legacy = [...redirects].filter(([, source]) => source);
 	if (legacy.length) config.redirects = Object.fromEntries(legacy);
 
 	// Report exactly what check will see after saving. Keep the rest of the
 	// plan usable if an upstream redirect would overwrite a generated path.
-	if (titles.size || aliases.size || links.size || legacy.length || roots.length === 1) {
+	if (titles.size || links.size || legacy.length || roots.length === 1) {
 		try {
 			compiled = await validateImport(options);
 		} catch (error) {
@@ -179,19 +171,33 @@ export async function planImport(root, content, staticMdx = false, acceptExterna
 			compiled = await validateImport(options);
 		}
 	}
+	const headingRepairs = repairHeadings(content, compiled);
+	if (headingRepairs.length)
+		config.fragmentAliases = Object.fromEntries(headingRepairs.map(({ from, to }) => [from, to]));
+	const unresolved = compiled.fragments.filter(
+		({ target, hash }) => !config.fragmentAliases?.[target + '#' + hash]
+	);
 	const externalLinkSuggestions = suggestExternalLinks(
 		content,
 		homepage,
 		hosted,
 		compiled.missing,
-		config.repositoryLinks
+		config.repositoryLinks,
+		unresolved
 	);
 	if (acceptExternalLinks && externalLinkSuggestions.length) {
 		config.externalLinks = Object.fromEntries(
 			externalLinkSuggestions.map(({ pattern, url }) => [pattern, url])
 		);
-		compiled = await compileDocs(options);
 	}
+	for (const { target, file, hash } of unresolved) {
+		if (compiled.pages.get(target).generatedSections && !config.externalLinks?.[file + '#' + hash])
+			notes.add(
+				target +
+					' contains an autogenerated section marker. Check the generated Markdown for missing headings.'
+			);
+	}
+	if (headingRepairs.length || config.externalLinks) compiled = await compileDocs(options);
 	const { manifest, errors, warnings } = compiled;
 	if (errors.some((message) => message.includes('Image target not found')))
 		notes.add('Check image paths or set imageRoot relative to the Markdown folder.');
@@ -206,6 +212,7 @@ export async function planImport(root, content, staticMdx = false, acceptExterna
 		frameworks,
 		pages: manifest.pages.length,
 		mdxFiles,
+		headingRepairs,
 		externalLinkSuggestions,
 		notes: [...notes],
 		errors,
@@ -254,6 +261,12 @@ export async function importDocs(args) {
 	console.log(`Found ${count(plan.pages, 'documentation page')} in ${plan.config.content.dir}.`);
 	if (plan.frameworks.length) console.log('Detected ' + plan.frameworks.join(', ') + '.');
 	console.log('\n' + source);
+	if (plan.headingRepairs.length) {
+		const links = plan.headingRepairs.reduce((total, item) => total + item.occurrences, 0);
+		console.log(
+			`Repaired ${count(links, 'link')} with fragmentAliases. Use --json to see the evidence.`
+		);
+	}
 	if (plan.externalLinkSuggestions.length) {
 		console.log(
 			plan.config.externalLinks

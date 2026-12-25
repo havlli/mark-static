@@ -1566,6 +1566,43 @@ test('static MDX is opt-in and follows Markdown landing, draft, asset and collis
 	await assert.rejects(compileDocs(options), /Duplicate slug "topic"/);
 });
 
+test('only exact hosted fragment mappings can repair an unresolved section on a local page', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Manual',
+			'[local](lib/api.html#live) [alias](lib/api.html?mode=json#old)',
+			'[remote](lib/api.html#missing) [unmapped](lib/api.html#other)',
+			'[query](lib/api.html?q=private#missing)'
+		].join('\n\n'),
+		'lib/api.md': '# Reference\n\n## Live'
+	});
+	const hosted = 'https://example.org/ref/';
+	options.config = {
+		fragmentAliases: { 'lib/api.md#old': '#live' },
+		externalLinks: {
+			'lib/*': hosted,
+			'lib/api.html#live': hosted + '#wrong',
+			'lib/api.html?mode=json#old': hosted + '#wrong',
+			'lib/api.html#missing': hosted + '#found'
+		}
+	};
+	const compile = createDocsCompiler(options);
+	const { html, errors } = await compile();
+	const page = html.get('/');
+	assert.match(page, /href="\/manual\/content\/lib\/api#live"/);
+	assert.match(page, /href="\/manual\/content\/lib\/api\?mode=json#live"/);
+	assert.match(page, /href="https:\/\/example.org\/ref\/#found"/);
+	assert.doesNotMatch(page, /#wrong/);
+	assert.equal(errors.length, 2);
+	assert.match(errors[0], /#other/);
+	assert.match(errors[1], /private#missing/);
+	const file = path.join(options.rootDir, 'docs/lib/api.md');
+	await fs.appendFile(file, '\n\n## Missing');
+	const updated = await compile([file]);
+	assert.doesNotMatch(updated.html.get('/'), /example.org/);
+	assert.match(updated.html.get('/'), /href="\/manual\/content\/lib\/api#missing"/);
+});
+
 test('companion sites match whole path prefixes and defer to more specific and local destinations', async (t) => {
 	const options = await fixture(t, {
 		'index.md': [

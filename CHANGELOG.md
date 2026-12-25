@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Repair local heading and API references during import. Inspect `headingRepairs` with `--json` and review hosted legacy API mappings before accepting external links.
 - Review suggested external links during import. Use `--accept-external-links` to apply the mappings and recheck the remaining issues before saving.
 - Detect common documentation folders, GitHub source paths and local image roots for unconfigured sites. Review import settings and remaining diagnostics with `mark-static import` and save a new configuration with `--write`.
 - Search documentation with English questions. Rank sections by keyword rarity, coverage and proximity, and highlight the matching passage.

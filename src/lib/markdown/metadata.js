@@ -135,6 +135,9 @@ export function extractMetadata(markdown) {
 	const tokens = markdownLexer.lexer(markdown);
 	return {
 		references: tokens.links,
+		generatedSections: tokens.some(
+			(token) => token.type === 'html' && /^<!--\s*auto[- ]?generated\b/i.test(token.raw)
+		),
 		markdownTitle: markdownPageTitle(tokens),
 		htmlTitle: htmlPageTitle(tokens)
 	};

@@ -188,6 +188,7 @@ Commands:
                      Use --no-config to skip detection and project code.
   check              Validate content, assets and links.
   import             Inspect Markdown and suggest a config without running project code.
+                     Review automatic heading and API repairs in fragmentAliases.
                      Only --write creates markstatic.config.js. Existing files are protected.
                      Use --accept-external-links to include reviewed HTTPS mappings.
                      Use --static-mdx to include MDX as Markdown or --json for a full report.

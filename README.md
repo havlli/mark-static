@@ -41,11 +41,21 @@ npx mark-static build --strict
 
 Use `--static-mdx` during both review and writing to include MDX files as static Markdown. JSX components and framework-specific templates may need a trusted transform. For an existing config, run the read-only report and merge the settings you want by hand. Use `--json` for all diagnostics and `--dry-run` to explicitly request the default read-only behavior.
 
+### Repair headings and API references
+
+`mark-static import` automatically adds local repairs to the proposed `fragmentAliases` and checks the result. For example, an old link to `options.md#retry-delay` can reach the `delay` heading under `retry`. A link labelled `RequestOptions` targeting `#parameter-requestoptions` can reach a unique `client.request(options, callback)` method.
+
+The importer compares published headings, their parent sections, API declarations and visible link text. It can also find a moved section in a separate chapter or generated sibling such as `cli-generated.md`. The JSON report lists each repair in `headingRepairs` with its original destination, replacement, reason, link count and an example source file.
+
+Review the proposed aliases before saving. Validation confirms that a local destination exists. Check that the meaning still fits. Ambiguous overloads and missing generated content can still require manual fixes. The importer leaves the Markdown unchanged.
+
 ### Review external links
 
 Suppose `api/model.html` and `api/query.html` are missing locally, and your published Markdown links to both pages under `https://example.org/manual/api/`. The importer suggests `'api/*': 'https://example.org/manual/api/'` in `externalLinks`. If only one page is missing and it matches a hosted page, the importer suggests an exact mapping.
 
 For site-relative links such as `/tools/install` and `/tools/usage`, the importer can also use an HTTPS `homepage` at the domain root in `package.json`. It skips existing local directories and conflicting destinations.
+
+When a reference moves from one API index to per-class pages, the importer can suggest an exact mapping for a missing section such as `api.html#model_Model-find`. It requires a matching link label and other published links using the same class and fragment convention under a suggested HTTPS directory. Check that the remote site still accepts the legacy fragment.
 
 The report lists each candidate, its evidence and the number of affected links. The JSON field `externalLinkSuggestions` also includes an example source file. Check the destinations yourself. The importer stays offline, and `--write` alone leaves these suggestions out of the config.
 
@@ -166,7 +176,7 @@ export default {
 
 Published pages and local assets take priority. Each mapping applies only to the specified link path. It does not cover child paths, Markdown files or image sources. The compiler checks the path syntax and leaves remote availability to GitHub.
 
-If an article moved off-site, use `externalLinks: { 'CHANGELOG.md': 'https://github.com/acme/project/releases' }`. Keys are missing link destinations relative to the Markdown root, including any query and fragment. The compiler checks that the replacement is an HTTPS URL. It never fetches the remote page. Existing pages, drafts, image sources and local files keep their normal handling.
+If an article moved off-site, use `externalLinks: { 'CHANGELOG.md': 'https://github.com/acme/project/releases' }`. Keys are missing link destinations relative to the Markdown root, including any query and fragment. The compiler checks that the replacement is an HTTPS URL. It never fetches the remote page. An exact path and fragment can also map a missing section of a local page. Local anchors and `fragmentAliases` win. Wildcards only apply to missing pages. Drafts, image sources and local files keep their normal handling.
 
 For an entire companion site, use `externalLinks: { 'toolkit/*': 'https://redux.js.org/toolkit/' }`. This covers `/toolkit` and its descendants. The destination must end in `/` and have no query or fragment. Exact mappings win, followed by the longest matching prefix. Links keep their query, fragment and trailing slash. Check remote destinations separately.
 

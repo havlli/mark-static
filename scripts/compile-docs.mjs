@@ -269,7 +269,7 @@ function externalLinks(entries = {}) {
 	mounts.sort(([a], [b]) => b.length - a.length);
 	return (file, suffix, pathname) => {
 		const exact = links.get(file + suffix);
-		if (exact || !mounts.length || !isPublicPath(file)) return exact;
+		if (exact || pathname === undefined || !mounts.length || !isPublicPath(file)) return exact;
 		// Encode each segment separately. A path from Markdown can never
 		// replace the configured origin or escape its directory.
 		for (const [prefix, base] of mounts) {
@@ -303,7 +303,7 @@ function fallbackImageAlts(entries = {}) {
 	return map;
 }
 
-function resolveResource(context, page, url, key) {
+function resolveResource(context, page, url, key, label) {
 	if (isExternalUrl(url)) return url;
 	const { basePath, sources, routes, assets, contentRoot, staticRoot } = context;
 	const source = sourceOf(page);
@@ -360,8 +360,23 @@ function resolveResource(context, page, url, key) {
 				const { references } = context.documentsByRoute.get(page.route);
 				id = resolveApiReference(prepared.anchors, target.headings, references, url);
 			}
+			// A published page can have a legacy reference hosted separately.
+			// Only an exact path and fragment can opt in. Never apply a mount.
+			if (!id && raw) {
+				const external = context.externalLinks(file, suffix);
+				if (external) return external;
+			}
 			if (id && id !== hash) return destination + suffix.split('#')[0] + '#' + encodeURI(id);
-			if (!id) context.onMissing?.({ target: sourceOf(target), hash, headings: prepared.headings });
+			if (!id)
+				context.onMissing?.({
+					target: sourceOf(target),
+					hash,
+					source,
+					url,
+					file,
+					label,
+					headings: prepared.headings
+				});
 			if (!id && !raw) {
 				warn('heading link target not found, removed link');
 				return null;
@@ -429,7 +444,7 @@ function resolveResource(context, page, url, key) {
 	}
 
 	if (!context.draftPaths.has(asset.replace(/\.html$/i, '')))
-		context.onMissing?.({ key, file, asset, absolute, url, source });
+		context.onMissing?.({ key, file, asset, absolute, url, source, hash, label });
 	issue(key === 'src' ? 'Image target not found' : 'link target not found');
 	return url;
 }
@@ -547,9 +562,8 @@ export async function compileDocs(options, cache) {
 	const imageAlts = fallbackImageAlts(options.config?.fallbackImageAlts);
 	for (const page of manifest.pages) {
 		const source = sourceOf(page);
-		const { markdownTitle, htmlTitle, fallbackTitle, redirectFrom } = documentsByRoute.get(
-			page.route
-		);
+		const { markdownTitle, htmlTitle, fallbackTitle, redirectFrom, generatedSections } =
+			documentsByRoute.get(page.route);
 		const untitled = !page.frontmatter.title && !markdownTitle && !htmlTitle && !fallbackTitle;
 		const result = prepared.get(source);
 		options.onPage?.({
@@ -557,6 +571,10 @@ export async function compileDocs(options, cache) {
 			untitled,
 			title: page.title,
 			redirectFrom,
+			generatedSections,
+			anchors: result.anchors,
+			headingGroups: result.headingGroups,
+			sections: result.sections,
 			resources: result.resources
 		});
 		if (untitled) {
@@ -581,10 +599,10 @@ export async function compileDocs(options, cache) {
 			}
 		}
 		const alts = imageAlts.get(source);
-		const urls = result.resources.map(({ url, key, attribs }) => {
+		const urls = result.resources.map(({ url, key, attribs, label }) => {
 			if (key === 'src' && !attribs.alt?.trim() && !alts?.has(url))
 				warnings.push(`${source}: image is missing alt text: ${url}`);
-			return resolveResource(context, page, url, key);
+			return resolveResource(context, page, url, key, label);
 		});
 		if (!result.urls || urls.some((url, i) => url !== result.urls[i])) {
 			// Cache HTML and link metadata, not a DOM for every page. Recreate

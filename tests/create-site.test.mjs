@@ -118,6 +118,7 @@ test('published package contains the scaffold CLI template payload', async () =>
 	assert.equal(files.has('scripts/import.mjs'), true);
 	assert.equal(files.has('scripts/detect-import.mjs'), true);
 	assert.equal(files.has('scripts/external-link-suggestions.mjs'), true);
+	assert.equal(files.has('scripts/heading-repairs.mjs'), true);
 	assert.equal(files.has('scripts/standalone.mjs'), true);
 	assert.equal(files.has('scripts/check-generated.mjs'), true);
 	assert.equal(files.has('scripts/generate-content.mjs'), true);
@@ -504,6 +505,205 @@ test('import keeps unresolved targets visible, avoids ambiguous suggestions and 
 	assert.match(plan.warnings.join(' '), /site.repositoryUrl/);
 	await assert.rejects(run('import', '--write'), /Refusing to overwrite/);
 	assert.equal(await fs.readFile(path.join(cwd, 'other/config.js'), 'utf8'), 'keep');
+});
+
+test('import repairs heading and API references and checks the saved aliases', async (t) => {
+	const links = [
+		'# Start',
+		'[retry.delay](options.md#retry-delay) [again](options.html?mode=all#retry-delay)',
+		'[Thresholds](options.md#thresholds-number) [limits.timeouts.warn](options.md#limits-timeouts-warn)',
+		'[RequestOptions](client.md#parameter-requestoptions) [Client.end()](client.md#clientendcallback-promise)',
+		"[`client.on('ready', …)`](client.md#ready) [client.send(…)](client.md#send)",
+		'[Console](client.md#client-event-console) [test](client.md#client-request-option-timeout)',
+		'[Client.open](client.md#client-open) [InvalidError](errors.md#liberrorslibinvaliderror)',
+		'[beforeEach](options.md#beforeach) [verbose](reporters.md#verbose)'
+	].join('\n\n');
+	const { cwd, run, inspect } = await importFixture(t, {
+		'docs/index.md': links,
+		'docs/options.md': [
+			'# retry',
+			'## delay {#wait}',
+			'## thresholds [string | number]',
+			'## limits.timeouts',
+			'- warn: time in seconds',
+			'## beforeEach'
+		].join('\n\n'),
+		'docs/client.md': [
+			'# Client API',
+			'## client.request(options[, callback]) {#request}',
+			'## client.end([callback]) {#end}',
+			'## client.ready',
+			"## client.on('ready', handler) {#ready-event}",
+			'## client.send(body: string) {#send-body}',
+			'## event: Client.console',
+			'## option: Client.request.timeout = 100',
+			'## async method: Client.open'
+		].join('\n\n'),
+		'docs/errors.md': '# Errors\n\n## Class: InvalidError',
+		'docs/reporters.md': '# Reporters\n\n## Verbose Reporter'
+	});
+	const plan = await inspect('--dry-run');
+	assert.deepEqual(plan.config.fragmentAliases, {
+		'options.md#retry-delay': '#wait',
+		'options.md#thresholds-number': '#thresholds-string--number',
+		'options.md#limits-timeouts-warn': '#limitstimeouts',
+		'client.md#parameter-requestoptions': '#request',
+		'client.md#clientendcallback-promise': '#end',
+		'client.md#ready': '#ready-event',
+		'client.md#send': '#send-body',
+		'client.md#client-event-console': '#event-clientconsole',
+		'client.md#client-request-option-timeout': '#option-clientrequesttimeout--100',
+		'client.md#client-open': '#async-method-clientopen',
+		'errors.md#liberrorslibinvaliderror': '#class-invaliderror',
+		'options.md#beforeach': '#beforeeach',
+		'reporters.md#verbose': '#verbose-reporter'
+	});
+	assert.deepEqual(plan.headingRepairs[0], {
+		from: 'options.md#retry-delay',
+		to: '#wait',
+		source: 'index.md',
+		evidence: 'Heading with its parent',
+		occurrences: 2
+	});
+	assert.deepEqual([...plan.errors, ...plan.warnings], []);
+	assert.match((await run('import', '--write')).stdout, /Repaired 14 links with fragmentAliases/);
+	assert.match((await run('check')).stdout, /Checked 5/);
+	assert.equal(await fs.readFile(path.join(cwd, 'docs/index.md'), 'utf8'), links);
+});
+
+test('import follows moved sections, generated siblings and exact API destinations', async (t) => {
+	const { inspect, run } = await importFixture(t, {
+		'docs/index.md': [
+			'# Start',
+			'[--print](cli.md#print) [Section](guide.md#advanced-setup)',
+			'[setClient()](client.md#setclientinstance) [Response](response.md)',
+			'[Model.load()](api.html#model_Model-load) [parse](guide/api.md#api-parse)'
+		].join('\n\n'),
+		'docs/guide.md': '# Guide',
+		'docs/guide/chapter.md': '# Setup\n\n{#advanced-setup}',
+		'docs/cli.md': '# CLI\n\n[print](#print)',
+		'docs/cli-generated.md': '# Commands\n\n## print',
+		'docs/client.md': '# Client\n\n[Builder.insert()](#Builder-insert)',
+		'docs/query-builder.md': '# Query Builder\n\n## insert',
+		'docs/reference.md': '# Reference\n\n## sdk.setClient(instance)\n\n## Response',
+		'docs/api.md': '# API\n\n<a name="api-parse"></a>',
+		'docs/api/model.md': '# Model\n\n## Model.prototype.load(query) {#loading}'
+	});
+	const plan = await inspect('--write');
+	assert.deepEqual(plan.config.fragmentAliases, {
+		'cli.md#print': 'cli-generated.md#print',
+		'guide.md#advanced-setup': 'guide/chapter.md#advanced-setup',
+		'client.md#setclientinstance': 'reference.md#sdksetclientinstance',
+		'client.md#Builder-insert': 'query-builder.md#insert',
+		'response.md': 'reference.md#response',
+		'api.md#model_Model-load': 'api/model.md#loading',
+		'guide/api.md#api-parse': 'api.md#api-parse'
+	});
+	assert.deepEqual([...plan.errors, ...plan.warnings], []);
+	assert.match((await run('check')).stdout, /Checked 10/);
+});
+
+test('import leaves ambiguous, conflicting, unpublished and unsupported API destinations unresolved', async (t) => {
+	const { cwd, inspect } = await importFixture(t, {
+		'docs/index.md': [
+			'# Index',
+			'[client.send()](client.md#send) [partial](client.md#cli) [typo](client.md#clien)',
+			'[x.get()](client.md#get) [y.get()](client.md#get) [Options](client.md#parameter-fetchoptions)',
+			'[Start](guide.md#start) [private](guide.md#hidden) [secret](draft.md#api-parse)',
+			'[parse](linked/api.md#api-parse) [other](client.md#other) [both](client.md#Id)',
+			'[live](client.md#real) [case](client.md#CLIENT)',
+			'```md\n[Skipped](client.md#client-send)\n```'
+		].join('\n\n'),
+		'docs/client.md': [
+			'# Client',
+			'## client.send(text)',
+			'## client.send(buffer)',
+			'## x.get(url)',
+			'## y.get(url)',
+			'## client.fetch(options)',
+			'## beforeEach {#real}',
+			'<a id="id"></a><a id="ID"></a>',
+			'```md\n## client.other()\n```',
+			'<script><h2>Other</h2></script>'
+		].join('\n\n'),
+		'docs/guide.md': '# Guide',
+		'docs/guide/a.md': '# A\n\n## Start',
+		'docs/guide/b.md': '# B\n\n## Start',
+		'docs/guide/private.md': '---\ndraft: true\n---\n# Hidden',
+		'docs/draft.md': '---\ndraft: true\n---\n# Private',
+		'docs/api.md': '# API\n\n{#api-parse}',
+		'docs/old/draft.md': '# Old\n\n{#api-parse}',
+		'outside/file': 'ignored'
+	});
+	await fs.symlink(path.join(cwd, 'outside'), path.join(cwd, 'docs/linked'), 'junction');
+	const plan = await inspect();
+	assert.deepEqual(plan.headingRepairs, []);
+	assert.equal(plan.config.fragmentAliases, undefined);
+	assert.equal(plan.errors.length, 12);
+});
+
+test('import requires corroboration and explicit acceptance for hosted legacy API fragments', async (t) => {
+	const { inspect, run } = await importFixture(t, {
+		'docs/index.md': [
+			'# Manual',
+			'[One](https://example.org/ref/api/item.html) [Two](https://example.org/ref/api/user.html)',
+			'[Item](api/item.html#item_Item-load) [Item](api/item.html#item_Item-save)',
+			'[User](api/user.html#user_User-save)',
+			'[Item.find()](api.html#item_Item-find) [find](api.html#item_Item-find)',
+			'[User.find()](api.html#user_User-find) [wrong](api.html#item_Item-delete)',
+			'[local](api.html#item_Item-local)'
+		].join('\n\n'),
+		'docs/api.md': '# API\n\n{#item_Item-local}'
+	});
+	const preview = await inspect();
+	assert.equal(preview.config.externalLinks, undefined);
+	assert.equal(preview.errors.length, 7);
+	assert.deepEqual(
+		preview.externalLinkSuggestions.map(({ pattern, occurrences }) => [pattern, occurrences]),
+		[
+			['api/*', 3],
+			['api.html#item_Item-find', 2]
+		]
+	);
+	const saved = await inspect('--accept-external-links', '--write');
+	assert.equal(
+		saved.config.externalLinks['api.html#item_Item-find'],
+		'https://example.org/ref/api/item.html#item_Item-find'
+	);
+	assert.equal(saved.errors.length, 2);
+	await assert.rejects(run('check'), /user_User-find/);
+});
+
+test('import requires published definitions and explains missing generated sections', async (t) => {
+	const { inspect } = await importFixture(t, {
+		'docs/index.md': [
+			'# Manual',
+			'[countDistinct](query.md#countdistinct) [countUsers](query.md#countusers)',
+			'[Store](query.md#sdkstore) [Config](config.md#default-path)',
+			'[Output](config.md#output)'
+		].join('\n\n'),
+		'docs/query.md': [
+			'# Queries',
+			'## count',
+			'### Usage',
+			'Use **countDistinct** to remove duplicates.',
+			'~~~md\nUse countUsers to count users.\n<!-- AUTOGENERATED EXAMPLE -->\n~~~',
+			'## *sdk.Store&lt;T&gt;* {#store-type}'
+		].join('\n\n'),
+		'docs/config.md': '# Config\n\n<!-- AUTOGENERATED SETTINGS -->'
+	});
+	const plan = await inspect();
+	assert.deepEqual(plan.config.fragmentAliases, {
+		'query.md#countdistinct': '#count',
+		'query.md#sdkstore': '#store-type'
+	});
+	assert.equal(plan.errors.length, 3);
+	assert.deepEqual(
+		plan.notes.filter((note) => note.includes('autogenerated')),
+		[
+			'config.md contains an autogenerated section marker. Check the generated Markdown for missing headings.'
+		]
+	);
 });
 
 test('import previews companion sites, rechecks accepted mappings and never forwards by default', async (t) => {
