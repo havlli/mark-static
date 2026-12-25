@@ -124,6 +124,25 @@ test('keeps escaped backticks outside bare URLs in table examples and prose', as
 	assert.match(html, /href="https:\/\/example.org\/%5C%60"/);
 });
 
+test('preserves IPv6 hosts without unescaping URL paths or changing examples', async () => {
+	const html = await renderMarkdownContent(
+		[
+			'[local](http://[::1]:8080/a[b]?q[]=1#part) <https://[::1]/>',
+			'![image][ref]',
+			'',
+			'[ref]: https://[2001:db8::1]/image.png',
+			'',
+			'`https://[::1]` [encoded](https://example.org/%5B::1%5D)'
+		].join('\n'),
+		testPage
+	);
+	assert.ok(html.includes('href="http://[::1]:8080/a%5Bb%5D?q%5B%5D=1#part"'));
+	assert.ok(html.includes('href="https://[::1]/"'));
+	assert.ok(html.includes('src="https://[2001:db8::1]/image.png"'));
+	assert.ok(html.includes('<code>https://[::1]</code>'));
+	assert.ok(html.includes('href="https://example.org/%5B::1%5D"'));
+});
+
 test('renders labeled code groups with highlighting, fallback labels and literal delimiters', async () => {
 	const html = await renderMarkdownContent(
 		[

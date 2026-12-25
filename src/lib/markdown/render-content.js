@@ -187,6 +187,14 @@ const highlight = markedHighlight({
 	}
 });
 
+// Marked encodes brackets throughout the URL. Keep an IPv6 host literal
+// intact without decoding brackets in the path, query or fragment.
+function renderIpLiteral(renderer, token) {
+	const host = /^https?:\/\/\[[\da-f:.]+\](?=[:/?#]|$)/i.exec(token.href)?.[0];
+	if (!host) return false;
+	return Renderer.prototype[token.type].call(renderer, token).replace(encodeURI(host), host);
+}
+
 function createParser(includes, refs) {
 	const slugger = new GithubSlugger();
 	const explicit = new Set();
@@ -205,8 +213,11 @@ function createParser(includes, refs) {
 			explicit.add(id);
 		},
 		renderer: {
+			image(token) {
+				return renderIpLiteral(this, token);
+			},
 			link(token) {
-				if (!refs.has(token.href)) return false;
+				if (!refs.has(token.href)) return renderIpLiteral(this, token);
 				const href = refs.get(token.href);
 				return Renderer.prototype.link
 					.call(this, { ...token, href })
