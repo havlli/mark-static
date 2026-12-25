@@ -194,6 +194,7 @@ Commands:
   import             Inspect Markdown and suggest a config without running project code.
                      Review automatic heading and API repairs in fragmentAliases.
                      Use --guide to review grouped issues and choose repairs in a terminal.
+                     Review detected URL prefixes that map missing links to local pages.
                      Use --repository to recover examples, images and links from a local checkout.
                      Set --repository-path to the original docs directory relative to that checkout.
                      Repeat --accept-repair <id> to recheck selected fixes without prompting.

@@ -29,7 +29,8 @@ import {
 	individualLinks,
 	linkRepairGroups,
 	sourceAnchors,
-	suggestRepairs
+	suggestRepairs,
+	suggestUrlPrefixes
 } from './import-repairs.mjs';
 import {
 	detectRepository,
@@ -128,7 +129,8 @@ async function validateImport(options) {
 			if (resource.key === 'src') images.push(resource);
 		}
 	});
-	return { ...compiled, missing, pages, fragments, images, diagnostics, unresolvedLinks };
+	const prefixes = suggestUrlPrefixes(missing);
+	return { ...compiled, missing, pages, fragments, images, diagnostics, unresolvedLinks, prefixes };
 }
 
 export async function planImport(
@@ -279,7 +281,17 @@ export async function planImport(
 				)
 			}
 		);
-		return reviewApi(external, messages);
+		// Prefer a confirmed local path over a proposed external mount.
+		// Accepting all HTTPS suggestions must never also opt into local rules.
+		const available = external.filter(
+			({ pattern }) =>
+				!compiled.prefixes.some(({ from, matches }) =>
+					pattern.endsWith('/*')
+						? from.startsWith('/' + pattern.slice(0, -1))
+						: matches.some(({ url }) => url === '/' + pattern)
+				)
+		);
+		return reviewApi(available, messages);
 	}
 	let externalLinkSuggestions = await reviewedLinks(compiled, notes);
 	let anchors = sourceAnchors(compiled);
@@ -395,7 +407,7 @@ function printIssues(plan) {
 function printRepairs(items, numbered) {
 	for (const [
 		i,
-		{ id, setting, kind, from, to, occurrences, source, evidence }
+		{ id, setting, kind, from, to, occurrences, source, evidence, matches }
 	] of items.entries()) {
 		const prefix = numbered ? i + 1 + '. ' : '';
 		const mapping = from ? from + ' → ' + to : to;
@@ -405,6 +417,12 @@ function printRepairs(items, numbered) {
 		);
 		console.log(line(`  ${prefix}[${id}] ${setting}  ${mapping} (${affected})`));
 		console.log(line(`    ${evidence}. See ${source}.`));
+		if (setting === 'urlPrefixes') {
+			for (const { url, target, fragment } of matches.slice(0, 3))
+				console.log(line('    ' + url + ' → ' + target + (fragment ? '#' + fragment : '')));
+			if (matches.length > 3)
+				console.log('    Use --json to inspect all ' + matches.length + ' matching URLs.');
+		}
 	}
 }
 

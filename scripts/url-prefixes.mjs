@@ -34,7 +34,13 @@ export function prefixPath(context, raw, pathname, file, asset) {
 		return;
 	for (const name of new Set([file, asset])) {
 		if (!absent(context.contentRoot, name)) return;
-		if (context.draftPaths.has(name.replace(/\.(?:mdx?|html)$/i, ''))) return;
+		// A clean URL can also name an unpublished source or symlink.
+		// Keep it unresolved even when a different live page fits the prefix.
+		if (!/\.mdx?$/i.test(name)) {
+			const stem = name.replace(/\.html$/i, '');
+			if (!absent(context.contentRoot, stem + '.md') || !absent(context.contentRoot, stem + '.mdx'))
+				return;
+		}
 	}
 	return '/' + file;
 }
@@ -64,4 +70,20 @@ export function mappedPage(context, path) {
 		const to = context.urlPrefixes.get(path.slice(0, i) + '/');
 		if (to) return prefixPage(context, (to.slice(1) + path.slice(i + 1)).replace(/\/$/, ''));
 	}
+}
+
+// For import, try removing complete leading segments. Only the documentation
+// root is inferred. A different destination directory needs an explicit rule.
+export function prefixCandidates(context, path) {
+	const matches = [];
+	for (let i = path.indexOf('/', 1); i !== -1; i = path.indexOf('/', i + 1)) {
+		const page = prefixPage(context, path.slice(i + 1));
+		if (!page) continue;
+		const from = path.slice(0, i + 1);
+		if (validPrefix(from)) matches.push({ from, page });
+	}
+	const home = context.sources.get('');
+	if (home && !home.draft && validPrefix(path + '/'))
+		matches.push({ from: path + '/', page: home });
+	return matches;
 }

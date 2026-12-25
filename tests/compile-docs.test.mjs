@@ -1706,10 +1706,14 @@ test('URL prefixes respect existing routes and explicit mappings and never chain
 			'# Home',
 			'[Real](/old/real) [Redirect](/old/redirect) [External](/old/hosted) [Override](/old/exact)',
 			'[Conflict](/old/paired) [Draft](/old/draft) [Hidden](/old/private) [Chain](/a/real)',
-			'[Traversal](/old/a/../hosted.md) [Encoded](/old%2Fhosted.md) [Linked](/linked/real)'
+			'[Traversal](/old/a/../hosted.md) [Encoded](/old%2Fhosted.md) [Linked](/linked/real)',
+			'[Skipped](/old/skipped.html) [Linked Markdown](/old/alias)'
 		].join('\n\n'),
 		'old/real.md': '# Current',
 		'old/draft.md': '---\ndraft: true\n---\n# Unpublished',
+		'old/skipped.mdx': '# Skipped',
+		'skipped.md': '# Fallback',
+		'alias.md': '# Alias',
 		'private.md': '---\ndraft: true\n---\n# Unpublished',
 		'draft.md': '# Public',
 		'real.md': '# Real',
@@ -1720,6 +1724,7 @@ test('URL prefixes respect existing routes and explicit mappings and never chain
 		'exact.md': '# Exact'
 	});
 	await fs.symlink(options.rootDir, path.join(options.rootDir, 'docs/linked'), 'junction');
+	await fs.symlink('real.md', path.join(options.rootDir, 'docs/old/alias.md'));
 	options.config = {
 		urlPrefixes: { '/old/': '/', '/a/': '/b/', '/b/': '/', '/linked/': '/' },
 		redirects: { '/old/redirect': 'real.md' },
@@ -1732,7 +1737,7 @@ test('URL prefixes respect existing routes and explicit mappings and never chain
 	assert.match(home, /href="\/manual\/content\/real">Redirect/);
 	assert.match(home, /href="https:\/\/docs.example.org\/page"/);
 	assert.match(home, /href="\/manual\/content\/real">Override/);
-	assert.equal(errors.length, 7);
+	assert.equal(errors.length, 9);
 	for (const urlPrefixes of [
 		[],
 		null,

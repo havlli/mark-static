@@ -4,7 +4,7 @@ import { slug } from 'github-slugger';
 import { isExternalUrl, prepareMarkdown } from '../src/lib/markdown/render-content.js';
 import { createContentManifest, isLandingFile, stripOrderPrefix } from './generate-content.mjs';
 import { planRedirects } from './redirects.mjs';
-import { mappedPage, prefixPath, urlPrefixes } from './url-prefixes.mjs';
+import { mappedPage, prefixCandidates, prefixPath, urlPrefixes } from './url-prefixes.mjs';
 import { absent, isPublicPath, publicEntry, resolveDirectory } from './content-paths.mjs';
 
 export { isPublicPath, publicEntry };
@@ -245,6 +245,16 @@ function resolveFragment({ anchors, headings, aliases }, hash) {
 		({ id }) => anchors.has(id) && id.replace(/-+/g, '-') === normalized
 	);
 	if (candidates.length === 1) return candidates[0].id;
+}
+
+function matchingPrefixes(context, path, hash) {
+	const matches = [];
+	for (const { from, page } of prefixCandidates(context, path)) {
+		const target = sourceOf(page);
+		const fragment = hash ? resolveFragment(context.prepared.get(target), hash) : undefined;
+		if (!hash || fragment) matches.push({ from, target, fragment });
+	}
+	return matches;
 }
 
 // API reference definitions often outlive the parameter list in a heading.
@@ -497,6 +507,7 @@ function resolveResource(context, page, url, key, label, shortcode) {
 		key
 	);
 	const hash = decode(url.split('#').slice(1).join('#'));
+	let prefixMatches;
 	// A folder's README links to children from inside the folder. A paired
 	// sibling file (guide.md next to guide/) still links from its parent.
 	const landing = page.slugPath === page.edition || page.sourcePath === path.posix.dirname(source);
@@ -538,7 +549,7 @@ function resolveResource(context, page, url, key, label, shortcode) {
 				canRepair,
 				...(heading
 					? { target, headings: context.prepared.get(target).headings }
-					: { key, asset, absolute })
+					: { key, asset, absolute, prefixMatches })
 			});
 		}
 		const error = severity === 'error';
@@ -681,12 +692,15 @@ function resolveResource(context, page, url, key, label, shortcode) {
 			if (match) return pageLink(match);
 			if (
 				absolute &&
-				context.urlPrefixes.size &&
+				(context.urlPrefixes.size || context.onMissing) &&
 				!context.linkRepairs.has(JSON.stringify([source, 'link', url]))
 			) {
 				const path = prefixPath(context, raw, pathname, file, asset);
-				const mapped = path && mappedPage(context, path);
-				if (mapped) return pageLink(mapped);
+				if (path) {
+					const mapped = context.urlPrefixes.size && mappedPage(context, path);
+					if (mapped) return pageLink(mapped);
+					if (context.onMissing) prefixMatches = matchingPrefixes(context, path, hash);
+				}
 			}
 		}
 

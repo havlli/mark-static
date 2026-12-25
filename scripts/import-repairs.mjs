@@ -117,15 +117,62 @@ function similarHeading(links) {
 }
 
 // Bind the selection to the proposed setting, never its position in a list.
-function suggestion(setting, from, to, occurrences, source, evidence) {
-	const id = hash('sha256', JSON.stringify([setting, from, to])).slice(0, 12);
+function suggestion(setting, from, to, occurrences, source, evidence, scope) {
+	const identity = [setting, from, to];
+	if (scope) identity.push(scope);
+	const id = hash('sha256', JSON.stringify(identity)).slice(0, 12);
 	return { id, setting, from, to, occurrences, source, evidence };
 }
 
-export function suggestRepairs(content, { fragments, images }, external, roots, anchors) {
-	const suggestions = external.map(({ pattern, url, occurrences, example, evidence }) =>
-		suggestion('externalLinks', pattern, url, occurrences, example.source, evidence)
-	);
+export function suggestUrlPrefixes(missing) {
+	const groups = new Map();
+	for (const { source, url, file, prefixMatches, canRepair, severity } of missing) {
+		if (!canRepair || !prefixMatches) continue;
+		for (const { from, target, fragment } of prefixMatches) {
+			if (!groups.has(from)) groups.set(from, { pages: new Set(), matches: new Map(), scope: [] });
+			const { pages, matches, scope } = groups.get(from);
+			// A site root can point to the homepage under any prefix. It
+			// contributes to the count only after other pages confirm the rule.
+			if (from !== '/' + file + '/') pages.add(target);
+			if (!matches.has(url)) matches.set(url, { url, target, fragment, source, occurrences: 0 });
+			matches.get(url).occurrences++;
+			scope.push(JSON.stringify([source, url, target, fragment, severity]));
+		}
+	}
+	const candidates = [...groups].filter(([, group]) => group.pages.size >= 2);
+	const suggestions = [];
+	for (const [from, { pages, matches, scope }] of candidates) {
+		// If stripping different numbers of segments is equally plausible,
+		// leave both interpretations for individual or grouped review.
+		if (
+			candidates.some(
+				([other]) => other !== from && (other.startsWith(from) || from.startsWith(other))
+			)
+		)
+			continue;
+		const examples = [...matches.values()];
+		const evidence = pages.size + ' distinct published pages match after removing this prefix';
+		const repair = suggestion(
+			'urlPrefixes',
+			from,
+			'/',
+			scope.length,
+			examples[0].source,
+			evidence,
+			scope.sort()
+		);
+		suggestions.push({ ...repair, matches: examples });
+	}
+	return suggestions;
+}
+
+export function suggestRepairs(content, { fragments, images, prefixes }, external, roots, anchors) {
+	const suggestions = [
+		...prefixes,
+		...external.map(({ pattern, url, occurrences, example, evidence }) =>
+			suggestion('externalLinks', pattern, url, occurrences, example.source, evidence)
+		)
+	];
 	const hosted = new Set(external.map(({ pattern }) => pattern));
 	const groups = Map.groupBy(fragments, ({ target, hash }) => target + '#' + hash);
 	for (const [from, links] of groups) {

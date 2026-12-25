@@ -121,6 +121,7 @@ test('published package contains the scaffold CLI template payload', async () =>
 	assert.equal(files.has('scripts/deploy.mjs'), true);
 	assert.equal(files.has('scripts/import.mjs'), true);
 	assert.equal(files.has('scripts/import-repairs.mjs'), true);
+	assert.equal(files.has('scripts/url-prefixes.mjs'), true);
 	assert.equal(files.has('scripts/guide-links.mjs'), true);
 	assert.equal(files.has('scripts/detect-import.mjs'), true);
 	assert.equal(files.has('scripts/external-link-suggestions.mjs'), true);
@@ -831,6 +832,76 @@ test('guided import refuses stale choices and withholds ambiguous or conflicting
 	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
 });
 
+test('import suggests a reviewed URL prefix only for distinct published pages with valid anchors', async (t) => {
+	const source = [
+		'# Start',
+		'[Intro](/en/docs/intro/?v=2#setup) [Guides](/en/docs/guides/) [Home](/en/docs/)',
+		'[Unknown](/en/docs/missing) [Old](/en/docs/intro#absent) ![Image](/en/docs/intro)',
+		'[Intro](https://site.example.org/en/docs/intro) [Guides](https://site.example.org/en/docs/guides)'
+	].join('\n\n');
+	const { cwd, run, inspect } = await importFixture(t, {
+		'docs/index.md': source,
+		'docs/intro.md': '# Introduction\n\n## Installation {#setup}',
+		'docs/guides/index.md': '# Guides\n\n[Intro](/en/docs/intro/?v=2#setup)'
+	});
+	const base = await inspect();
+	assert.equal(base.repairSuggestions.length, 1);
+	const [choice] = base.repairSuggestions;
+	assert.equal(choice.setting, 'urlPrefixes');
+	assert.equal(choice.from, '/en/docs/');
+	assert.equal(choice.to, '/');
+	assert.equal(choice.occurrences, 4);
+	assert.equal(choice.matches.length, 3);
+	const intro = choice.matches.find(({ target }) => target === 'intro.md');
+	assert.equal(intro.fragment, 'setup');
+	assert.equal(intro.occurrences, 2);
+	assert.equal(base.config.urlPrefixes, undefined);
+	assert.deepEqual(base.externalLinkSuggestions, []);
+	assert.deepEqual((await inspect('--accept-external-links')).config, base.config);
+	const args = ['--accept-repair', choice.id];
+	const plan = await inspect(...args);
+	assert.deepEqual(plan.config.urlPrefixes, { '/en/docs/': '/' });
+	assert.equal(plan.config.linkRepairs, undefined);
+	assert.equal(plan.beforeRepairs.errors - plan.errors.length, 4);
+	assert.deepEqual(plan.repairSuggestions, []);
+	assert.deepEqual(plan.linkRepairGroups, []);
+	assert.deepEqual(plan.unresolvedLinks.map(({ kind }) => kind).sort(), [
+		'heading',
+		'image',
+		'link'
+	]);
+	const old = plan.unresolvedLinks.find(({ kind }) => kind === 'heading');
+	assert.equal(old.target, 'intro.md');
+	const fixed = await inspect(...args, '--repair-link', old.id + '=#setup');
+	assert.equal(fixed.errors.length, 2);
+	await fs.writeFile(path.join(cwd, 'docs/index.md'), source + '\n\n[Extra](/en/docs/intro)');
+	await assert.rejects(run('import', ...args, '--write'), /stale repair ID/);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+});
+
+test('prefix detection withholds ambiguous, relative, private and single-page matches', async (t) => {
+	const { inspect } = await importFixture(t, {
+		'docs/index.md': [
+			'# Start',
+			'[A](/old/nested/a) [B](/old/nested/b)',
+			'[A](/single/a) [Again](/single/a#one) [Home](/single/) [Bad](/single/b#wrong)',
+			'[A](relative/a) [B](relative/b) ![Logo](/single/b)',
+			'[Draft](/single/private) [Skip](/single/skip.mdx) [File](/single/paired)',
+			'[Escaped](/single%2Fb) [Traversal](/single/c/../b)',
+			'```md\n[B](/single/b)\n```'
+		].join('\n\n'),
+		'docs/a.md': '# A\n\n## One',
+		'docs/b.md': '# B',
+		'docs/nested/a.md': '# Another A',
+		'docs/nested/b.md': '# Another B',
+		'docs/paired.md': '# File',
+		'docs/paired/index.md': '# Directory',
+		'docs/skip.mdx': '# Skipped',
+		'docs/private.md': '---\ndraft: true\n---\n# Hidden\n\n[B](/single/b)'
+	});
+	assert.deepEqual((await inspect()).repairSuggestions, []);
+});
+
 test('individual import repairs are repeatable and scoped to the article and exact resource', async (t) => {
 	const source = [
 		'# Start',
@@ -1076,6 +1147,35 @@ async function terminalFixture(t, files) {
 	};
 	return { cwd, run, inspect, guide };
 }
+
+test('the guide reviews, replays and saves independent URL prefixes without editing Markdown', async (t) => {
+	const source = [
+		'# Start',
+		'[Intro](/guide/v10/intro#install) [API](/guide/v10/api) [More](/guide/v10/api#example)',
+		'[Intro](/legacy/intro) [API](/legacy/api)'
+	].join('\n\n');
+	const { cwd, guide, inspect, run } = await terminalFixture(t, {
+		'docs/index.md': source,
+		'docs/intro.md': '# Intro\n\n## Install',
+		'docs/api.md': '# API\n\n## Example'
+	});
+	const { repairSuggestions } = await inspect();
+	assert.equal(repairSuggestions.length, 2);
+	const args = repairSuggestions.flatMap(({ id }) => ['--accept-repair', id]);
+	const expected = await inspect(...args, '--dry-run');
+	assert.deepEqual(expected.errors, []);
+	assert.deepEqual(expected.config.urlPrefixes, { '/guide/v10/': '/', '/legacy/': '/' });
+	const dry = await guide(['1 2'], '--dry-run');
+	assert.match(dry, /2 distinct published pages/);
+	assert.match(dry, /\/guide\/v10\/intro#install → intro.md#install/);
+	for (const { id } of repairSuggestions) assert.ok(dry.includes('--accept-repair ' + id));
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	await guide(['1 2', 'yes']);
+	const saved = await import(pathToFileURL(path.join(cwd, 'markstatic.config.js')));
+	assert.deepEqual(saved.default, expected.config);
+	assert.match((await run('check')).stdout, /Checked 3/);
+	assert.equal(await fs.readFile(path.join(cwd, 'docs/index.md'), 'utf8'), source);
+});
 
 test('interactive guided import rechecks each destination and confirms the combined selection', async (t) => {
 	const source = [
