@@ -4,6 +4,7 @@ import { URL } from 'node:url';
 import { absent, isPublicPath } from './content-paths.mjs';
 import { legacyMember } from './heading-repairs.mjs';
 import { historicalSuggestions } from './historical-references.mjs';
+import { hostedApiSuggestions } from './hosted-api.mjs';
 
 // Use only the origin and public path of an actual HTTPS hyperlink. Never
 // copy credentials, signed queries or fragments into suggested settings.
@@ -99,7 +100,11 @@ export function suggestExternalLinks(
 	suggestions.push(...legacySuggestions(suggestions, missing, fragments));
 	if (context) {
 		const absentLinks = missing.filter(({ asset }) => absent(content, asset));
-		for (const item of historicalSuggestions(pages, absentLinks, fragments, homepage, context)) {
+		const candidates = [
+			...historicalSuggestions(pages, absentLinks, fragments, homepage, context),
+			...hostedApiSuggestions(content, pages, absentLinks, homepage, context)
+		];
+		for (const item of candidates) {
 			if (
 				!suggestions.some(
 					({ pattern }) =>

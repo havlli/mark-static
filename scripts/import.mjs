@@ -258,6 +258,8 @@ export async function planImport(
 		compiled.fragments,
 		{
 			pages: compiled.pages,
+			frameworks,
+			homepageConflict: detected.homepageConflict,
 			major,
 			site: config.site,
 			releases: await changelogLink(repositoryRoot, config.site, compiled.missing).catch(

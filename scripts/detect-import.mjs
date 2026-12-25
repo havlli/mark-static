@@ -110,6 +110,9 @@ function frameworksAt(root, pkg, frameworks) {
 	if (Object.hasOwn(deps, 'docusaurus')) frameworks.add('Docusaurus');
 	const markers = [
 		['VitePress', 'vitepress', '.vitepress'],
+		['TypeDoc', 'typedoc', 'typedoc.json', 'typedoc.jsonc'],
+		['TypeDoc', 'typedoc-plugin-markdown'],
+		['TypeDoc', 'typedoc-vitepress-theme'],
 		['VuePress', 'vuepress', '.vuepress'],
 		[
 			'Docusaurus',
@@ -232,6 +235,7 @@ export function detectImport(content, boundary) {
 		projectRoot,
 		local,
 		homepage,
+		homepageConflict: homepages.size > 1,
 		major,
 		packages
 	};
