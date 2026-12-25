@@ -48,7 +48,10 @@ async function chooseDestination(rl, link, manifest, search, accept) {
 		console.log(line('Headings in ' + link.target));
 		results = page.headings.map(({ title, id }) => ({ title, to: '#' + encodeURIComponent(id) }));
 	} else if (link.kind === 'link') {
-		results = search(link.label || link.url);
+		// The broken label itself matches the article that contains it.
+		// Only include that article when the reader explicitly searches.
+		const source = manifest.pages.find((page) => sourceOf(page) === link.source);
+		results = search(link.label || link.url, source.route);
 	}
 	const image = link.kind === 'image';
 	let start = 0;
@@ -90,12 +93,14 @@ async function chooseDestination(rl, link, manifest, search, accept) {
 
 export async function guideLinks(rl, plan, manifest, recheck) {
 	let find;
-	function search(query) {
+	function search(query, excludeRoute) {
 		find ??= createSearch(manifest.searchIndex);
-		return find(query).map(({ entry, heading, route }) => ({
-			title: heading ? entry.title + ' › ' + heading : entry.title,
-			to: route
-		}));
+		return find(query)
+			.filter(({ entry }) => entry.route !== excludeRoute)
+			.map(({ entry, heading, route }) => ({
+				title: heading && heading !== entry.title ? entry.title + ' › ' + heading : entry.title,
+				to: route
+			}));
 	}
 
 	const selections = [];

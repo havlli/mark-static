@@ -980,10 +980,12 @@ test('interactive guided import rechecks each destination and confirms the combi
 	const id = (url) => plan.unresolvedLinks.find((link) => link.url === url).id;
 	const moved = id('gone.md');
 	const dry = await guide(['', moved, "https://example.org/what's-new", ''], '--dry-run');
+	assert.doesNotMatch(dry, /→ \/#start/);
 	assert.match(dry, /unverified/);
 	assert.ok(dry.includes("--repair-link '" + moved + "=https://example.org/what'\\''s-new'"));
 	assert.doesNotMatch(dry, /Create markstatic/);
-	const declined = await guide(['1', '1', '', '', 'n']);
+	const declined = await guide(['1', moved, '?moved', '', '', 'n']);
+	assert.match(declined, /Start → \/#start/);
 	assert.match(declined, /No files changed/);
 	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
 	const output = await guide([
