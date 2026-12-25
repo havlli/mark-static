@@ -163,7 +163,9 @@ Numeric prefixes control sort order and are removed from URLs:
 02.Guides/index.md -> /content/guides
 ```
 
-Folder and file names can contain spaces, punctuation, dots, and mixed case. Automatic file and folder pairing requires matching names ignoring case and no explicit slug overrides. For other collisions, set a distinct `slug` in frontmatter.
+Folder and file names can contain spaces, punctuation, dots, and mixed case. Automatic file and folder pairing requires matching names ignoring case and no explicit slug overrides.
+
+If `slots.md` and `$$slots.md` share a folder, their URLs end in `slots` and `dollar-dollar-slots`. This rule applies only when filenames differ by dollar signs after removing numeric prefixes and the new URL is available. For other collisions, set a distinct `slug` in frontmatter.
 
 ## Frontmatter
 
@@ -190,6 +192,10 @@ Supported fields:
 - `slug`: route segment override.
 - `tags`: search metadata.
 - `draft`: exclude the page unless `INCLUDE_DRAFTS=true`.
+
+Quote text that could be mistaken for YAML syntax, such as `title: "API: Quick start"`. When you import existing pages, mark-static also recognizes single-line labels like `title: {#if ...}`, `title: bind:` and `description: API: Quick start`. It treats these top-level titles and descriptions as text without editing your files.
+
+The compiler still validates the rest of the header. If a file fails to parse, check the reported path for duplicate keys, unmatched quotes or incomplete lists. Use a boolean such as `draft: true` to keep a page private.
 
 ## Homepages defined in YAML
 

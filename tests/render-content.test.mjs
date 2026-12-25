@@ -1,10 +1,66 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { parseMarkdown } from '../src/lib/markdown/metadata.js';
 import { renderMarkdownContent } from '../src/lib/markdown/render-content.js';
 
 const testPage = {
 	assetsBase: '/content/Guides/Intro'
 };
+
+test('recovers single-line YAML labels without exposing metadata or changing the body', async () => {
+	const body = '# Example\r\n\r\ntitle: body text\r\n\r\n---\r\nMore.';
+	for (const title of [
+		'{#if ...}',
+		'{#each items as item, i}',
+		'{@render ...}',
+		'{let/const ...}',
+		'{{ name }}',
+		'bind:',
+		'in: and out:',
+		'Reactive $: statements',
+		'@scope/package',
+		'`inline # code`'
+	]) {
+		const markdown =
+			'\uFEFF---\r\ntitle: ' + title + ' # note\r\ntags: [syntax, api]\r\n---\r\n' + body;
+		assert.deepEqual(parseMarkdown(markdown), {
+			data: { title, tags: ['syntax', 'api'] },
+			content: body
+		});
+	}
+	const html = await renderMarkdownContent('---\ntitle: {#if ...}\n---\n' + body, testPage);
+	assert.match(html, /title: body text/);
+	assert.doesNotMatch(html, /#if/);
+});
+
+test('keeps YAML structures, block scalars, comments and explicit JSON intact', () => {
+	const { data } = parseMarkdown(
+		[
+			'---yaml',
+			'title: API: "read" and "write" # internal',
+			'description: >-',
+			'  title: bind:',
+			'  and more',
+			'hero: { text: "Hello: world" }',
+			'features:',
+			'  - title: "{#each ...}"',
+			'---',
+			'Body'
+		].join('\n')
+	);
+	assert.deepEqual(data, {
+		title: 'API: "read" and "write"',
+		description: 'title: bind: and more',
+		hero: { text: 'Hello: world' },
+		features: [{ title: '{#each ...}' }]
+	});
+	const json = { title: 'bind: # text', draft: false };
+	assert.deepEqual(parseMarkdown('---json\n' + JSON.stringify(json) + '\n---\nBody'), {
+		content: 'Body',
+		data: json
+	});
+	assert.throws(() => parseMarkdown('---json\ntitle: bind:\n---\nBody'), SyntaxError);
+});
 
 test('renders markdown without exposing frontmatter', async () => {
 	const html = await renderMarkdownContent(

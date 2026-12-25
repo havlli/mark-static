@@ -7,19 +7,57 @@ import { docsBlock } from './blocks.js';
 
 const markdownLexer = new Marked({ extensions: [docsBlock] });
 
-export function parseMarkdown(markdown) {
+function quoteLabel(line, field, raw) {
+	const code = /^(`[^`]+`)(?:[ \t]+#.*)?$/.exec(raw.trimEnd());
+	const value = code?.[1] ?? raw.split(/[ \t]#/, 1)[0].trimEnd();
+	// Template directives can fail YAML parsing or look like a one-key map.
+	// Leave actual mappings, lists, quotes, block scalars, tags and aliases alone.
+	const directive = /^\{[#@%][^{}]+\}$/.test(value);
+	const shorthand = /^\{(?:[:/][^{}:,]+|\{[^{}:,]+\}|[^{}:,]+ \.\.\.)\}$/.test(value);
+	const label = /^[\p{L}\p{N}$_./<(]/u.test(value) && /:(?:[ \t]|$)/.test(value);
+	if (!directive && !shorthand && !label && !code && !value.startsWith('@')) return line;
+	return field + ': ' + JSON.stringify(value);
+}
+
+function parseYaml(header) {
+	const parse = matter.engines.yaml.parse;
+	let data, failure;
+	try {
+		data = parse(header);
+		if (typeof data?.title !== 'object' && typeof data?.description !== 'object') return data;
+	} catch (error) {
+		if (error.name !== 'YAMLException') throw error;
+		failure = error;
+	}
+	// Only retry unindented, single-line labels. Reparse the whole header so
+	// draft flags, duplicate keys and unrelated syntax errors retain YAML semantics.
+	const quoted = header.replace(/^(title|description):[ \t]+(.+)$/gm, quoteLabel);
+	if (quoted !== header) return parse(quoted);
+	if (failure) throw failure;
+	return data;
+}
+
+const engines = {
+	yaml: parseYaml,
+	javascript() {
+		throw new Error('JavaScript frontmatter is not supported. Use YAML or JSON.');
+	}
+};
+
+export function parseMarkdown(markdown, source) {
 	// Treat documentation as data, including when previewing another repository.
 	// A leading horizontal rule without a closing delimiter is ordinary Markdown.
 	if (!/^\uFEFF?---/.test(markdown) || !/\n---[ \t]*\r?(?:\n|$)/.test(markdown)) {
 		return { content: markdown, data: {} };
 	}
-	const { content, data } = matter(markdown, {
-		engines: {
-			javascript() {
-				throw new Error('JavaScript frontmatter is not supported. Use YAML or JSON.');
-			}
-		}
-	});
+	let parsed;
+	try {
+		parsed = matter(markdown, { engines });
+	} catch (error) {
+		if (!source) throw error;
+		throw new Error(source + ': invalid frontmatter. ' + error.message, { cause: error });
+	}
+	const { content, data } = parsed;
 	if (content.trim()) return { content, data };
 	return { content: homeContent(data) || content, data };
 }

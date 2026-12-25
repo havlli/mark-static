@@ -171,7 +171,7 @@ async function readDocument(context, file) {
 		await fs.readFile(file, 'utf8'),
 		source
 	);
-	const { content, data } = parseMarkdown(markdown);
+	const { content, data } = parseMarkdown(markdown, source);
 	const body =
 		data.draft && !context.includeDrafts
 			? content
@@ -243,6 +243,20 @@ async function readNodeDescriptor(context, absolutePath, segment, fallbackOrder,
 	};
 }
 
+// A dollar sign is significant in API identifiers. Spell it out only for
+// otherwise identical sibling filenames that could not share a route.
+function distinguishIdentifiers(group, reserved) {
+	if (group.some((item) => !item.isFile || item.frontmatter.slug)) return;
+	const names = group.map((item) => stripOrderPrefix(item.sourceSegment));
+	if (new Set(names.map((name) => name.replaceAll('$', ''))).size !== 1) return;
+	const slugs = names.map((name, i) =>
+		name.includes('$') ? slugify(name.replaceAll('$', '-dollar-'), true) : group[i].slug
+	);
+	if (new Set(slugs).size !== group.length) return;
+	if (slugs.some((slug, i) => slug !== group[i].slug && reserved.has(slug))) return;
+	return group.map((item, i) => ({ ...item, slug: slugs[i] }));
+}
+
 async function readChildDescriptors(context, absolutePath, landing) {
 	const { excluded } = context;
 	const entries = await readDirectory(context, absolutePath);
@@ -279,6 +293,12 @@ async function readChildDescriptors(context, absolutePath, landing) {
 	for (const [slug, group] of groups) {
 		if (group.length === 1) {
 			children.push(group[0]);
+			continue;
+		}
+		const identifiers = distinguishIdentifiers(group, reserved);
+		if (identifiers) {
+			for (const item of identifiers) reserved.add(item.slug);
+			children.push(...identifiers);
 			continue;
 		}
 		const file = group.find((item) => item.isFile);

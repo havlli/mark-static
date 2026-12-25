@@ -178,7 +178,7 @@ export function fileIncludes(context, source, body) {
 			if (remaining < 0) return unavailable('include size limit exceeded');
 			let { text } = input;
 			if (markdown.test(name)) {
-				const parsed = parseMarkdown(text);
+				const parsed = parseMarkdown(text, name);
 				if (parsed.data.draft && !includeDrafts) return unavailable('cannot include a draft');
 				text = parsed.content;
 			}

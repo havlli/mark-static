@@ -196,3 +196,28 @@ test('previews Markdown as data without JavaScript frontmatter', async (t) => {
 	const manifest = await createContentManifest({ contentDir });
 	assert.equal(manifest.pages[0].title, 'Normal heading');
 });
+
+test('reports the source of invalid frontmatter even alongside recoverable titles', async (t) => {
+	const contentDir = await createFixture();
+	t.after(() => fs.rm(contentDir, { recursive: true, force: true }));
+	for (const [header, expected] of [
+		['title: { text: Hello }', /"title" must be a string/],
+		['title: [Hello]', /"title" must be a string/],
+		['title: 42', /"title" must be a string/],
+		['title: bind:\ndescription: false', /"description" must be a string/],
+		['title: {#if ...}\ndraft: "false"', /"draft" must be true or false/],
+		['title: bind:\ntags: [api, 12]', /"tags" must be a string or string array/],
+		['title: bind:\nslug: [bad]', /"slug" must be a string/],
+		['title: bind:\ntitle: Other', /duplicated mapping key/],
+		['title: {#if ...}\ntags: [broken', /invalid frontmatter/],
+		['title: "unfinished: example', /invalid frontmatter/],
+		['title: bind:\nextra: !!js/function "function () {}"', /unknown tag/]
+	]) {
+		await writeMarkdownFile(contentDir, ['guide.md'], '---\n' + header + '\n---\nBody');
+		await assert.rejects(createContentManifest({ contentDir }), (error) => {
+			assert.match(error.message, /^guide\.md: /);
+			assert.match(error.message, expected);
+			return true;
+		});
+	}
+});

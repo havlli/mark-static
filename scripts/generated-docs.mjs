@@ -56,7 +56,7 @@ async function mirrorBlocks(root, source, body, markers, notes) {
 		notes.add(source + ': no matching generated Markdown file.');
 		return blocks;
 	}
-	const copy = parseMarkdown(await fs.readFile(path.join(root, source), 'utf8'));
+	const copy = parseMarkdown(await fs.readFile(path.join(root, source), 'utf8'), source);
 	if (copy.data.draft) {
 		notes.add(source + ': skipped a draft generated page.');
 		return blocks;

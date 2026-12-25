@@ -204,7 +204,10 @@ export async function changelogLink(root, site, missing) {
 		return;
 	const entry = publicEntry(root, 'README.md');
 	if (!entry?.isFile() || entry.size > 1024 * 1024) return;
-	const { content, data } = parseMarkdown(await fs.readFile(path.join(root, 'README.md'), 'utf8'));
+	const { content, data } = parseMarkdown(
+		await fs.readFile(path.join(root, 'README.md'), 'utf8'),
+		'README.md'
+	);
 	if (data.draft) return;
 	const releases = site.repositoryUrl + '/releases';
 	const { resources } = await prepareMarkdown(content);

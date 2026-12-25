@@ -2281,6 +2281,60 @@ test('Mongoose legacy API links prefer generated Markdown and keep the original 
 	assert.match(local.html.get('/content/api/model'), /id="Model.prototype.save\(\)-1"/);
 });
 
+test('uses recovered labels in navigation and search while keeping drafts private', async (t) => {
+	const options = await fixture(t, {
+		'guide.md': [
+			'---',
+			'title: {#if ...}',
+			'description: Template syntax: conditional blocks',
+			'tags: [syntax, conditions]',
+			'slug: if-block',
+			'order: 1',
+			'---',
+			'Use a condition.'
+		].join('\n'),
+		'private.md': '---\ntitle: Secret: notes\ndraft: true\n---\nPrivate example.'
+	});
+	const { html, manifest, errors, warnings } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	assert.equal(manifest.navigation[0].title, '{#if ...}');
+	assert.equal(manifest.pages[0].order, 1);
+	assert.equal(manifest.searchIndex[0].description, 'Template syntax: conditional blocks');
+	assert.deepEqual(manifest.searchIndex[0].tags, ['syntax', 'conditions']);
+	assert.equal(createSearch(manifest.searchIndex)('{#if ...}')[0].route, '/content/if-block');
+	assert.doesNotMatch(JSON.stringify(manifest), /Secret|Private example/);
+	assert.deepEqual([...html.keys()], ['/content/if-block']);
+	assert.match(html.get('/content/if-block'), /Use a condition/);
+	assert.doesNotMatch(html.get('/content/if-block'), /title:|description:/);
+	const withDrafts = await compileDocs({ ...options, includeDrafts: true });
+	assert.equal(withDrafts.manifest.pages.find((page) => page.draft).title, 'Secret: notes');
+});
+
+test('distinguishes dollar identifiers only when sibling filenames collide', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Manual\n\n[Element](20-legacy-slots.md) [Variable](21-legacy-$$slots.md)',
+		'20-legacy-slots.md': '---\ntitle: <slot>\n---\nAn element.',
+		'21-legacy-$$slots.md': '---\ntitle: $$slots\n---\nA variable.',
+		'22-$state.md': '# State'
+	});
+	const { html, errors, warnings } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	assert.match(html.get('/'), /href="\/manual\/content\/legacy-slots"/);
+	assert.match(html.get('/'), /href="\/manual\/content\/legacy-dollar-dollar-slots"/);
+	assert.match(html.get('/content/legacy-dollar-dollar-slots'), /A variable/);
+	assert.match(html.get('/content/state'), /State/);
+	const docs = path.join(options.rootDir, 'docs');
+	const reserved = path.join(docs, 'legacy-dollar-dollar-slots.md');
+	await fs.writeFile(reserved, '# Reserved');
+	await assert.rejects(compileDocs(options), /Duplicate slug "legacy-slots"/);
+	await fs.rm(reserved);
+	await fs.writeFile(
+		path.join(docs, '21-legacy-$$slots.md'),
+		'---\nslug: legacy-slots\n---\n# Explicit'
+	);
+	await assert.rejects(compileDocs(options), /Duplicate slug "legacy-slots"/);
+});
+
 test('frontmatter-only Rspress homes resolve language-local actions and index feature text', async (t) => {
 	const home = [
 		'---',
