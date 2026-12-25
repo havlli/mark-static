@@ -1165,6 +1165,95 @@ test('resolves clean URLs and directory indexes through published pages and anch
 	assert.match(html.get('/content/manual/start'), /href="\/manual\/">Root/);
 });
 
+test('missing landing filenames use the published folder and validate its actual headings', async (t) => {
+	const options = await fixture(t, {
+		'README.md': '# Manual\n\n[Guide](/docs/CI%20guide/index.md?mode=all#Setup)',
+		'CI guide/README.md': '---\nslug: checks\n---\n# Integration\n\n## Setup',
+		'CI guide/topic.md': [
+			'# Topic',
+			'[Home](../index.md#manual) [Local](./_index.md#setup) [Wrong](index.md#gone)',
+			'[Other](../api/README.md) [MDX](../extra/content.md)'
+		].join('\n\n'),
+		'api/index.md': '# API',
+		'extra/_index.mdx': '# Extra'
+	});
+	options.config = { staticMdx: true };
+	const missing = [];
+	const result = await compileDocs({ ...options, onMissing: (item) => missing.push(item) });
+	assert.match(result.html.get('/'), /href="\/manual\/content\/checks\?mode=all#setup"/);
+	const topic = result.html.get('/content/checks/topic');
+	assert.match(topic, /href="\/manual\/#manual">Home/);
+	assert.match(topic, /href="\/manual\/content\/checks#setup">Local/);
+	assert.match(topic, /href="\/manual\/content\/api">Other/);
+	assert.match(topic, /href="\/manual\/content\/extra">MDX/);
+	assert.deepEqual(result.errors, [
+		'CI guide/topic.md: heading link target not found: index.md#gone'
+	]);
+	assert.deepEqual(
+		missing.map(({ target }) => target),
+		['CI guide/README.md']
+	);
+});
+
+test('landing recovery respects explicit destinations and inaccessible or missing pages', async (t) => {
+	const options = await fixture(t, {
+		'README.md': [
+			'# Home',
+			'[Moved](index.md) [Hosted](guide/index.md) [Edited](guide/content.md)',
+			'[Draft](draft/index.md) [Disabled](guide/index.mdx) [Symlink](guide/_index.md)',
+			'[Empty](bare/index.md) [Unknown](missing/index.md) [Encoded](draft%2FREADME.md)',
+			'[Private](.hidden/../_index.md) [Outside](../../index.md)'
+		].join('\n\n'),
+		'guide/README.md': '# Guide',
+		'guide/index.mdx': '# Skipped',
+		'draft/content.md': '# Public',
+		'draft/index.md': '---\ndraft: true\n---\n# Secret',
+		'bare/child.md': '# Child',
+		'new.md': '# Replacement'
+	});
+	await fs.symlink('../new.md', path.join(options.rootDir, 'docs/guide/_index.md'));
+	options.config = {
+		fragmentAliases: { 'index.md': 'new.md#replacement' },
+		externalLinks: { 'guide/index.md': 'https://example.org/guide' },
+		linkRepairs: [{ source: 'README.md', kind: 'link', from: 'guide/content.md', to: 'new.md' }]
+	};
+	const { html, errors } = await compileDocs(options);
+	assert.match(html.get('/'), /href="\/manual\/content\/new#replacement">Moved/);
+	assert.match(html.get('/'), /href="https:\/\/example.org\/guide">Hosted/);
+	assert.match(html.get('/'), /href="\/manual\/content\/new">Edited/);
+	assert.deepEqual(
+		errors.map((msg) => msg.split('not found: ')[1]),
+		[
+			'draft/index.md',
+			'guide/index.mdx',
+			'guide/_index.md',
+			'bare/index.md',
+			'missing/index.md',
+			'draft%2FREADME.md',
+			'.hidden/../_index.md',
+			'../../index.md'
+		]
+	);
+});
+
+test('preview switches between the actual file and a folder landing on edits', async (t) => {
+	const options = await fixture(t, {
+		'start.md': '# Start\n\n[Guide](guide/index.md)',
+		'guide/README.md': '---\nslug: intro\n---\n# Guide'
+	});
+	const compile = createDocsCompiler({ ...options, preview: true });
+	const index = path.join(options.rootDir, 'docs/guide/index.md');
+	const route = '/content/start';
+	const initial = await compile();
+	assert.match(initial.html.get(route), /href="\/manual\/content\/intro"/);
+	await fs.writeFile(index, '# Actual');
+	assert.match((await compile([index])).html.get(route), /href="\/manual\/content\/guide"/);
+	await fs.writeFile(index, '---\ndraft: true\n---\n# Private');
+	assert.equal((await compile([index])).unresolved.get(route).issues[0].url, 'guide/index.md');
+	await fs.unlink(index);
+	assert.equal((await compile([index])).html.get(route), initial.html.get(route));
+});
+
 test('clean links track new landings, file collisions and removed indexes on edits', async (t) => {
 	const options = await fixture(t, {
 		'README.md':

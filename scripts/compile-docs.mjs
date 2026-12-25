@@ -172,6 +172,29 @@ function directoryRelative(source, pathname, file) {
 	if (isPublicPath(local)) return local;
 }
 
+// Check the original spelling before inferring a destination. Only literal
+// leading relative steps may precede the public path, never hidden segments
+// removed by normalization or encoded separators.
+function referenceTail(raw) {
+	if (/%2f/i.test(raw)) return;
+	const tail = decode(raw.replace(/^(?:\/|(?:\.\.?\/)+)/, ''));
+	if (isPublicPath(tail) && !/[%?#\p{Cc}\p{Bidi_Control}]/u.test(tail)) return tail;
+}
+
+function missingLanding(context, raw, file, asset, absolute) {
+	if (!isLandingFile(asset) || !referenceTail(raw)) return;
+	const folder = asset.includes('/') ? path.posix.dirname(asset) : '';
+	const page = context.sources.get(folder);
+	// Use the manifest's chosen landing, never an arbitrary child, a file
+	// mistaken for a directory or a generated homepage.
+	if (!page || page.draft || context.draftPaths.has(folder)) return;
+	if (page.slugPath !== page.edition && page.sourcePath === sourceOf(page)) return;
+	if (!absent(context.contentRoot, asset)) return;
+	if (asset !== file && !absent(context.contentRoot, file)) return;
+	if (absolute && !absent(context.staticRoot, file)) return;
+	return page;
+}
+
 function indexParent(name) {
 	if (path.posix.basename(name).toLowerCase() !== 'index') return;
 	return name.includes('/') ? path.posix.dirname(name) : '';
@@ -703,11 +726,8 @@ function resolveLocalResource(context, page, url, key, label, shortcode) {
 		if (target === undefined) {
 			const match = shortPage(context, page, pathname, file);
 			if (match) return pageLink(match);
-			if (
-				absolute &&
-				(context.urlPrefixes.size || context.onMissing) &&
-				!context.linkRepairs.has(JSON.stringify([source, 'link', url]))
-			) {
+			const repaired = context.linkRepairs.has(JSON.stringify([source, 'link', url]));
+			if (!repaired && absolute && (context.urlPrefixes.size || context.onMissing)) {
 				const path = prefixPath(context, raw, pathname, file, asset);
 				if (path) {
 					const mapped = context.urlPrefixes.size && mappedPage(context, path);
@@ -715,6 +735,8 @@ function resolveLocalResource(context, page, url, key, label, shortcode) {
 					if (context.onMissing) prefixMatches = matchingPrefixes(context, path, hash);
 				}
 			}
+			const recovered = !repaired && missingLanding(context, raw, file, asset, absolute);
+			if (recovered) return pageLink(recovered);
 		}
 
 		// Link to JavaScript examples as source. Never serve them as scripts.
