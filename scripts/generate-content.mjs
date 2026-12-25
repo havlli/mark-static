@@ -1,14 +1,18 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractMetadata, parseMarkdown } from '../src/lib/markdown/metadata.js';
+import {
+	applyGeneratedDocs,
+	extractMetadata,
+	parseMarkdown
+} from '../src/lib/markdown/metadata.js';
 import { prepareMarkdown } from '../src/lib/markdown/render-content.js';
 import { createSearchEntry, searchBody } from '../src/lib/search.js';
 import { planEditions } from './editions.mjs';
 import { loadPlugins, runPlugins } from './plugins.mjs';
 import siteConfig from '../markstatic.config.js';
 
-const landingNames = ['content.md', 'index.md', 'readme.md'];
+const landingNames = ['content.md', 'index.md', 'readme.md', '_index.md'];
 const staticLandingNames = [...landingNames, ...landingNames.map((name) => name + 'x')];
 const DEFAULT_CONTENT_DIR = siteConfig.content?.dir ?? 'static/content';
 const DEFAULT_OUTPUT_FILE = 'src/lib/generated/content.js';
@@ -66,6 +70,10 @@ async function readDirectory({ directories }, directory) {
 	const entries = await fs.readdir(directory, { withFileTypes: true });
 	directories.set(directory, entries);
 	return entries;
+}
+
+export function isLandingFile(source) {
+	return staticLandingNames.includes(path.posix.basename(source).toLowerCase());
 }
 
 async function findLanding(context, directory) {
@@ -160,11 +168,19 @@ async function readDocument(context, file) {
 		await fs.readFile(file, 'utf8'),
 		source
 	);
-	const { content: body, data } = parseMarkdown(markdown);
+	const { content, data } = parseMarkdown(markdown);
+	const body =
+		data.draft && !context.includeDrafts
+			? content
+			: applyGeneratedDocs(content, context.generatedDocs?.[source], source);
 	const document = {
 		body,
 		frontmatter: normalizeFrontmatter(data, source),
 		redirectFrom: data.redirect_from,
+		permalink: data.permalink,
+		furtherReading: data.further_reading,
+		collectionType:
+			data[path.posix.basename(path.posix.dirname(source)).replace(/s$/, '') + '_type'],
 		...extractMetadata(body),
 		fallbackTitle: context.fallbackTitles.get(source)
 	};
@@ -410,6 +426,13 @@ export async function createContentManifest(options = {}) {
 	const config = options.config ?? siteConfig;
 	if (config.staticMdx !== undefined && typeof config.staticMdx !== 'boolean')
 		throw new Error('staticMdx must be true or false.');
+	if (
+		config.generatedDocs !== undefined &&
+		(!config.generatedDocs ||
+			typeof config.generatedDocs !== 'object' ||
+			Array.isArray(config.generatedDocs))
+	)
+		throw new Error('generatedDocs must map Markdown source paths to generated content.');
 	const { editions: planned, excluded } = await planEditions(
 		config,
 		contentRoot,
@@ -419,6 +442,7 @@ export async function createContentManifest(options = {}) {
 		contentRoot,
 		excluded,
 		staticMdx: config.staticMdx,
+		generatedDocs: config.generatedDocs,
 		draftPaths: options.draftPaths,
 		fallbackTitles: normalizeFallbackTitles(config.fallbackTitles),
 		fragmentAliases: config.fragmentAliases ?? {},

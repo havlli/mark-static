@@ -167,7 +167,7 @@ function helpText() {
   mark-static dev [directory] [--port 5173] [--host localhost]
   mark-static build [directory] [--out-dir build] [--base /docs] [--strict]
   mark-static check [directory]
-  mark-static import [directory] [--dry-run | --write] [--static-mdx] [--accept-external-links] [--json]
+  mark-static import [directory] [--dry-run | --write] [--static-mdx] [--generated-docs directory] [--accept-external-links] [--json]
   mark-static preview [--legacy]
   mark-static migrate [project] [--dry-run | --apply | --rollback]
   mark-static override <header|sidebar|search> [--list]
@@ -191,6 +191,7 @@ Commands:
                      Review automatic heading and API repairs in fragmentAliases.
                      Only --write creates markstatic.config.js. Existing files are protected.
                      Use --accept-external-links to include reviewed HTTPS mappings.
+                     Use --generated-docs to fill template markers from matching generated Markdown.
                      Use --static-mdx to include MDX as Markdown or --json for a full report.
   generate           Write the standalone content manifest.
   preview            Serve the built site. Use --legacy to try a standalone site live.

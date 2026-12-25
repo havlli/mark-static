@@ -125,6 +125,8 @@ function frameworksAt(root, pkg, frameworks) {
 export function detectImport(content) {
 	const frameworks = new Set();
 	const homepages = new Set();
+	const majors = new Set();
+	const packages = new Map();
 	const parent = path.dirname(content);
 	if (directory(parent, 'website')) {
 		const website = path.join(parent, 'website');
@@ -139,14 +141,21 @@ export function detectImport(content) {
 	) {
 		const pkg = packageInfo(root);
 		frameworksAt(root, pkg, frameworks);
+		const version =
+			typeof pkg.version === 'string' && /^(\d+)\.\d+\.\d+(?:-[\w.-]+)?$/.exec(pkg.version);
 		// A site-relative path can be mounted on a homepage at the domain
 		// root. A package page in a registry or repository is not a site root.
 		if (typeof pkg.homepage === 'string' && /^https:\/\/[\w.-]+\/?$/i.test(pkg.homepage)) {
 			const homepage = URL.parse(pkg.homepage);
-			if (homepage?.hostname.includes('.')) homepages.add(homepage.origin);
+			if (homepage?.hostname.includes('.')) {
+				homepages.add(homepage.origin);
+				if (version) majors.add(version[1]);
+			}
 		}
-		if (typeof pkg.name === 'string' && /^(?:@[\w.-]+\/)?[\w.-]+$/.test(pkg.name))
+		if (typeof pkg.name === 'string' && /^(?:@[\w.-]+\/)?[\w.-]+$/.test(pkg.name)) {
 			name ??= pkg.name;
+			if (version && !packages.has(pkg.name)) packages.set(pkg.name, pkg.version);
+		}
 		const url = github(pkg.repository?.url ?? pkg.repository, true);
 		if (url && !repository) {
 			const prefix = pkg.repository?.directory;
@@ -176,5 +185,6 @@ export function detectImport(content) {
 	// A package archive with repository.directory may be only a subtree.
 	const repositoryRoot = repository?.prefix ? undefined : repository?.root;
 	const homepage = homepages.size === 1 ? [...homepages][0] : undefined;
-	return { config, frameworks: [...frameworks], repositoryRoot, local, homepage };
+	const major = homepage && majors.size === 1 ? [...majors][0] : undefined;
+	return { config, frameworks: [...frameworks], repositoryRoot, local, homepage, major, packages };
 }

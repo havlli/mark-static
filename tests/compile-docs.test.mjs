@@ -647,22 +647,191 @@ test('resolves extensionless source paths including /docs links and rechecks the
 	assert.match((await compile([file])).errors.join(), /link target not found: \/docs\/req_config/);
 });
 
-test('extensionless links keep existing assets and folder landings and never guess a missing directory', async (t) => {
+test('clean URLs keep assets and landings and never guess the first page in a directory', async (t) => {
 	const options = await fixture(t, {
 		'index.md':
-			'# Manual\n\n[File](/docs/notice) [Landing](guide) [Missing](topic/) ![Picture](/docs/topic)',
+			'# Manual\n\n[File](/docs/notice) [Landing](guide) [Topic](topic/) [Missing](api/) ![Picture](/docs/topic)',
 		notice: 'text',
 		'notice.md': '---\nslug: notice-page\n---\n# Notice',
 		'guide/index.md': '# Landing',
 		'guide.md': '---\nslug: guide-page\n---\n# Guide',
+		'api/client.md': '# Client',
 		'topic.md': '# Topic'
 	});
 	const { html, assets, errors } = await compileDocs(options);
 	assert.deepEqual([...assets.keys()], ['notice']);
 	assert.match(html.get('/'), /href="\/manual\/content\/guide">Landing/);
+	assert.match(html.get('/'), /href="\/manual\/content\/topic">Topic/);
 	assert.equal(errors.length, 2);
-	assert.match(errors.join(), /link target not found: topic\//);
+	assert.match(errors.join(), /link target not found: api\//);
 	assert.match(errors.join(), /Image target not found: \/docs\/topic/);
+});
+
+test('resolves clean URLs and directory indexes through published pages and anchors', async (t) => {
+	const options = await fixture(t, {
+		'_index.md': [
+			'# Home',
+			'[Guide](guide/index.html?mode=all#Setup) [Section](/docs/guide/index/)',
+			'[Chapter](/guide/first%20steps/#old) [Output](/content/manual/start/index.html)',
+			'[Version](/docs/release-v1.2/) [Contents](/content/)',
+			'[Contact](contact/index.html) [Root](/docs/#home) [Slug](/manual/start/)'
+		].join('\n\n'),
+		'guide/README.md': '---\nslug: manual\n---\n# Guide\n\n## Setup\n\n[Home](../index.html)',
+		'guide/first steps.md':
+			'---\nslug: start\n---\n# Start\n\n## New\n\n[Up](./index.html#setup) [Root](/docs)',
+		'release-v1.2.md': '# Release',
+		'contact.md': '# Contact'
+	});
+	options.config = { fragmentAliases: { 'guide/first steps.md#old': '#new' } };
+	const { html, errors, warnings, redirects, assets } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	assert.equal(redirects.size, 0);
+	assert.equal(assets.size, 0);
+	const home = html.get('/');
+	assert.match(home, /href="\/manual\/content\/manual\?mode=all#setup">Guide/);
+	assert.match(home, /href="\/manual\/content\/manual">Section/);
+	assert.match(home, /href="\/manual\/content\/manual\/start#new">Chapter/);
+	assert.match(home, /href="\/manual\/content\/manual\/start">Output/);
+	assert.match(home, /href="\/manual\/content\/manual\/start">Slug/);
+	assert.match(home, /href="\/manual\/content\/release-v1-2">Version/);
+	assert.match(home, /href="\/manual\/content">Contents/);
+	assert.match(home, /href="\/manual\/content\/contact">Contact/);
+	assert.match(home, /href="\/manual\/#home">Root/);
+	assert.match(html.get('/content/manual'), /href="\/manual\/">Home/);
+	assert.match(html.get('/content/manual/start'), /href="\/manual\/content\/manual#setup">Up/);
+	assert.match(html.get('/content/manual/start'), /href="\/manual\/">Root/);
+});
+
+test('clean links track new landings, file collisions and removed indexes on edits', async (t) => {
+	const options = await fixture(t, {
+		'README.md':
+			'# Home\n\n[Folder](guide/) [Index](guide/index.html) [File](guide.html) [Site](/guide/)',
+		'guide.md': '# Overview',
+		'guide/child.md': '# Child\n\n[Parent](index.html)',
+		'other.md': '# Redirect'
+	});
+	options.config = { redirects: { '/guide': 'other.md' } };
+	const compile = createDocsCompiler(options);
+	const original = await compile();
+	assert.match(original.html.get('/content/guide/child'), /href="\/manual\/content\/other"/);
+	const landing = path.join(options.rootDir, 'docs/guide/_index.md');
+	await fs.writeFile(landing, '# Landing');
+	const next = await compile([landing]);
+	assert.deepEqual(next.errors, []);
+	assert.match(next.html.get('/'), /href="\/manual\/content\/guide">Folder/);
+	assert.match(next.html.get('/'), /href="\/manual\/content\/other">Index/);
+	assert.match(next.html.get('/'), /href="\/manual\/content\/other">Site/);
+	assert.match(next.html.get('/'), /href="\/manual\/content\/other">File/);
+	delete options.config.redirects;
+	const local = await compile();
+	assert.match(local.html.get('/'), /href="\/manual\/content\/guide-overview">File/);
+	assert.match(local.html.get('/'), /href="\/manual\/content\/guide">Index/);
+	assert.match(local.html.get('/content/guide/child'), /href="\/manual\/content\/guide">Parent/);
+	await fs.unlink(landing);
+	const restored = await compile([landing]);
+	assert.deepEqual(restored.html, (await compileDocs(options)).html);
+	assert.deepEqual(restored.errors, []);
+});
+
+test('clean URL fallbacks protect drafts, ambiguous stems, real HTML and missing anchors', async (t) => {
+	const options = await fixture(t, {
+		'README.md': [
+			'# Home',
+			'[Hidden](api/private/index.html) [Unknown](api/missing/index.html)',
+			'[Ambiguous](item/) [HTML](real/index.html) [Static](/public/index.html)',
+			'[Missing](real/#missing) ![Image](real/index.html) [Docs](/docs/)'
+		].join('\n\n'),
+		'api/private/_index.md': '---\ndraft: true\n---\n# Secret',
+		'item.md': '---\nslug: first\n---\n# First',
+		'item.mdx': '---\nslug: second\n---\n# Second',
+		'real/README.md': '# Real',
+		'real/index.html': 'HTML',
+		'public/README.md': '# Public',
+		'../static/public/index.html': 'Static',
+		'docs.md': '# Nested docs'
+	});
+	options.config = { staticMdx: true, externalLinks: { 'api/*': 'https://example.org/api/' } };
+	const { errors, html, assets } = await compileDocs(options);
+	assert.match(html.get('/'), /href="\/manual\/content\/docs">Docs/);
+	assert.match(html.get('/'), /href="https:\/\/example.org\/api\/missing\/index.html"/);
+	assert.doesNotMatch(html.get('/'), /example.org\/api\/private/);
+	assert.equal(errors.length, 6);
+	assert.match(errors.join(), /link target not found: api\/private\/index.html/);
+	assert.match(errors.join(), /link target not found: item\//);
+	assert.match(errors.join(), /link target not found: real\/index.html/);
+	assert.match(errors.join(), /link target not found: \/public\/index.html/);
+	assert.match(errors.join(), /heading link target not found: real\/#missing/);
+	assert.match(errors.join(), /Image target not found: real\/index.html/);
+	assert.equal(assets.size, 0);
+});
+
+test('matches case variants of complete clean paths only when unambiguous', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Manual',
+			'[Advanced](/using_advanced/#options) [Folder](/api_docs/index.html)',
+			'[Exact](Client_Info/) [Ambiguous](client_info/) [Draft](draft_page/)',
+			'[Wrong directory](other/using_advanced/)'
+		].join('\n\n'),
+		'USING_ADVANCED.md': '# Advanced\n\n## Options',
+		'API_Docs/_index.md': '# API',
+		'Client_Info.md': '---\nslug: first\n---\n# First',
+		'CLIENT_INFO.mdx': '---\nslug: second\n---\n# Second',
+		'Draft_Page.md': '# Public',
+		'DRAFT_PAGE.mdx': '---\ndraft: true\n---\n# Hidden'
+	});
+	options.config = { staticMdx: true };
+	const { html, errors } = await compileDocs(options);
+	assert.match(html.get('/'), /href="\/manual\/content\/using-advanced#options">Advanced/);
+	assert.match(html.get('/'), /href="\/manual\/content\/api-docs">Folder/);
+	assert.match(html.get('/'), /href="\/manual\/content\/first">Exact/);
+	assert.deepEqual(errors, [
+		'index.md: link target not found: client_info/',
+		'index.md: link target not found: draft_page/',
+		'index.md: link target not found: other/using_advanced/'
+	]);
+});
+
+test('resolves children from a landing page before unrelated siblings with the same slug', async (t) => {
+	const options = await fixture(t, {
+		'guide/_index.md':
+			'# Guide\n\n[Local](setup/) [Root](../setup/) [Output](start/) [Sibling](extend/)',
+		'guide/setup.md': '---\nslug: start\n---\n# Local',
+		'extend/index.md': '# Extend',
+		'setup.md': '# Root'
+	});
+	const { html, errors } = await compileDocs(options);
+	assert.deepEqual(errors, []);
+	const guide = html.get('/content/guide');
+	assert.match(guide, /href="\/manual\/content\/guide\/start">Local/);
+	assert.match(guide, /href="\/manual\/content\/guide\/start">Output/);
+	assert.match(guide, /href="\/manual\/content\/setup">Root/);
+	assert.match(guide, /href="\/manual\/content\/extend">Sibling/);
+});
+
+test('retries directory-relative links and images only inside the Markdown tree', async (t) => {
+	const options = await fixture(t, {
+		'guide/topic.md': [
+			'# Topic',
+			'[API](../../api/client/#connect) ![Light](../../img/light%20mode.png?v=2)',
+			'![Private](../../../img/light%20mode.png) ![Link](../../img/link.png)',
+			'![Hidden](../../.private.png) ![Other](../../secret.txt) [Outside](../../../api/client/)'
+		].join('\n\n'),
+		'guide/README.md': '# Guide\n\n[Outside](../../api/client/)',
+		'api/client.md': '# Client\n\n## Connect',
+		'img/light mode.png': 'image',
+		'.private.png': 'hidden',
+		'secret.txt': 'secret',
+		'../outside.png': 'private'
+	});
+	await fs.symlink('../../outside.png', path.join(options.rootDir, 'docs/img/link.png'));
+	const { html, assets, errors } = await compileDocs(options);
+	const topic = html.get('/content/guide/topic');
+	assert.match(topic, /href="\/manual\/content\/api\/client#connect"/);
+	assert.match(topic, /src="\/manual\/content\/img\/light%20mode.png\?v=2"/);
+	assert.deepEqual([...assets.keys()], ['img/light mode.png']);
+	assert.equal(errors.length, 6);
+	assert.match(errors.join(), /README\.md: link target not found/);
 });
 
 test('repositoryLinks maps only explicit link destinations, keeping local pages and assets first', async (t) => {

@@ -126,6 +126,7 @@ export async function loadProject(values, directory) {
 			homepage,
 			strict: config.strict,
 			staticMdx: config.staticMdx,
+			generatedDocs: config.generatedDocs,
 			fallbackTitles: config.fallbackTitles,
 			fallbackImageAlts: config.fallbackImageAlts,
 			fragmentAliases: config.fragmentAliases,

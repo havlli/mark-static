@@ -3,7 +3,7 @@ import path from 'node:path';
 import { URL } from 'node:url';
 import { slug } from 'github-slugger';
 import { isExternalUrl, prepareMarkdown } from '../src/lib/markdown/render-content.js';
-import { createContentManifest } from './generate-content.mjs';
+import { createContentManifest, isLandingFile } from './generate-content.mjs';
 import { planRedirects } from './redirects.mjs';
 
 function sourceOf(page) {
@@ -79,26 +79,39 @@ function isScript(root, file) {
 	return /\.m?js$/i.test(file) && isPublicFile(root, file);
 }
 
-function indexPages(pages) {
+function indexPages(pages, draftPaths) {
 	const sources = new Map();
 	const stems = new Map();
 	const routes = new Map();
+	const foldedPaths = new Map();
+	// Some sites lowercase their clean URLs. Only accept that spelling if
+	// the entire path identifies one page, including any folder landing.
+	function addPath(name, page) {
+		const key = name.toLowerCase();
+		if (!foldedPaths.has(key)) foldedPaths.set(key, page);
+		else if (foldedPaths.get(key) !== page) foldedPaths.set(key, null);
+	}
 	for (const page of pages) {
 		const source = sourceOf(page);
 		sources.set(source, page);
 		const stem = source.replace(/\.mdx?$/i, '');
 		stems.set(stem, stems.has(stem) ? null : page);
+		addPath(stem, page);
 		// A directory page can be linked by its filename or its parent folder.
-		if (page.slugPath === page.edition) {
-			const directory = path.posix.dirname(source);
-			sources.set(directory === '.' ? '' : directory, page);
-		} else if (source !== page.sourcePath) sources.set(page.sourcePath, page);
+		const home = page.slugPath === page.edition;
+		if (home || source !== page.sourcePath) {
+			const directory = home ? path.posix.dirname(source) : page.sourcePath;
+			const folder = directory === '.' ? '' : directory;
+			sources.set(folder, page);
+			addPath(folder, page);
+		}
 		routes.set(page.route, page);
 	}
-	return { sources, stems, routes };
+	for (const draft of draftPaths) foldedPaths.set(draft.toLowerCase(), null);
+	return { sources, stems, routes, foldedPaths };
 }
 
-function resourcePath(source, url, contentRoot) {
+function resourcePath(source, url, contentRoot, key) {
 	const [, raw, suffix] = url.match(/^([^?#]*)(.*)$/s);
 	const pathname = decode(raw);
 	const absolute = pathname.startsWith('/');
@@ -112,8 +125,77 @@ function resourcePath(source, url, contentRoot) {
 		absolute &&
 		file.includes('/') &&
 		(prefix === 'content' || prefix === 'docs' || prefix === path.basename(contentRoot));
-	const asset = rooted ? file.slice(prefix.length + 1) : file;
+	let asset = rooted ? file.slice(prefix.length + 1) : file;
+	if (key === 'src' && /\.(?:avif|gif|jpe?g|png|svg|webp)$/i.test(file))
+		asset = directoryRelative(source, pathname, file) ?? asset;
 	return { raw, suffix, pathname, absolute, file, asset };
+}
+
+// Some generators write topic.md as topic/index.html. A link from that
+// page can have one more ../ than a source-relative link. Only retry paths
+// that would otherwise leave the content tree. Never read above its root.
+function directoryRelative(source, pathname, file) {
+	if (!file.startsWith('../') || !pathname.startsWith('../') || isLandingFile(source)) return;
+	const local = path.posix.join(source, pathname).replace(/\/$/, '');
+	if (isPublicPath(local)) return local;
+}
+
+function indexParent(name) {
+	if (path.posix.basename(name).toLowerCase() !== 'index') return;
+	return name.includes('/') ? path.posix.dirname(name) : '';
+}
+
+function isDraftPath({ draftPaths }, file) {
+	const stem = file.replace(/\.html$/i, '');
+	return draftPaths.has(stem) || draftPaths.has(indexParent(stem));
+}
+
+// A clean URL can name a single file or a directory landing. Keep index.html
+// and index/ aliases out of the source map so redirects and real files win.
+function cleanPage(context, file, asset, absolute) {
+	const { sources, stems, routes, contentRoot, staticRoot } = context;
+	const extension = path.posix.extname(file);
+	const versioned = /(?:^|[-_/])v?\d+\.\d+(?:\.(?:\d+|x))?$/i.test(file);
+	if (!isPublicPath(file) || (extension && !versioned && !/^\.html$/i.test(extension))) return;
+	if (absolute && file === 'content') return;
+
+	function lookup(name) {
+		const stem = name.replace(/\.html$/i, '');
+		if (absolute && routes.has('/' + stem)) return routes.get('/' + stem);
+		// When both exist, guide.html names guide.md and guide/index.html
+		// names the directory. A null stem means multiple published files.
+		if (stems.has(stem)) return stems.get(stem);
+		if (isDraftPath(context, name) || /\.mdx?$/i.test(stem)) return null;
+		if (sources.has(stem)) return sources.get(stem);
+		const parent = indexParent(stem);
+		if (parent !== undefined) {
+			if (/\.mdx?$/i.test(parent)) return null;
+			if (absolute && routes.has('/' + parent)) return routes.get('/' + parent);
+			if (sources.has(parent)) return sources.get(parent);
+			if (stems.has(parent)) return stems.get(parent);
+		}
+		// A site may publish the same slug without our /content prefix.
+		const clean = parent ?? stem;
+		return routes.get('/content/' + clean) ?? context.foldedPaths.get(clean.toLowerCase());
+	}
+
+	let match = lookup(file);
+	if (match === undefined && asset !== file) match = lookup(asset);
+	if (
+		match === undefined &&
+		absolute &&
+		(file === 'docs' || file === path.basename(contentRoot)) &&
+		!publicEntry(contentRoot, file)
+	)
+		match = routes.get('/');
+	if (!match) return match;
+	if (
+		isPublicFile(contentRoot, asset) ||
+		(asset !== file && isPublicFile(contentRoot, file)) ||
+		(absolute && isPublicFile(staticRoot, file))
+	)
+		return null;
+	return match;
 }
 
 function resolveFragment({ anchors, headings, aliases }, hash) {
@@ -307,11 +389,19 @@ function resolveResource(context, page, url, key, label) {
 	if (isExternalUrl(url)) return url;
 	const { basePath, sources, routes, assets, contentRoot, staticRoot } = context;
 	const source = sourceOf(page);
-	const { raw, suffix, pathname, absolute, file, asset } = resourcePath(source, url, contentRoot);
+	const { raw, suffix, pathname, absolute, file, asset } = resourcePath(
+		source,
+		url,
+		contentRoot,
+		key
+	);
 	const hash = decode(url.split('#').slice(1).join('#'));
+	// A folder's README links to children from inside the folder. A paired
+	// sibling file (guide.md next to guide/) still links from its parent.
+	const landing = page.slugPath === page.edition || page.sourcePath === path.posix.dirname(source);
 	const route = absolute
 		? '/' + file
-		: path.posix.resolve(path.posix.dirname(page.route), pathname);
+		: path.posix.resolve(landing ? page.route : path.posix.dirname(page.route), pathname);
 	const issue = (message) => context.errors.push(`${source}: ${message}: ${url}`);
 	const warn = (message) => context.linkWarnings.add(`${source}: ${message}: ${url}`);
 
@@ -334,18 +424,14 @@ function resolveResource(context, page, url, key, label) {
 		}
 		if (absolute) target = routes.get(route) ?? target ?? sources.get(asset);
 		target ??= routes.get(route);
-		// Imported sites also use the output filename or omit the extension.
-		// Keep real routes, folder landings and files ahead of this fallback.
-		const extension = path.posix.extname(file);
-		if (!target && file && !pathname.endsWith('/') && (!extension || /^\.html$/i.test(extension))) {
-			const stem = (name) => name.slice(0, name.length - extension.length);
-			const match = context.stems.get(stem(file)) ?? context.stems.get(stem(asset));
-			if (
-				match &&
-				!isPublicFile(contentRoot, asset) &&
-				!(absolute && isPublicFile(staticRoot, file))
-			)
-				target = match;
+		target ??= cleanPage(context, file, asset, absolute);
+		if (target === undefined && !absolute) {
+			// A landing can also be linked as a file, with links relative
+			// to its parent. Only try that after checking its own children.
+			if (landing)
+				target = routes.get(path.posix.resolve(path.posix.dirname(page.route), pathname));
+			const local = directoryRelative(source, pathname, file);
+			if (local) target ??= cleanPage(context, local, local, false);
 		}
 		if (target) {
 			const destination = raw ? basePath + target.route : '';
@@ -407,7 +493,7 @@ function resolveResource(context, page, url, key, label) {
 		if (
 			external &&
 			!isPublicFile(contentRoot, asset) &&
-			!context.draftPaths.has(asset.replace(/\.html$/i, '')) &&
+			!isDraftPath(context, asset) &&
 			!(absolute && isPublicFile(staticRoot, file))
 		)
 			return external;
@@ -443,7 +529,7 @@ function resolveResource(context, page, url, key, label) {
 		}
 	}
 
-	if (!context.draftPaths.has(asset.replace(/\.html$/i, '')))
+	if (!isDraftPath(context, asset))
 		context.onMissing?.({ key, file, asset, absolute, url, source, hash, label });
 	issue(key === 'src' ? 'Image target not found' : 'link target not found');
 	return url;
@@ -482,7 +568,7 @@ export async function collectContentFiles(rootDir, contentDir, config, pluginRoo
 		const { resources } = cache.rendered.get(source) ?? (await prepareMarkdown(doc.body));
 		for (const { url, key } of resources) {
 			if (isExternalUrl(url)) continue;
-			const { asset, absolute } = resourcePath(source, url, contentDir);
+			const { asset, absolute } = resourcePath(source, url, contentDir, key);
 			// Preserve the original example for link validation after export.
 			// The production build still publishes only its repository URL.
 			if (key === 'href' && isScript(contentDir, asset)) {
@@ -531,7 +617,7 @@ export async function compileDocs(options, cache) {
 	if (cache) cache.rendered = prepared;
 	const contentRoot = path.resolve(options.rootDir, options.contentDir);
 	const context = {
-		...indexPages(manifest.pages),
+		...indexPages(manifest.pages, draftPaths),
 		draftPaths,
 		basePath: options.basePath || '',
 		contentRoot,
@@ -562,14 +648,29 @@ export async function compileDocs(options, cache) {
 	const imageAlts = fallbackImageAlts(options.config?.fallbackImageAlts);
 	for (const page of manifest.pages) {
 		const source = sourceOf(page);
-		const { markdownTitle, htmlTitle, fallbackTitle, redirectFrom, generatedSections } =
-			documentsByRoute.get(page.route);
+		const {
+			markdownTitle,
+			htmlTitle,
+			fallbackTitle,
+			redirectFrom,
+			generatedSections,
+			body,
+			permalink,
+			furtherReading,
+			collectionType,
+			setupScripts
+		} = documentsByRoute.get(page.route);
 		const untitled = !page.frontmatter.title && !markdownTitle && !htmlTitle && !fallbackTitle;
 		const result = prepared.get(source);
 		options.onPage?.({
 			source,
 			untitled,
 			title: page.title,
+			body,
+			permalink,
+			furtherReading,
+			collectionType,
+			setupScripts,
 			redirectFrom,
 			generatedSections,
 			anchors: result.anchors,

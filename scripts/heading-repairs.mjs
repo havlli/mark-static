@@ -1,6 +1,8 @@
 import { lstatSync } from 'node:fs';
 import path from 'node:path';
 import { isPublicPath } from './compile-docs.mjs';
+import { isLandingFile } from './generate-content.mjs';
+import { declaredRedirect, localArchive } from './historical-references.mjs';
 
 const fold = (text) => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
 const stem = (file) => file.replace(/\.mdx?$/i, '');
@@ -292,8 +294,8 @@ function movedTarget(pages, index, target, hash, labels) {
 
 // Never infer a different path for an existing file (including a skipped MDX
 // file or a draft), or follow a symlink while checking a missing path.
-function absent(content, file) {
-	if (!isPublicPath(file) || !/\.mdx?$/i.test(file)) return false;
+export function absent(content, file) {
+	if (!isPublicPath(file)) return false;
 	let current = content;
 	for (const part of file.split('/')) {
 		current = path.join(current, part);
@@ -306,7 +308,7 @@ function absent(content, file) {
 
 function missingTarget(pages, target, hash, labels) {
 	const name = path.posix.basename(target);
-	if (/^(?:readme|index|content)\.mdx?$/i.test(name)) return;
+	if (isLandingFile(name)) return;
 	const matches = [...pages.keys()].filter((source) => path.posix.basename(source) === name);
 	if (!hash && !matches.length) {
 		// A standalone type page may now be a top-level section of the API.
@@ -336,7 +338,7 @@ function missingTarget(pages, target, hash, labels) {
 export function repairHeadings(content, { pages, fragments, missing }) {
 	const groups = new Map();
 	for (const { target, asset, source, hash, label } of [...fragments, ...missing]) {
-		if (!target && !absent(content, asset)) continue;
+		if (!target && (!/\.mdx?$/i.test(asset) || !absent(content, asset))) continue;
 		const file = target ?? asset;
 		if (file.includes('#')) continue;
 		const from = file + (hash ? '#' + hash : '');
@@ -353,7 +355,9 @@ export function repairHeadings(content, { pages, fragments, missing }) {
 		let match;
 		if (!page) match = missingTarget(pages, file, hash, labels);
 		else {
-			match = localTarget(page, index.local.get(file), hash, labels);
+			match = declaredRedirect(page, hash);
+			if (match === undefined) match = localTarget(page, index.local.get(file), hash, labels);
+			if (match === undefined) match = localArchive(pages, sources, file, hash);
 			if (match === undefined) match = movedTarget(pages, index, file, hash, labels);
 		}
 		if (

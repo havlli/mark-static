@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Recognize Hugo `_index.md` landing pages and resolve trailing slashes, directory indexes and documentation root links to published pages. Preserve queries and validate fragments when rewriting clean URLs.
+- Recover generated CLI options, static indexes and reading lists during import. Use `--generated-docs` to fill template markers from matching Markdown and inspect `generatedRepairs` in the JSON report.
+- Resolve dotted version filenames, declared fragment redirects and local archived headings. Review exact suggestions for release guides, API pages, changelogs and dated posts before accepting external links.
 - Repair local heading and API references during import. Inspect `headingRepairs` with `--json` and review hosted legacy API mappings before accepting external links.
 - Review suggested external links during import. Use `--accept-external-links` to apply the mappings and recheck the remaining issues before saving.
 - Detect common documentation folders, GitHub source paths and local image roots for unconfigured sites. Review import settings and remaining diagnostics with `mark-static import` and save a new configuration with `--write`.

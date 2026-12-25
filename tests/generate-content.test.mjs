@@ -132,8 +132,8 @@ test('requires an unambiguous file and directory pair without explicit slug over
 	await assert.rejects(createContentManifest({ contentDir }), /Duplicate slug "guide"/);
 });
 
-test('supports an index or README at the root and inside folders', async (t) => {
-	for (const name of ['README.md', 'index.md']) {
+test('supports an index, Hugo section or README at the root and inside folders', async (t) => {
+	for (const name of ['README.md', 'index.md', '_index.md']) {
 		const contentDir = await createFixture();
 		t.after(() => fs.rm(contentDir, { recursive: true, force: true }));
 		await writeMarkdownFile(contentDir, [name], '# Manual');
@@ -150,6 +150,22 @@ test('supports an index or README at the root and inside folders', async (t) => 
 		assert.equal(manifest.navigation[0].title, 'Manual');
 		assert.equal(manifest.searchIndex[0].route, '/');
 	}
+});
+
+test('keeps existing landings ahead of Hugo sections and requires opt-in for MDX', async (t) => {
+	const contentDir = await createFixture();
+	t.after(() => fs.rm(contentDir, { recursive: true, force: true }));
+	await writeMarkdownFile(contentDir, ['README.md'], '# Manual');
+	await writeMarkdownFile(contentDir, ['_index.md'], '# Introduction');
+	await writeMarkdownFile(contentDir, ['Guide', '_INDEX.mdx'], '# Guide');
+	const plain = await createContentManifest({ contentDir });
+	assert.deepEqual(
+		plain.pages.map((page) => page.route),
+		['/', '/content/index']
+	);
+	assert.equal(plain.pages[0].title, 'Manual');
+	const mdx = await createContentManifest({ contentDir, config: { staticMdx: true } });
+	assert.equal(mdx.pages.find((page) => page.title === 'Guide').route, '/content/guide');
 });
 
 test('excludes draft metadata from the breadcrumbs of published children', async (t) => {

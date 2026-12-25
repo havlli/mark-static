@@ -31,7 +31,7 @@ function homeUrl(value) {
 }
 
 // Escape ASCII punctuation, including Markdown block markers and HTML.
-function plainText(value) {
+export function plainText(value) {
 	return typeof value === 'string'
 		? value
 				.trim()
@@ -131,10 +131,75 @@ function markdownPageTitle(tokens) {
 	}
 }
 
+// Only top-level blocks can supply generation markers. An example in a
+// fence, list or blockquote must survive import and subsequent builds.
+export function generatedMarkers(markdown) {
+	return markdownLexer.lexer(markdown).flatMap(({ type, raw }) => {
+		const marker = raw.trim();
+		if (type === 'paragraph' && marker === '@VERSION@') return [marker];
+		if (type !== 'html') return [];
+		return /^<!--\s*auto[- ]?generated\b[\w .:-]*-->$/i.test(marker) ||
+			/^<[A-Z]\w*(?:Index|Repl)\s*\/>$/.test(marker) ||
+			/^<ClientOnly>\s*<[A-Z]\w*(?:Index|Repl)\s*\/>\s*<\/ClientOnly>$/.test(marker)
+			? [marker]
+			: [];
+	});
+}
+
+// A collection template is replaced only while it is still a template.
+// Never interpret or run the template engine's expressions.
+export function collectionName(body) {
+	if (!body.trimStart().startsWith('{%') || /^ {0,3}(?:#{1,6}\s|`{3,}|~{3,})/m.test(body)) return;
+	return /^{%-?\s*for\s+type,\s*\w+\s+in\s+([a-z]+s)\.types\s*-?%}$/m.exec(body)?.[1];
+}
+
+export function applyGeneratedDocs(body, generated, source) {
+	if (generated === undefined) return body;
+	if (!generated || typeof generated !== 'object' || Array.isArray(generated))
+		throw new Error(source + ': invalid generatedDocs entry.');
+	const { blocks = {}, append = '', collection } = generated;
+	if (!blocks || typeof blocks !== 'object' || Array.isArray(blocks) || typeof append !== 'string')
+		throw new Error(source + ': expected generatedDocs blocks or appended Markdown.');
+	body = body.replaceAll('\r\n', '\n');
+	if (collection !== undefined) {
+		const name = collectionName(body);
+		if (
+			!collection ||
+			!name ||
+			name !== collection.name ||
+			typeof collection.markdown !== 'string' ||
+			!collection.markdown.trim()
+		)
+			throw new Error(source + ': invalid or outdated generated collection.');
+		return collection.markdown;
+	}
+	const markers = generatedMarkers(body);
+	// Compute offsets on the original body. Never expand markers inside a
+	// replacement or accidentally insert the same block twice.
+	const replacements = Object.entries(blocks).map(([key, text]) => {
+		const start = body.indexOf(key);
+		if (
+			!markers.includes(key) ||
+			start < 0 ||
+			start !== body.lastIndexOf(key) ||
+			typeof text !== 'string' ||
+			!text.trim()
+		)
+			throw new Error(source + ': missing, ambiguous or invalid generated block ' + key);
+		return { start, end: start + key.length, text };
+	});
+	for (const { start, end, text } of replacements.sort((a, b) => b.start - a.start))
+		body = body.slice(0, start) + text + body.slice(end);
+	return append ? body + '\n\n' + append + '\n' : body;
+}
+
 export function extractMetadata(markdown) {
 	const tokens = markdownLexer.lexer(markdown);
 	return {
 		references: tokens.links,
+		setupScripts: tokens
+			.filter(({ type, raw }) => type === 'html' && /^<script setup(?:\s[^>]*)?>/.test(raw))
+			.map(({ raw }) => raw),
 		generatedSections: tokens.some(
 			(token) => token.type === 'html' && /^<!--\s*auto[- ]?generated\b/i.test(token.raw)
 		),

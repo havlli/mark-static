@@ -2,7 +2,8 @@ import { lstatSync } from 'node:fs';
 import path from 'node:path';
 import { URL } from 'node:url';
 import { isPublicPath } from './compile-docs.mjs';
-import { legacyMember } from './heading-repairs.mjs';
+import { absent, legacyMember } from './heading-repairs.mjs';
+import { historicalSuggestions } from './historical-references.mjs';
 
 // Use only the origin and public path of an actual HTTPS hyperlink. Never
 // copy credentials, signed queries or fragments into suggested settings.
@@ -35,7 +36,8 @@ export function suggestExternalLinks(
 	hosted,
 	missing,
 	repositoryLinks = {},
-	fragments = []
+	fragments = [],
+	context
 ) {
 	const groups = new Map();
 	const reserved = new Set(Object.keys(repositoryLinks).map((key) => key.split('/')[0]));
@@ -47,7 +49,6 @@ export function suggestExternalLinks(
 		groups.get(prefix).push(link);
 	}
 
-	if (!groups.size) return [];
 	const pages = [...hosted].map(hostedPage).filter(Boolean);
 	const suggestions = [];
 	for (const [prefix, links] of groups) {
@@ -96,6 +97,19 @@ export function suggestExternalLinks(
 		}
 	}
 	suggestions.push(...legacySuggestions(suggestions, missing, fragments));
+	if (context) {
+		const absentLinks = missing.filter(({ asset }) => absent(content, asset));
+		for (const item of historicalSuggestions(pages, absentLinks, fragments, homepage, context)) {
+			if (
+				!suggestions.some(
+					({ pattern }) =>
+						pattern === item.pattern ||
+						(pattern.endsWith('/*') && item.pattern.startsWith(pattern.slice(0, -1)))
+				)
+			)
+				suggestions.push(item);
+		}
+	}
 	return suggestions.sort(
 		(a, b) => b.occurrences - a.occurrences || a.pattern.localeCompare(b.pattern)
 	);

@@ -62,6 +62,8 @@ const requiredPackageFiles = [
 	'scripts/detect-import.mjs',
 	'scripts/external-link-suggestions.mjs',
 	'scripts/heading-repairs.mjs',
+	'scripts/generated-docs.mjs',
+	'scripts/historical-references.mjs',
 	'scripts/import.mjs',
 	'scripts/migrate.mjs',
 	'scripts/scaffold-history.json',
