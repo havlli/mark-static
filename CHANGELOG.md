@@ -4,46 +4,61 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
-- Resolve bare page names across directories within a version and language. Keep local destinations and configured mappings first, and check fragments against the matched page.
-- Read unquoted YAML titles and descriptions such as `{#if ...}` and `bind:` without changing the source. Report the file path for invalid frontmatter and distinguish colliding API filenames such as `slots.md` and `$$slots.md`.
-- Recover companion examples, images and source links from a local checkout with `import --repository`. Keep edits in a copied Markdown folder and use `--repository-path` to identify nested documentation.
-- Generate an overview for missing or empty documentation homepages. Choose an introductory article per edition, respect explicit ordering and support `homepage.startPage` for the default edition.
+## 0.4.0 - 2026-12-25
+
+### Import and preview
+
 - Preview a Markdown folder with `mark-static preview ./docs` or `dev`. Jump to unresolved links and image placeholders from a live report. Production validation and the built-site preview stay unchanged.
+- Generate an overview for missing or empty documentation homepages. Choose an introductory article per edition, respect explicit ordering and support `homepage.startPage` for the default edition.
+- Detect common documentation folders, GitHub source paths and local image roots for unconfigured sites. Review import settings and remaining diagnostics with `mark-static import` and save a new configuration with `--write`.
+- Recover companion examples, images and source links from a local checkout with `import --repository`. Keep edits in a copied Markdown folder and use `--repository-path` to identify nested documentation.
 - Group import issues by cause and destination. Use `--guide` to choose heading aliases, HTTPS mappings and image directories, or repeat `--accept-repair` with reviewed IDs to recheck selected changes before saving.
-- Render Hugo notices, tabs, steps, glossary terms and references, plus PyMdown slash blocks. Include local Markdown and highlighted source excerpts using Hugo, Typer and mdBook syntax.
-- Detect companion example directories, track changes to included files and preserve referenced sources in standalone exports. Use `includeRoots` to choose trusted source directories.
-- Recognize Hugo `_index.md` landing pages and resolve trailing slashes, directory indexes and documentation root links to published pages. Preserve queries and validate fragments when rewriting clean URLs.
+- Review suggested external links during import. Use `--accept-external-links` to apply the mappings and recheck the remaining issues before saving.
+- Repair local heading and API references during import. Inspect `headingRepairs` with `--json` and review hosted legacy API mappings before accepting external links.
 - Recover generated CLI options, static indexes and reading lists during import. Use `--generated-docs` to fill template markers from matching Markdown and inspect `generatedRepairs` in the JSON report.
 - Resolve dotted version filenames, declared fragment redirects and local archived headings. Review exact suggestions for release guides, API pages, changelogs and dated posts before accepting external links.
-- Repair local heading and API references during import. Inspect `headingRepairs` with `--json` and review hosted legacy API mappings before accepting external links.
-- Review suggested external links during import. Use `--accept-external-links` to apply the mappings and recheck the remaining issues before saving.
-- Detect common documentation folders, GitHub source paths and local image roots for unconfigured sites. Review import settings and remaining diagnostics with `mark-static import` and save a new configuration with `--write`.
-- Search documentation with English questions. Rank sections by keyword rarity, coverage and proximity, and highlight the matching passage.
-- Rank titles and headings containing all search keywords in any order above scattered mentions. Correct typos in unfinished words and API names.
-- Add local fuzzy search for misspelled words and API names. When a query has no direct results, the search dialog labels the closest matches and links to their sections.
-- Render frontmatter-only Rspress and VitePress homepages, including Zustand's localized actions. Support paired `%{#id}%` heading IDs in translated Markdown.
-- Add import examples for Luxon, Express and Pinia. Build the shared Express pages alone or include versioned guides and API references from the same checkout.
-- Add Vitest, Mongoose and Redux import examples. Support opt-in static MDX, HTTPS companion site prefixes and Markdown plugin transforms that preserve fenced examples.
-- Link to standalone anchors and named admonitions. Synchronize keyed VitePress tabs, check sibling headings within each panel and keep the skip link separate from article bookmarks.
 
+### Links and navigation
+
+- Resolve bare page names across directories within a version and language. Keep local destinations and configured mappings first, and check fragments against the matched page.
+- Recognize Hugo `_index.md` landing pages and resolve trailing slashes, directory indexes and documentation root links to published pages. Preserve queries and validate fragments when rewriting clean URLs.
+- Resolve extensionless Markdown links, repository-root paths, explicit HTML anchors and unambiguous heading variants in imported Markdown. Preserve non-Latin filenames that previously became `untitled`.
 - Pair matching Markdown files and directories in navigation. Preserve both pages when a folder already has a landing page.
 - Add automatic heading aliases for API names, CLI options and punctuation variants. Preserve horizontal rule IDs and use canonical destinations for article links.
 - Add validated static `redirects` for old paths and bookmarks, including a Rollup import example.
-- Add import examples for Husky, node-fetch, Ajv and npm CLI. Supply localized image descriptions with `fallbackImageAlts` and map missing links to HTTPS destinations with `externalLinks`.
-- Resolve links ending in `.html` to published Markdown pages. Support referenced SVGs in an explicit `imageRoot` inside the Markdown folder.
-- Render code groups and Markdown tabs with keyboard navigation, links into panels and readable static fallbacks. Support VitePress, VuePress and static Docusaurus examples.
-- Render titled admonitions, collapsible details and GitHub alerts. Support custom Markdown heading IDs in titles, navigation, link checks and search.
-- Search inline identifiers, code examples and named API entries. Results rank exact titles and headings first, show excerpts and link to the matching section. The browser loads the current edition's search index on demand.
-- Resolve extensionless Markdown links, repository-root paths, explicit HTML anchors and unambiguous heading variants in imported Markdown. Preserve non-Latin filenames that previously became `untitled`.
 - Eliminate duplicate article IDs and use the rendered heading IDs for navigation, search and link validation.
+- Resolve links ending in `.html` to published Markdown pages. Support referenced SVGs in an explicit `imageRoot` inside the Markdown folder.
 - Recover joined table rows with explicit anchors and resolve named references to changed API signatures. Use `fragmentAliases` to map missing headings and moved Markdown files to published sections, including links from other pages.
-- Recognize HTML H1s and single opening H2s as page titles. Check repeated headings within each parent section while preserving page-wide anchor IDs.
-- Supply missing page titles by source path with `fallbackTitles`. Imported Markdown stays unchanged and source titles take priority.
 - Use `site.repositoryUrl` to link to GitHub source files outside the documentation folder and to local JavaScript examples. Set `site.repositoryPath` for nested docs.
 - Load referenced root-relative raster images from an optional `imageRoot`. Standalone exports retain the images and local examples needed for link checks.
-- Map individual example files and directories to GitHub with `repositoryLinks`. Add configurations for yargs and Undici and document the Axios import.
-- Add example configurations for Got and Prettier, including a plugin for Prettier's version placeholders.
 - Warn and keep the label as text for missing same-page fragments and repository source links without a GitHub URL. Missing pages, assets and cross-page fragments still fail production builds. Use `build --strict`, `strict: true` or `check` to fail on all warnings.
+
+### Markdown and metadata
+
+- Read unquoted YAML titles and descriptions such as `{#if ...}` and `bind:` without changing the source. Report the file path for invalid frontmatter and distinguish colliding API filenames such as `slots.md` and `$$slots.md`.
+- Render Hugo notices, tabs, steps, glossary terms and references, plus PyMdown slash blocks. Include local Markdown and highlighted source excerpts using Hugo, Typer and mdBook syntax.
+- Detect companion example directories, track changes to included files and preserve referenced sources in standalone exports. Use `includeRoots` to choose trusted source directories.
+- Render code groups and Markdown tabs with keyboard navigation, links into panels and readable static fallbacks. Support VitePress, VuePress and static Docusaurus examples.
+- Render titled admonitions, collapsible details and GitHub alerts. Support custom Markdown heading IDs in titles, navigation, link checks and search.
+- Link to standalone anchors and named admonitions. Synchronize keyed VitePress tabs, check sibling headings within each panel and keep the skip link separate from article bookmarks.
+- Render frontmatter-only Rspress and VitePress homepages, including Zustand's localized actions. Support paired `%{#id}%` heading IDs in translated Markdown.
+- Recognize HTML H1s and single opening H2s as page titles. Check repeated headings within each parent section while preserving page-wide anchor IDs.
+- Supply missing page titles by source path with `fallbackTitles`. Imported Markdown stays unchanged and source titles take priority.
+
+### Search
+
+- Search inline identifiers, code examples and named API entries. Results rank exact titles and headings first, show excerpts and link to the matching section. The browser loads the current edition's search index on demand.
+- Add local fuzzy search for misspelled words and API names. When a query has no direct results, the search dialog labels the closest matches and links to their sections.
+- Rank titles and headings containing all search keywords in any order above scattered mentions. Correct typos in unfinished words and API names.
+- Search documentation with English questions. Rank sections by keyword rarity, coverage and proximity, and highlight the matching passage.
+
+### Migration examples
+
+- Add example configurations for Got and Prettier, including a plugin for Prettier's version placeholders.
+- Map individual example files and directories to GitHub with `repositoryLinks`. Add configurations for yargs and Undici and document the Axios import.
+- Add import examples for Husky, node-fetch, Ajv and npm CLI. Supply localized image descriptions with `fallbackImageAlts` and map missing links to HTTPS destinations with `externalLinks`.
+- Add Vitest, Mongoose and Redux import examples. Support opt-in static MDX, HTTPS companion site prefixes and Markdown plugin transforms that preserve fenced examples.
+- Add import examples for Luxon, Express and Pinia. Build the shared Express pages alone or include versioned guides and API references from the same checkout.
 
 ## 0.3.0 - 2026-12-24
 
