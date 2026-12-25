@@ -54,11 +54,11 @@ export function printLinkReport({ unresolvedLinks, linkRepairGroups }) {
 
 export function replayFlags(items) {
 	return items
-		.map(({ setting, id, to }) =>
-			setting === 'linkRepairs'
-				? "--repair-link '" + id + '=' + to.replaceAll("'", "'\\''") + "'"
-				: '--accept-repair ' + id
-		)
+		.map(({ setting, id, to, linkIds }) => {
+			if (setting !== 'linkRepairs') return '--accept-repair ' + id;
+			const flag = linkIds ? '--repair-group' : '--repair-link';
+			return flag + " '" + id + '=' + to.replaceAll("'", "'\\''") + "'";
+		})
 		.join(' ');
 }
 
@@ -73,18 +73,21 @@ function move(items, start, answer) {
 	return start + size < items.length ? start + size : start;
 }
 
-async function chooseDestination(rl, link, manifest, search, accept) {
-	printLinks([link]);
+async function chooseDestination(rl, members, manifest, search, accept) {
+	const [link] = members;
 	let results = [];
 	if (link.kind === 'heading') {
 		const page = manifest.pages.find((page) => sourceOf(page) === link.target);
 		console.log(line('Headings in ' + link.target));
 		results = page.headings.map(({ title, id }) => ({ title, to: '#' + encodeURIComponent(id) }));
 	} else if (link.kind === 'link') {
-		// The broken label itself matches the article that contains it.
-		// Only include that article when the reader explicitly searches.
-		const source = manifest.pages.find((page) => sourceOf(page) === link.source);
-		results = search(link.label || link.url, source.route);
+		// Avoid suggesting any article just because it contains the broken
+		// label. Explicit searches still cover the whole site.
+		const sources = new Set(members.map(({ source }) => source));
+		const routes = manifest.pages
+			.filter((page) => sources.has(sourceOf(page)))
+			.map((page) => page.route);
+		results = search(link.label || link.url, new Set(routes));
 	}
 	const image = link.kind === 'image';
 	let start = 0;
@@ -114,7 +117,7 @@ async function chooseDestination(rl, link, manifest, search, accept) {
 			continue;
 		}
 		try {
-			const next = await accept(link.id + '=' + to);
+			const next = await accept(to);
 			console.log(line('Selected ' + to + (/^https:\/\//i.test(to) ? ' (unverified)' : '')));
 			return next;
 		} catch (error) {
@@ -124,42 +127,111 @@ async function chooseDestination(rl, link, manifest, search, accept) {
 	}
 }
 
+async function chooseMembers(rl, group, links) {
+	const byId = new Map(links.map((link) => [link.id, link]));
+	const members = group.linkIds.map((id) => byId.get(id));
+	printGroup(group);
+	let start = 0;
+	for (;;) {
+		printLinks(members.slice(start, start + size), start);
+		const answer = (
+			await rl.question(
+				`Type "all" for ${members.length} entries or choose numbers separated by spaces (${navigation(members)}Enter to skip): `
+			)
+		).trim();
+		if (!answer) return;
+		if (members.length > size && /^[np]$/.test(answer)) {
+			start = move(members, start, answer);
+			continue;
+		}
+		if (answer === 'all') return members;
+		const numbers = new Set(answer.split(/[ ,]+/));
+		if ([...numbers].every((n) => /^[1-9]\d*$/.test(n) && members[n - 1]))
+			return members.filter((_, i) => numbers.has(String(i + 1)));
+		console.log('Choose listed entry numbers or type all.');
+	}
+}
+
+function addSelection(previous, item, members, to) {
+	if (item.linkIds?.length === members.length)
+		return { ...previous, groupRepairs: [...previous.groupRepairs, item.id + '=' + to] };
+	// A subset must replay as individual IDs, even if a new article starts
+	// using this URL between the dry run and the write.
+	const choices = members.map(({ id }) => id + '=' + to);
+	return { ...previous, linkRepairs: [...previous.linkRepairs, ...choices] };
+}
+
 export async function guideLinks(rl, plan, manifest, recheck) {
 	let find;
-	function search(query, excludeRoute) {
+	function search(query, excludeRoutes) {
 		find ??= createSearch(manifest.searchIndex);
 		return find(query)
-			.filter(({ entry }) => entry.route !== excludeRoute)
+			.filter(({ entry }) => !excludeRoutes?.has(entry.route))
 			.map(({ entry, heading, route }) => ({
 				title: heading && heading !== entry.title ? entry.title + ' › ' + heading : entry.title,
 				to: route
 			}));
 	}
 
-	const selections = [];
+	let selections = { linkRepairs: [], groupRepairs: [] };
+	let grouped = plan.linkRepairGroups.length > 0;
 	let start = 0;
 	while (plan.unresolvedLinks.length) {
-		const links = plan.unresolvedLinks;
-		console.log('\nIndividual links and images (' + links.length + ' remaining)');
-		printLinks(links.slice(start, start + size), start);
+		const { unresolvedLinks, linkRepairGroups } = plan;
+		const items = grouped ? linkRepairGroups : unresolvedLinks;
+		const page = items.slice(start, start + size);
+		if (grouped) {
+			const groupedLinks = items.reduce((sum, group) => sum + group.linkIds.length, 0);
+			console.log(
+				`\nShared destinations (${count(items.length, 'group')} covering ${groupedLinks} of ${unresolvedLinks.length} entries)`
+			);
+			page.forEach((group, i) => printGroup(group, start + i + 1));
+		} else {
+			console.log('\nIndividual links and images (' + items.length + ' remaining)');
+			printLinks(page, start);
+		}
+		const toggle = grouped
+			? 'i for individual links, '
+			: linkRepairGroups.length
+				? 'g for groups, '
+				: '';
+		const prompt = grouped ? 'Group' : 'Link';
 		const answer = (
-			await rl.question('Link number or ID (' + navigation(links) + 'Enter to finish): ')
+			await rl.question(
+				prompt + ' number or ID (' + toggle + navigation(items) + 'Enter to finish): '
+			)
 		).trim();
 		if (!answer) break;
-		if (links.length > size && /^[np]$/.test(answer)) {
-			start = move(links, start, answer);
+		if (linkRepairGroups.length && answer === (grouped ? 'i' : 'g')) {
+			grouped = !grouped;
+			start = 0;
 			continue;
 		}
-		const link =
-			links.find(({ id }) => id === answer) ??
-			(/^[1-9]\d*$/.test(answer) ? links[answer - 1] : undefined);
-		if (!link) {
-			console.log('Choose a listed link number or ID.');
+		if (items.length > size && /^[np]$/.test(answer)) {
+			start = move(items, start, answer);
 			continue;
 		}
-		const next = await chooseDestination(rl, link, manifest, search, async (choice) => {
-			const checked = await recheck([...selections, choice]);
-			selections.push(choice);
+		const item =
+			items.find(({ id }) => id === answer) ??
+			(/^[1-9]\d*$/.test(answer) ? items[answer - 1] : undefined);
+		if (!item) {
+			console.log('Choose a listed ' + (grouped ? 'group' : 'link') + ' number or ID.');
+			continue;
+		}
+		const members = grouped ? await chooseMembers(rl, item, unresolvedLinks) : [item];
+		if (!members) continue;
+		if (grouped) {
+			const uses = members.reduce((sum, link) => sum + link.occurrences, 0);
+			console.log(
+				'Choosing one destination for ' +
+					count(uses, item.kind === 'image' ? 'image' : 'link') +
+					'.'
+			);
+		} else printLinks(members);
+		const next = await chooseDestination(rl, members, manifest, search, async (to) => {
+			const choices = addSelection(selections, item, members, to);
+			const checked = await recheck(choices);
+			selections = choices;
 			return checked;
 		});
 		if (next) {
@@ -167,7 +239,12 @@ export async function guideLinks(rl, plan, manifest, recheck) {
 			console.log(
 				`Validation now finds ${count(plan.errors.length, 'error')} and ${count(plan.warnings.length, 'warning')}.`
 			);
-			if (start >= plan.unresolvedLinks.length) start = Math.max(0, start - size);
+			if (grouped && !plan.linkRepairGroups.length) {
+				grouped = false;
+				start = 0;
+			}
+			const remaining = grouped ? plan.linkRepairGroups : plan.unresolvedLinks;
+			if (start >= remaining.length) start = Math.max(0, start - size);
 		}
 	}
 	return plan;

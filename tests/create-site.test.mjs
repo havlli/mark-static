@@ -4,7 +4,7 @@ import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
 
@@ -1045,16 +1045,9 @@ test('bulk repair IDs track the reviewed members and reject conflicts before wri
 	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
 });
 
-test('interactive guided import rechecks each destination and confirms the combined selection', async (t) => {
-	const source = [
-		'# Start',
-		'[Hosted](/api/start) [Official](https://docs.example.org/api/start)',
-		'[Old](guide.md#old) [Moved](gone.md) ![Logo](lost.png)'
-	].join('\n\n');
+async function terminalFixture(t, files) {
 	const { cwd, run, inspect } = await importFixture(t, {
-		'docs/index.md': source,
-		'docs/guide.md': '# Guide\n\n## Installation steps {#setup}',
-		'docs/logo.png': 'image',
+		...files,
 		'terminal.mjs': `
 			import readline from 'node:readline/promises';
 			import { syncBuiltinESMExports } from 'node:module';
@@ -1081,6 +1074,20 @@ test('interactive guided import rechecks each destination and confirms the combi
 		);
 		return stdout;
 	};
+	return { cwd, run, inspect, guide };
+}
+
+test('interactive guided import rechecks each destination and confirms the combined selection', async (t) => {
+	const source = [
+		'# Start',
+		'[Hosted](/api/start) [Official](https://docs.example.org/api/start)',
+		'[Old](guide.md#old) [Moved](gone.md) ![Logo](lost.png)'
+	].join('\n\n');
+	const { cwd, run, inspect, guide } = await terminalFixture(t, {
+		'docs/index.md': source,
+		'docs/guide.md': '# Guide\n\n## Installation steps {#setup}',
+		'docs/logo.png': 'image'
+	});
 	const plan = await inspect();
 	const id = (url) => plan.unresolvedLinks.find((link) => link.url === url).id;
 	const moved = id('gone.md');
@@ -1118,6 +1125,60 @@ test('interactive guided import rechecks each destination and confirms the combi
 	assert.match(output, /Created markstatic.config.js/);
 	assert.match((await run('check')).stdout, /Checked 2/);
 	assert.equal(await fs.readFile(path.join(cwd, 'docs/index.md'), 'utf8'), source);
+});
+
+test('interactive bulk repair reviews sources, handles exceptions and replays the remaining group', async (t) => {
+	const files = Object.fromEntries(
+		Array.from({ length: 10 }, (_, i) => [
+			'docs/page-' + i + '.md',
+			'# Page ' + i + '\n\n[Install](/old)'
+		])
+	);
+	const { cwd, guide, inspect, run } = await terminalFixture(t, {
+		...files,
+		'docs/index.md': '# Start',
+		'docs/guide.md': '# Guide\n\n## Installation steps {#setup}'
+	});
+	const [group] = (await inspect()).linkRepairGroups;
+	const [first, second] = group.linkIds;
+	const skipped = await guide(['1', '', 'i', 'g', '', 'n']);
+	assert.match(skipped, /No files changed/);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	const partial = ['--repair-link', first + '=index.md', '--repair-link', second + '=index.md'];
+	const [remaining] = (await inspect(...partial)).linkRepairGroups;
+	const args = [...partial, '--repair-group', remaining.id + '=/content/guide#setup'];
+	const expected = await inspect(...args);
+	const answers = [
+		'99',
+		group.id,
+		'n',
+		'p',
+		'11',
+		'1 2',
+		'index.md',
+		remaining.id,
+		'all',
+		'guide.md#invalid',
+		'?installation steps',
+		'1'
+	];
+	const dry = await guide(answers, '--dry-run');
+	assert.match(dry, /Choose a listed group/);
+	assert.match(dry, /Choose listed entry numbers/);
+	assert.match(dry, /10 errors across 10 files/);
+	assert.match(dry, /10\. \[\w+\] error · page-9.md/);
+	assert.match(dry, /Validation now finds 8 errors/);
+	assert.match(dry, /Invalid linkRepairs destination/);
+	assert.match(dry, /Validation now finds 0 errors and 0 warnings/);
+	assert.ok(dry.includes("--repair-link '" + first + "=index.md'"));
+	assert.ok(dry.includes("--repair-link '" + second + "=index.md'"));
+	assert.ok(dry.includes("--repair-group '" + remaining.id + "=/content/guide#setup'"));
+	assert.equal((dry.match(/--repair-group /g) ?? []).length, 1);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	await guide([...answers, 'yes']);
+	const saved = await import(pathToFileURL(path.join(cwd, 'markstatic.config.js')));
+	assert.deepEqual(saved.default, expected.config);
+	assert.match((await run('check')).stdout, /Checked 12/);
 });
 
 test('guided import allows one reviewed image root and reports any images still missing', async (t) => {

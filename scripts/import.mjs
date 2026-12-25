@@ -518,7 +518,7 @@ async function guideImport(plan, buildPlan, write, commonJS, manifest) {
 			}
 		}
 		if (plan.unresolvedLinks.length)
-			plan = await guideLinks(rl, plan, manifest, (linkRepairs) => buildPlan(ids, { linkRepairs }));
+			plan = await guideLinks(rl, plan, manifest, (repairs) => buildPlan(ids, repairs));
 		if (plan.appliedRepairs.length)
 			console.log('To repeat this selection, add ' + replayFlags(plan.appliedRepairs));
 		if (write) {
