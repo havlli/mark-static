@@ -165,7 +165,7 @@ function formatChoices(choices) {
 function helpText() {
 	return `Usage:
   mark-static dev [directory] [--port 5173] [--host localhost]
-  mark-static build [directory] [--out-dir build] [--base /docs]
+  mark-static build [directory] [--out-dir build] [--base /docs] [--strict]
   mark-static check [directory]
   mark-static preview [--legacy]
   mark-static migrate [project] [--dry-run | --apply | --rollback]
@@ -180,6 +180,7 @@ function helpText() {
 Commands:
   dev                Preview Markdown with live reload (defaults to ./docs).
   build              Generate a static site from Markdown (defaults to ./docs).
+                     Use --strict to fail on all check warnings.
                      Both support --name, --include-drafts, --theme, --background,
                      --config <file> and --no-config.
   check              Validate content, assets and links.

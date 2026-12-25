@@ -1,8 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { clearTimeout, setTimeout } from 'node:timers';
-import { assertValid, createDocsCompiler } from './scripts/compile-docs.mjs';
+import { assertValid, createDocsCompiler, resolveImageRoot } from './scripts/compile-docs.mjs';
 import { manifestModule } from './scripts/generate-content.mjs';
+import { redirectHtml } from './scripts/redirects.mjs';
 
 const contentId = 'virtual:mark-static/content';
 const pagesId = 'virtual:mark-static/pages';
@@ -31,7 +32,8 @@ async function stageAssets(rootDir, contentRoot, assets, previous, changed) {
 		}
 	}
 	for (const [file, source] of assets) {
-		if (!reset && previous.has(file) && !changed.some((name) => inside(name, source))) continue;
+		if (!reset && previous.get(file) === source && !changed.some((name) => inside(name, source)))
+			continue;
 		const output = path.join(target, 'content', file);
 		await fs.mkdir(path.dirname(output), { recursive: true });
 		await fs.copyFile(source, output);
@@ -46,12 +48,32 @@ export default function dataGenerator(options) {
 	const compile = createDocsCompiler(options);
 	let previous;
 	let modules;
+	let buildWarnings;
+	let legacyPages = new Map();
 	async function refresh(changed = []) {
-		const { manifest, html, assets, errors } = await compile(changed);
-		if (options.build) assertValid(errors);
-		else for (const error of errors) console.warn(error);
+		const { manifest, html, assets, redirects, errors, warnings, linkWarnings } =
+			await compile(changed);
+		if (options.build) {
+			assertValid(config.strict ? [...errors, ...warnings] : errors);
+			buildWarnings = linkWarnings;
+		} else {
+			for (const issue of [...errors, ...linkWarnings]) console.warn(issue);
+		}
 
 		await stageAssets(rootDir, contentRoot, assets, previous, changed);
+		const next = new Map();
+		for (const [route, redirect] of redirects) {
+			const body = redirectHtml(redirect, options.basePath);
+			next.set(route, body);
+			for (const file of redirect.files) {
+				if (options.build) {
+					const output = path.join(rootDir, publicDir, file);
+					await fs.mkdir(path.dirname(output), { recursive: true });
+					await fs.writeFile(output, body, { flag: 'wx' });
+				} else next.set('/' + file, body);
+			}
+		}
+		legacyPages = next;
 		previous = assets;
 		// Avoid including the absolute source location in a managed site's bundle.
 		if (path.isAbsolute(contentDir)) manifest.contentDir = '.';
@@ -67,6 +89,11 @@ export default function dataGenerator(options) {
 		async config() {
 			await refresh();
 		},
+		buildStart() {
+			// SvelteKit loads the config for several builds. Report each warning once.
+			if (options.build && this.environment.name === 'client')
+				for (const warning of buildWarnings) console.warn('Warning: ' + warning);
+		},
 		resolveId(id) {
 			if (modules.has(id)) return '\0' + id;
 		},
@@ -74,6 +101,18 @@ export default function dataGenerator(options) {
 			if (id.startsWith('\0')) return modules.get(id.slice(1));
 		},
 		configureServer(server) {
+			server.middlewares.use((request, response, next) => {
+				if (!legacyPages.size) return next();
+				let route;
+				try {
+					route = decodeURIComponent(request.url.split('?')[0]).replace(/\/$/, '');
+				} catch {
+					return next();
+				}
+				if (!legacyPages.has(route)) return next();
+				response.setHeader('Content-Type', 'text/html; charset=utf-8');
+				response.end(legacyPages.get(route));
+			});
 			let timeout;
 			const pending = new Set();
 			let queue = Promise.resolve();
@@ -95,9 +134,12 @@ export default function dataGenerator(options) {
 			}
 
 			const staticRoot = path.join(rootDir, 'static');
-			server.watcher.add([contentRoot, staticRoot]);
+			const roots = [contentRoot, staticRoot];
+			const imageRoot = resolveImageRoot(contentRoot, config.imageRoot);
+			if (imageRoot) roots.push(imageRoot);
+			server.watcher.add(roots);
 			server.watcher.on('all', (event, file) => {
-				if (!inside(contentRoot, file) && !inside(staticRoot, file)) return;
+				if (!roots.some((root) => inside(root, file))) return;
 				if (inside(path.join(rootDir, '.svelte-kit'), file)) return;
 				if (options.excludeDir && inside(options.excludeDir, file)) return;
 				pending.add(file);

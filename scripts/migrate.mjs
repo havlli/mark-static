@@ -36,7 +36,7 @@ async function readFile(file) {
 }
 
 async function appChanges(root) {
-	// These fingerprints cover the npm 0.1.x and 0.2.0 standalone templates.
+	// These fingerprints cover the npm 0.1.x through 0.3.0 standalone templates.
 	// Current scaffolds can also be compared directly to the installed package.
 	const files = new Set(['vite.config.js', 'vite-plugin-generate-data.js', 'svelte.config.js']);
 	// All supported standalone templates include these application files.

@@ -44,3 +44,190 @@ test('rewrites local resource URLs and strips unsafe HTML attributes', async () 
 	assert.doesNotMatch(html, /onerror/);
 	assert.match(html, /loading="lazy"/);
 });
+
+test('renders labeled code groups with highlighting, fallback labels and literal delimiters', async () => {
+	const html = await renderMarkdownContent(
+		[
+			'::: code-group',
+			'~~~~js [app.js (Node)]',
+			'const n = 2;',
+			'~~~~',
+			'```text [R&D]',
+			':::',
+			'== Not a tab',
+			'<Tabs>',
+			'```',
+			'~~~sh',
+			'echo hello',
+			'~~~',
+			':::'
+		].join('\r\n'),
+		testPage
+	);
+	assert.equal(html.match(/data-ms-tabs/g).length, 1);
+	assert.equal(html.match(/data-ms-panel=/g).length, 3);
+	assert.match(html, /<strong>app\.js \(Node\)<\/strong>/);
+	assert.match(html, /language-js.*hljs-keyword">const/);
+	assert.match(html, /<strong>R&amp;D<\/strong>/);
+	assert.match(html, /:::\n== Not a tab\n&lt;Tabs&gt;/);
+	assert.match(html, /<strong>sh<\/strong>/);
+	assert.doesNotMatch(html, /hidden|::: code-group/);
+});
+
+test('parses VuePress code blocks and Docusaurus tab values without running component code', async () => {
+	const html = await renderMarkdownContent(
+		[
+			'<Column side="left">',
+			'<code-group>',
+			'<code-block title="JSON Schema" active>',
+			'```json',
+			'{"flag": true}',
+			'```',
+			'</code-block>',
+			'</code-group>',
+			'</Column>',
+			'',
+			"import Tabs from '@theme/Tabs'",
+			"import TabItem from '@theme/TabItem'",
+			'<Tabs defaultValue="b" groupId="install">',
+			'<TabItem value="a" label="First" onClick={run()}>',
+			'Hello **there**.',
+			'</TabItem>',
+			'<TabItem value="b" label="B & C">',
+			':::warning[Check `this`]',
+			'<img src="pic.png" onerror="run()">',
+			':::',
+			'</TabItem>',
+			'</Tabs>'
+		].join('\n'),
+		testPage
+	);
+	assert.equal(html.match(/data-ms-tabs/g).length, 2);
+	assert.match(html, /data-ms-panel="JSON Schema" data-ms-default="true"/);
+	assert.match(html, /<code class="hljs language-json">/);
+	assert.match(html, /data-ms-tabs="install"/);
+	assert.match(html, /data-ms-panel="b" data-ms-default="true"/);
+	assert.match(html, /<strong>B &amp; C<\/strong>/);
+	assert.match(html, /Hello <strong>there<\/strong>/);
+	assert.match(html, /data-ms-notice="warning"><strong>Check <code>this<\/code>/);
+	assert.match(html, /src="\/content\/Guides\/Intro\/pic.png"/);
+	assert.doesNotMatch(html, /@theme|onClick|onerror|run\(\)|<Tabs|<code-block/);
+});
+
+test('supports nested containers and GitHub alerts while preserving ordinary quotations', async () => {
+	const html = await renderMarkdownContent(
+		[
+			':::: details View details',
+			'::: tip **Start here**',
+			'1. Read the guide',
+			'2. Run the command',
+			':::',
+			'::::',
+			'',
+			'> [!IMPORTANT]',
+			'> Use **local** files.',
+			'>',
+			'> Next paragraph.',
+			'',
+			'> An ordinary quote.',
+			'',
+			'> [!custom]',
+			'> Unknown marker.',
+			'',
+			':::danger',
+			'Missing closer.'
+		].join('\n'),
+		testPage
+	);
+	assert.match(html, /<details><summary>View details<\/summary><div data-ms-notice="tip">/);
+	assert.match(html, /<strong>Start here<\/strong>/);
+	assert.match(html, /<ol>[\s\S]*<li>Read the guide<\/li>/);
+	assert.match(
+		html,
+		/data-ms-notice="important"><strong>Important<\/strong>\n<p>Use <strong>local<\/strong> files\.<\/p>\n<p>Next paragraph\.<\/p>/
+	);
+	assert.match(html, /<blockquote>\n<p>An ordinary quote\.<\/p>/);
+	assert.match(html, /\[!custom\]/);
+	assert.match(html, /:::danger\nMissing closer/);
+});
+
+test('does not turn code, escaped syntax or malformed heading IDs into controls or attributes', async () => {
+	const html = await renderMarkdownContent(
+		[
+			'## Literal `{#sample}`',
+			'## Escaped \\{#sample}',
+			'## Bad {#sample" onclick="run()}',
+			'',
+			'~~~~md',
+			'::: tabs',
+			'== First',
+			'# In code {#keep}',
+			':::',
+			'~~~~',
+			'',
+			'::: tabs',
+			'@tab A <img src=x onerror=run()>',
+			'[Unsafe](javascript:alert)',
+			'@tab B',
+			'<script>run()</script>',
+			':::'
+		].join('\n'),
+		testPage
+	);
+	assert.equal(html.match(/data-ms-tabs/g).length, 1);
+	assert.equal(html.match(/data-ms-panel=/g).length, 2);
+	assert.match(html, /In code \{#keep\}/);
+	assert.match(html, /<code>\{#sample\}<\/code>/);
+	assert.match(html, /Escaped \{#sample\}/);
+	assert.doesNotMatch(html, /id="sample"|<img|<script|href="javascript:| onclick="/);
+});
+
+test('home labels stay plain text and invalid actions cannot add HTML, links or headings', async () => {
+	const html = await renderMarkdownContent(
+		[
+			'---',
+			'layout: home',
+			'hero:',
+			'  text: "Hello [label](other.md) {#forged}"',
+			'  tagline: |',
+			'    <script>bad()</script>',
+			'    ## Hidden heading',
+			'  image: { src: "data:text/html,test" }',
+			'  actions:',
+			'    - { text: "Start](other.md) [More", link: /guide }',
+			'    - { text: Unsafe, link: "javascript:alert(1)" }',
+			'    - { text: Host, link: "//example.org" }',
+			'    - { text: Break, link: "/example>) [more](other.md" }',
+			'    - { text: " ", link: "/empty" }',
+			'features:',
+			'  - title: "Literal *asterisks*"',
+			'    details: "![image](other.png)"',
+			'---'
+		].join('\n'),
+		testPage,
+		'/manual'
+	);
+	assert.match(html, /Hello \[label\]\(other.md\) \{#forged\}/);
+	assert.match(html, /href="\/manual\/guide"/);
+	assert.equal(html.match(/<a /g).length, 1);
+	assert.equal(html.match(/<h2 /g).length, 1);
+	assert.doesNotMatch(html, /id="forged"|<em>|<img|<script|javascript:|example.org|empty/);
+});
+
+test('malformed, escaped and literal percent markers remain visible', async () => {
+	const html = await renderMarkdownContent(
+		[
+			'## Text %{#middle}% in prose',
+			'## Literal `%{#literal}%`',
+			'## Escaped \\%{#escaped}%',
+			'## Unsafe %{#id" onclick="run()}%',
+			'## Missing %{#end}',
+			'~~~md',
+			'# Fenced %{#sample}%',
+			'~~~'
+		].join('\n'),
+		testPage
+	);
+	assert.equal(html.match(/%\{#/g).length, 6);
+	assert.doesNotMatch(html, /id="(?:middle|literal|escaped|end|sample)"| onclick="/);
+});

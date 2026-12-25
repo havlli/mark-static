@@ -44,7 +44,7 @@ Keys must be unique within a tree. For a nested page use a key like `guides/inst
 
 A string entry uses the same value for its ID and label. Use `dir` to select a different folder, for example `{ id: 'en', dir: 'english' }`. The first folder defaults to `.` and later folders default to their IDs. Keep folder names to one segment. Each version needs a directory for its default language. IDs and folder names start with a letter or digit and may also contain dots, underscores and hyphens. Locale IDs must be valid language tags such as `cs` or `de-AT`.
 
-Enabling `locales` lets slugs keep letters from non-Latin scripts. Existing sites without this setting keep their original slug rules. To preserve an existing mixed-script URL when adding languages, set an explicit `slug` in frontmatter.
+Filenames that would lose all their letters and digits under ASCII slug rules now keep Unicode characters. Mixed-script names keep their previous ASCII URLs unless you enable `locales`. To preserve an existing mixed-script URL when adding languages, set an explicit `slug` in frontmatter.
 
 The interface includes English, German and Czech. The default language uses `site.docsLabel` if set. Other languages fall back to English. Override individual strings with `messages`. The page sets `lang` and infers text direction from the locale. Set `direction` to `rtl` or `ltr` to override it. Without `locales`, the site uses `site.language` or English.
 
@@ -98,10 +98,13 @@ const messages = {
 	openSearch: 'Open search',
 	closeSearch: 'Close search',
 	search: 'Search documentation',
+	loadingSearch: 'Loading search…',
+	searchUnavailable: 'Search could not load. Reopen search to try again.',
 	placeholder: 'Search…',
 	results: 'Search results',
 	available: 'Available pages: {count}',
 	found: 'Results for {query}: {count}',
+	closest: 'Closest matches for {query} ({count})',
 	empty: 'No results found for',
 	close: 'Close',
 	navigate: 'Navigate',
@@ -110,6 +113,7 @@ const messages = {
 	dark: 'Switch to dark mode',
 	skip: 'Skip to content',
 	onThisPage: 'On this page',
+	tabs: 'Example tabs',
 	breadcrumb: 'Breadcrumb',
 	openImage: 'Open image preview',
 	image: 'Image preview',

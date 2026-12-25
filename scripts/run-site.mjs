@@ -99,6 +99,7 @@ export async function runSite(command, args) {
 			...(build
 				? {
 						'out-dir': { type: 'string' },
+						strict: { type: 'boolean' },
 						base: { type: 'string' }
 					}
 				: {
@@ -114,6 +115,7 @@ export async function runSite(command, args) {
 	}
 	const project = await loadProject(values, positionals[0]);
 	const { content, root, config } = project;
+	if (values.strict) config.strict = true;
 	if (command === 'generate') {
 		const { writeContentManifest } = await import('./generate-content.mjs');
 		const { outputFile } = await writeContentManifest({
@@ -129,6 +131,7 @@ export async function runSite(command, args) {
 		const { compileDocs, assertValid } = await import('./compile-docs.mjs');
 		const { manifest, errors, warnings } = await compileDocs({
 			rootDir: root,
+			staticRoot: project.standalone ? undefined : path.join(packageRoot, 'static'),
 			contentDir: content,
 			config,
 			includeDrafts: values['include-drafts']

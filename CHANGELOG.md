@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- Render frontmatter-only Rspress and VitePress homepages, including Zustand's localized actions. Support paired `%{#id}%` heading IDs in translated Markdown.
+- Link to standalone anchors and named admonitions. Synchronize keyed VitePress tabs, check sibling headings within each panel and keep the skip link separate from article bookmarks.
+
+- Pair matching Markdown files and directories in navigation. Preserve both pages when a folder already has a landing page.
+- Add automatic heading aliases for API names, CLI options and punctuation variants. Preserve horizontal rule IDs and use canonical destinations for article links.
+- Resolve links ending in `.html` to published Markdown pages. Support referenced SVGs in an explicit `imageRoot` inside the Markdown folder.
+- Render code groups and Markdown tabs with keyboard navigation, links into panels and readable static fallbacks. Support VitePress, VuePress and static Docusaurus examples.
+- Render titled admonitions, collapsible details and GitHub alerts. Support custom Markdown heading IDs in titles, navigation, link checks and search.
+- Resolve extensionless Markdown links, repository-root paths, explicit HTML anchors and unambiguous heading variants in imported Markdown. Preserve non-Latin filenames that previously became `untitled`.
+- Eliminate duplicate article IDs and use the rendered heading IDs for navigation, search and link validation.
+- Recover joined table rows with explicit anchors and resolve named references to changed API signatures. Use `fragmentAliases` to map missing headings and moved Markdown files to published sections, including links from other pages.
+- Recognize HTML H1s and single opening H2s as page titles. Check repeated headings within each parent section while preserving page-wide anchor IDs.
+- Supply missing page titles by source path with `fallbackTitles`. Imported Markdown stays unchanged and source titles take priority.
+- Use `site.repositoryUrl` to link to GitHub source files outside the documentation folder and to local JavaScript examples. Set `site.repositoryPath` for nested docs.
+- Load referenced root-relative raster images from an optional `imageRoot`. Standalone exports retain the images and local examples needed for link checks.
+- Warn and keep the label as text for missing same-page fragments and repository source links without a GitHub URL. Missing pages, assets and cross-page fragments still fail production builds. Use `build --strict`, `strict: true` or `check` to fail on all warnings.
+
 ## 0.3.0 - 2026-12-24
 
 ### Added

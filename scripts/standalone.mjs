@@ -2,11 +2,11 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { findPackageJSON } from 'node:module';
 import path from 'node:path';
-import { inspect, parseArgs, promisify } from 'node:util';
+import { parseArgs, promisify } from 'node:util';
 import { configureDeployment, deployTargets } from './deploy.mjs';
 import { writeContentManifest, slugify } from './generate-content.mjs';
 import { pluginEntries } from './plugins.mjs';
-import { applyTheme, copyApp, loadProject, normalizeBase } from './project.mjs';
+import { applyTheme, configSource, copyApp, loadProject, normalizeBase } from './project.mjs';
 
 const projectRoot = path.resolve(import.meta.dirname, '..');
 const defaultPackageManager = 'pnpm@10.28.0';
@@ -207,20 +207,6 @@ ${deployNotes[deployTarget]}
 	await fs.writeFile(path.join(targetDir, 'README.md'), contents);
 }
 
-// Snapshot the same JSON-compatible settings as the managed renderer. The
-// standalone config must not import files from the original application.
-async function writeSiteConfig(targetDir, config) {
-	const settings = JSON.parse(JSON.stringify(config));
-	const source = inspect(settings, {
-		depth: null,
-		compact: false,
-		maxArrayLength: null,
-		maxStringLength: null,
-		breakLength: Infinity
-	}).replace(/^ +/gm, (spaces) => '\t'.repeat(spaces.length / 2));
-	await fs.writeFile(path.join(targetDir, 'markstatic.config.js'), `export default ${source};\n`);
-}
-
 async function copySite(targetDir, project) {
 	await applyTheme(targetDir, project);
 	const { collectContentFiles } = await import('./compile-docs.mjs');
@@ -240,10 +226,10 @@ async function copySite(targetDir, project) {
 			if (local) await fs.access(path.join(targetDir, use));
 		}
 	}
-	for (const file of files) {
+	for (const [file, source] of files) {
 		const destination = path.join(targetDir, defaultContentDir, file);
 		await fs.mkdir(path.dirname(destination), { recursive: true });
-		await fs.copyFile(path.join(project.content, file), destination);
+		await fs.copyFile(source, destination);
 	}
 }
 
@@ -262,7 +248,7 @@ export async function createStandalone(
 			{ recursive: true }
 		);
 	}
-	await writeSiteConfig(targetDir, config);
+	await fs.writeFile(path.join(targetDir, 'markstatic.config.js'), configSource(config));
 	const { name: siteName, description = siteName + ' documentation.' } = config.site;
 	await updatePackageJson(targetDir, { packageName, description, project });
 	await writeProjectDotfiles(targetDir);
@@ -318,6 +304,10 @@ export async function eject(args) {
 	await ensureEmptyTarget(output);
 	const target = await resolveTarget(path.resolve(output));
 	const inputs = [project.content, project.themeDir];
+	const { repositoryDirectory, resolveImageRoot } = await import('./compile-docs.mjs');
+	if (project.config.imageRoot !== undefined) {
+		inputs.push(resolveImageRoot(project.content, project.config.imageRoot));
+	}
 	if (pluginEntries(project.config.plugins).some((item) => item.local))
 		inputs.push(path.join(project.root, 'plugins'));
 	if (project.standalone) inputs.push(path.join(project.root, 'static'));
@@ -329,7 +319,16 @@ export async function eject(args) {
 			);
 	}
 
-	const config = { ...project.config, content: { dir: defaultContentDir } };
+	const config = {
+		...project.config,
+		site: { ...project.config.site },
+		content: { dir: defaultContentDir }
+	};
+	// Referenced images now live in static/content. Preserve the remote path
+	// for source links even though the Markdown directory has changed name.
+	delete config.imageRoot;
+	if (config.site.repositoryUrl)
+		config.site.repositoryPath ??= repositoryDirectory(project.content);
 	config.site.basePath = normalizeBase(values.base ?? config.site.basePath);
 	const parent = path.dirname(target);
 	await fs.mkdir(parent, { recursive: true });

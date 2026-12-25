@@ -6,6 +6,7 @@ import { assertValid, compileDocs } from './compile-docs.mjs';
 try {
 	const { manifest, errors, warnings } = await compileDocs({
 		rootDir: path.resolve(import.meta.dirname, '..'),
+		config: siteConfig,
 		contentDir: siteConfig.content?.dir ?? 'static/content'
 	});
 	assertValid([...errors, ...warnings]);

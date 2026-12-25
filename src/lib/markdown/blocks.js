@@ -1,0 +1,193 @@
+// These are block extensions, so examples in fenced or indented code remain literal.
+// Parse child Markdown with the parent lexer to share references and highlighting.
+const container =
+	/^(:{3,})[ \t]*(code-group|tabs|note|tip|info|important|warning|caution|danger|details)(?:[ \t]+(.+)|\[(.+)\])?$/i;
+const tabsTag = /^<(Tabs|code-group)(?:\s[^>]*)?>$/;
+const themeImport = /^import\s+(Tabs|TabItem)\s+from\s+(['"])@theme\/\1\2;?$/;
+
+function attribute(tag, name) {
+	return new RegExp('\\s' + name + '\\s*=\\s*(["\'])(.*?)\\1').exec(tag)?.[2];
+}
+
+function tabMarker(line, tag) {
+	if (tag === 'code-group') {
+		if (!/^<code-block\s[^>]*>$/.test(line)) return;
+		const label = attribute(line, 'title');
+		if (label) return { label, selected: /\sactive(?=\s|>)/.test(line) };
+	} else if (tag === 'Tabs') {
+		if (!/^<TabItem(?:\s[^>]*)?>$/.test(line)) return;
+		const value = attribute(line, 'value');
+		const label = attribute(line, 'label') || value;
+		if (label) return { label, value, selected: /\sdefault(?=\s|>)/.test(line) };
+	} else {
+		const match = /^(?:={2,}|@tab)\s+(.+)$/.exec(line);
+		if (match) return { label: match[1] };
+	}
+}
+
+// Only delimiters at the current depth can close a block or start its next tab.
+// A fence may itself contain a complete example, including the closing delimiter.
+function readBlock(src, opener, kind, tag) {
+	const stack = [tag ? '</' + tag + '>' : opener];
+	const endTab = tag === 'Tabs' ? '</TabItem>' : '</code-block>';
+	const tabs = [];
+	let fence;
+	let start;
+	for (const { 0: raw, index } of src.matchAll(/^.+$/gm)) {
+		if (!index) {
+			start = raw.length + 1;
+			continue;
+		}
+		if (/^(?: {4}|\t)/.test(raw)) continue;
+		const line = raw.trim();
+		const marker = /^(`{3,}|~{3,})/.exec(line)?.[1];
+		if (fence) {
+			if (marker?.startsWith(fence) && line === marker) fence = undefined;
+			continue;
+		}
+		if (marker) {
+			fence = marker;
+			continue;
+		}
+		if (line === stack.at(-1)) {
+			stack.pop();
+			if (stack.length) continue;
+			if (tabs.length && !tag) tabs.at(-1).end = index;
+			if (kind === 'tabs' && (!tabs.length || !tabs.at(-1).end)) return;
+			return { raw: src.slice(0, index + raw.length), body: src.slice(start, index), tabs };
+		}
+		const nested = container.exec(line);
+		if (nested) stack.push(nested[1]);
+		else {
+			const nestedTag = tabsTag.exec(line);
+			if (nestedTag) stack.push('</' + nestedTag[1] + '>');
+		}
+		if (stack.length !== 1 || kind !== 'tabs') continue;
+		const last = tabs.at(-1);
+		if (tag && line === endTab && last && !last.end) {
+			last.end = index;
+			continue;
+		}
+		const tab = tabMarker(line, tag);
+		if (tab) {
+			if (last && !tag) last.end = index;
+			if (last && !last.end) return;
+			tabs.push({ ...tab, start: index + raw.length + 1 });
+		} else if ((!last || last.end) && line) return;
+	}
+}
+
+function blocks(lexer, text) {
+	const top = lexer.state.top;
+	lexer.state.top = true;
+	const tokens = lexer.blockTokens(text);
+	lexer.state.top = top;
+	return tokens;
+}
+
+function codeTab(code, index) {
+	const info = code.lang || '';
+	const label = /\[([^\]]+)\]\s*$/.exec(info)?.[1];
+	code.lang = info.split(/[\s[{]/, 1)[0];
+	return { type: 'panel', label: label || code.lang || String(index + 1), tokens: [code] };
+}
+
+function escape(text) {
+	return text
+		.replaceAll('&', '&amp;')
+		.replaceAll('<', '&lt;')
+		.replaceAll('>', '&gt;')
+		.replaceAll('"', '&quot;');
+}
+
+function notice(kind, title, body, id) {
+	const label = title || kind[0].toUpperCase() + kind.slice(1);
+	const anchor = id ? ` id="${escape(id)}"` : '';
+	if (kind === 'details') return `<details${anchor}><summary>${label}</summary>${body}</details>\n`;
+	return `<div data-ms-notice="${kind}"${anchor}><strong>${label}</strong>\n${body}</div>\n`;
+}
+
+export function renderQuote(token) {
+	const [first, ...rest] = token.tokens;
+	if (first?.type !== 'paragraph') return false;
+	const marker = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|INFO|DANGER)\][ \t]*(?:\n|$)/i;
+	const match = marker.exec(first?.text ?? '');
+	const text = first?.tokens?.[0];
+	if (!match || text?.type !== 'text' || !marker.test(text.text)) return false;
+	const remaining = text.text.replace(marker, '');
+	const tokens = first.tokens.slice(1);
+	if (remaining) tokens.unshift({ ...text, text: remaining });
+	if (tokens.length) rest.unshift({ ...first, tokens });
+	return notice(match[1].toLowerCase(), '', this.parser.parse(rest));
+}
+
+export const docsBlock = {
+	name: 'docsBlock',
+	level: 'block',
+	start(src) {
+		const index = src.search(
+			/\n {0,3}(?=:::|\{#|<(?:Tabs|code-group)[ >]|import (?:Tabs|TabItem) )/
+		);
+		if (index !== -1) return index + 1;
+	},
+	tokenizer(src) {
+		if (!/^ {0,3}(?=:::|<[A-Z]|<code-group[ >]|import\s|\{#)/.test(src)) return;
+		const anchor = /^ {0,3}\{#([\p{L}\p{M}\p{N}_.:-]+)\}[ \t]*(?:\n|$)/u.exec(src);
+		if (anchor)
+			return { type: 'html', raw: anchor[0], text: `<a id="${anchor[1]}"></a>\n`, block: true };
+		// A layout component directly around a group would start an HTML
+		// block that consumes its first code fence. Keep the wrapper separate.
+		const wrapper =
+			/^ {0,3}<([A-Z][\w.-]*)(?:[ \t][^>\n]*)?>[ \t]*\n(?= {0,3}<(?:Tabs|code-group)[ >])/.exec(
+				src
+			);
+		if (wrapper && !/^(?:script|pre|style|textarea)$/i.test(wrapper[1]))
+			return { type: 'html', raw: wrapper[0], text: wrapper[0], block: true };
+		const line = src.split('\n', 1)[0];
+		const opening = line.trim();
+		if (themeImport.test(opening)) return { type: 'space', raw: line };
+		const match = container.exec(opening);
+		const tag = tabsTag.exec(opening)?.[1];
+		if (!match && !tag) return;
+		const kind = tag ? 'tabs' : match[2].toLowerCase();
+		const block = readBlock(src, match?.[1], kind, tag);
+		if (!block) return;
+		const { raw, body, tabs } = block;
+		const token = { type: 'docsBlock', raw, kind };
+		if (kind === 'tabs') {
+			const group = attribute(opening, 'groupId') || /^key:(\S+)$/.exec(match?.[3])?.[1];
+			const defaultValue = attribute(opening, 'defaultValue');
+			const tokens = tabs.map(({ label, value, start, end, selected }) => ({
+				type: 'panel',
+				label,
+				value,
+				selected: defaultValue ? value === defaultValue : selected,
+				tokens: blocks(this.lexer, src.slice(start, end))
+			}));
+			return { ...token, tokens, group };
+		}
+		const tokens = blocks(this.lexer, body);
+		if (kind === 'code-group') {
+			const code = tokens.filter((item) => item.type !== 'space');
+			if (!code.length || code.some((item) => item.type !== 'code')) {
+				return { ...token, kind: 'plain', tokens };
+			}
+			return { ...token, tokens: code.map(codeTab) };
+		}
+		const label = (match[3] || match[4] || '').trim();
+		const suffix = /(?:^|\s+)\{#([\p{L}\p{M}\p{N}_.:-]+)\}$/u.exec(label);
+		const title = this.lexer.inline(label.slice(0, suffix?.index));
+		return { ...token, title, id: suffix?.[1], tokens };
+	},
+	renderer({ kind, group, title, tokens, id }) {
+		if (kind === 'plain') return this.parser.parse(tokens);
+		if (kind !== 'tabs' && kind !== 'code-group')
+			return notice(kind, this.parser.parseInline(title), this.parser.parse(tokens), id);
+
+		const panels = tokens.map(({ label, value, selected, tokens }) => {
+			const active = selected ? ' data-ms-default="true"' : '';
+			return `<div data-ms-panel="${escape(value || label)}"${active}><strong>${escape(label)}</strong>\n${this.parser.parse(tokens)}</div>`;
+		});
+		return `<div data-ms-tabs="${escape(group || '')}">${panels.join('\n')}</div>\n`;
+	}
+};

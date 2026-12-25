@@ -109,7 +109,7 @@ test('fails when sibling folders resolve to the same slug', async () => {
 	);
 });
 
-test('fails when sibling files and folders resolve to the same slug', async () => {
+test('still rejects unrelated names that normalize to the same slug', async () => {
 	const contentDir = await createFixture();
 
 	await writeMarkdown(contentDir, ['Guides', 'API'], '# Directory API');
@@ -119,6 +119,17 @@ test('fails when sibling files and folders resolve to the same slug', async () =
 		() => createContentManifest({ contentDir }),
 		/Duplicate slug "api" below Guides/
 	);
+});
+
+test('requires an unambiguous file and directory pair without explicit slug overrides', async (t) => {
+	const contentDir = await createFixture();
+	t.after(() => fs.rm(contentDir, { recursive: true, force: true }));
+	await writeMarkdownFile(contentDir, ['guide', 'start.md'], '# Start');
+	await writeMarkdownFile(contentDir, ['guide.md'], '---\nslug: guide\n---\n# Explicit');
+	await assert.rejects(createContentManifest({ contentDir }), /Duplicate slug "guide"/);
+	await writeMarkdownFile(contentDir, ['guide.md'], '# Guide');
+	await writeMarkdownFile(contentDir, ['01.guide.md'], '# Also Guide');
+	await assert.rejects(createContentManifest({ contentDir }), /Duplicate slug "guide"/);
 });
 
 test('supports an index or README at the root and inside folders', async (t) => {

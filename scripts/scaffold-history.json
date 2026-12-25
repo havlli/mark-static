@@ -1,12 +1,16 @@
 {
 	"files": {
-		"scripts/check-docs.mjs": ["6fb7df1d95542ae9857c"],
+		"scripts/check-docs.mjs": ["6fb7df1d95542ae9857c", "2e98ad18a598c525b3cb"],
 		"scripts/check-generated.mjs": ["d4e8b413cee960d50d95"],
-		"scripts/generate-content.mjs": ["5b431ca131ac4cb7acf1"],
+		"scripts/compile-docs.mjs": ["75e759f770343e4acc75"],
+		"scripts/generate-content.mjs": ["5b431ca131ac4cb7acf1", "e0756e5222dc87285899"],
 		"src/app.css": ["8f493f682471246a58d6"],
 		"src/app.d.ts": ["1ade2607df55c9a4f3d8"],
 		"src/app.html": ["5b970f73415c6bce4dfe"],
-		"src/lib/markdown/render-content.js": ["6d7f8f708e8b2bfc97fa"],
+		"src/lib/editions.js": ["cd3f09fd55657ed82760"],
+		"src/lib/markdown/metadata.js": ["6ede403dc1305553ba43"],
+		"src/lib/markdown/render-content.js": ["6d7f8f708e8b2bfc97fa", "45b747ee04ac4db4d223"],
+		"src/lib/messages.js": ["068b8392014b6894dbea"],
 		"src/lib/shared/BaseAnchor.svelte": ["c6e303bc50d19586b84a", "f87f72b8507ed32009a7"],
 		"src/lib/shared/sidebar/MenuRail.svelte": ["8057b6ac7a46a3fa162e", "77e65ee400c05203bbab"],
 		"src/lib/shared/sidebar/Sidebar.svelte": ["2a9656b53d05ed80cce5", "7f77ba50927e76746f5c"],
@@ -20,13 +24,25 @@
 		"src/lib/text-utils.js": ["6cf6ce5d3800fafd780b"],
 		"src/routes/+error.svelte": ["4ad9bdbc8e67e7e40481", "9fd9c723343862e85fed"],
 		"src/routes/+layout.js": ["30eec0a0e67c08341a51"],
-		"src/routes/+layout.svelte": ["577ce92371226af96f1a", "756964ebc132271ca3f3"],
+		"src/routes/+layout.svelte": [
+			"577ce92371226af96f1a",
+			"756964ebc132271ca3f3",
+			"321af4fa3f81b0917863"
+		],
 		"src/routes/+page.svelte": ["2b280de3ccfcdbe26812", "5c44db96d57aef4dbb32"],
 		"src/routes/404/+page.svelte": ["f7ebd8c68a8f64d27c57"],
 		"src/routes/DarkModeResolver.svelte": ["e37c9ca90c6f2064d010", "557dfa65e5b1eb0181d4"],
 		"src/routes/Header.svelte": ["3b41172f917855b547d8", "15db5c0da8ab7acb1446"],
-		"src/routes/SearchModal.svelte": ["7ae3b6644e401bd76c24", "627311b41dbfe454d46b"],
-		"src/routes/content/+layout.svelte": ["ee96aeaee9b6de50d3e8", "407978d2fde24ab38a61"],
+		"src/routes/SearchModal.svelte": [
+			"7ae3b6644e401bd76c24",
+			"627311b41dbfe454d46b",
+			"65deba91f7cd074efcbb"
+		],
+		"src/routes/content/+layout.svelte": [
+			"ee96aeaee9b6de50d3e8",
+			"407978d2fde24ab38a61",
+			"fecac9bb513721d270ae"
+		],
 		"src/routes/content/+page.svelte": ["a65974d644244789577a", "41b43572dea566513707"],
 		"src/routes/content/[...slug]/+layout.svelte": ["21b151bd2c524ca43b1b", "22e600133517aae1ec6c"],
 		"src/routes/content/[...slug]/+page.server.js": [
@@ -40,7 +56,7 @@
 		],
 		"src/theme.css": ["48ee63584ed5551e75a4"],
 		"svelte.config.js": ["f9479ce305501306fb80"],
-		"vite-plugin-generate-data.js": ["84ad6213b1733f35693e"],
+		"vite-plugin-generate-data.js": ["84ad6213b1733f35693e", "d6f435dfa0a78c3c1525"],
 		"vite.config.js": ["0524f6a285f43b70908a", "4eb37a7ca1bc92f82e32"]
 	},
 	"dependencies": {

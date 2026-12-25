@@ -1,12 +1,15 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractHeadings, parseMarkdown } from '../src/lib/markdown/metadata.js';
+import { extractMetadata, parseMarkdown } from '../src/lib/markdown/metadata.js';
+import { prepareMarkdown } from '../src/lib/markdown/render-content.js';
+import { createSearchEntry, searchBody } from '../src/lib/search.js';
 import { planEditions } from './editions.mjs';
 import { loadPlugins, runPlugins } from './plugins.mjs';
 import siteConfig from '../markstatic.config.js';
 
 const landingNames = ['content.md', 'index.md', 'readme.md'];
+const staticLandingNames = [...landingNames, ...landingNames.map((name) => name + 'x')];
 const DEFAULT_CONTENT_DIR = siteConfig.content?.dir ?? 'static/content';
 const DEFAULT_OUTPUT_FILE = 'src/lib/generated/content.js';
 
@@ -67,7 +70,7 @@ async function readDirectory({ directories }, directory) {
 
 async function findLanding(context, directory) {
 	const entries = await readDirectory(context, directory);
-	for (const name of landingNames) {
+	for (const name of context.staticMdx ? staticLandingNames : landingNames) {
 		const file = entries.find((entry) => entry.isFile() && entry.name.toLowerCase() === name);
 		if (file) return path.join(directory, file.name);
 	}
@@ -135,22 +138,16 @@ function normalizeFrontmatter(data, sourcePath) {
 	return frontmatter;
 }
 
-function removeCodeBlocks(markdown) {
-	return markdown
-		.replace(/```[\s\S]*?```/g, ' ')
-		.replace(/~~~[\s\S]*?~~~/g, ' ')
-		.replace(/`[^`]*`/g, ' ');
-}
-
-function plainTextFromMarkdown(markdown) {
-	return removeCodeBlocks(markdown)
-		.replace(/!\[[^\]]*]\([^)]*\)/g, ' ')
-		.replace(/\[([^\]]+)]\([^)]*\)/g, '$1')
-		.replace(/^#{1,6}\s+/gm, '')
-		.replace(/<[^>]*>/g, ' ')
-		.replace(/[>*_~`#[\]()-]/g, ' ')
-		.replace(/\s+/g, ' ')
-		.trim();
+function normalizeFallbackTitles(entries = {}) {
+	if (!entries || typeof entries !== 'object' || Array.isArray(entries))
+		throw new Error('fallbackTitles must map Markdown source paths to titles.');
+	const titles = new Map();
+	for (const [source, title] of Object.entries(entries)) {
+		if (typeof title !== 'string' || !title.trim())
+			throw new Error(source + ': fallbackTitles must contain non-empty strings.');
+		titles.set(source, title.trim());
+	}
+	return titles;
 }
 
 async function readDocument(context, file) {
@@ -167,8 +164,9 @@ async function readDocument(context, file) {
 	const document = {
 		body,
 		frontmatter: normalizeFrontmatter(data, source),
-		headings: extractHeadings(body),
-		searchText: plainTextFromMarkdown(body)
+		redirectFrom: data.redirect_from,
+		...extractMetadata(body),
+		fallbackTitle: context.fallbackTitles.get(source)
 	};
 	if (stats) stats.parsed++;
 	documents.set(file, document);
@@ -177,27 +175,39 @@ async function readDocument(context, file) {
 
 async function readNodeDescriptor(context, absolutePath, segment, fallbackOrder, isFile) {
 	const contentPath = isFile ? absolutePath : await findLanding(context, absolutePath);
-	const sourceSegment = isFile ? segment.replace(/\.md$/i, '') : segment;
+	const sourceSegment = isFile ? segment.replace(/\.mdx?$/i, '') : segment;
 	let document = contentPath && (await readDocument(context, contentPath));
 	// A draft landing page can have public children. Keep its metadata private.
-	if (document?.frontmatter.draft && !context.includeDrafts) document = null;
-	const { frontmatter = {}, headings = [], body, searchText } = document ?? {};
+	if (document?.frontmatter.draft && !context.includeDrafts) {
+		// An off-site fallback must not silently forward a draft's clean URL.
+		const source = toPosixPath(path.relative(context.contentRoot, contentPath));
+		context.draftPaths?.add(source.replace(/\.mdx?$/i, ''));
+		if (!isFile) context.draftPaths?.add(path.posix.dirname(source));
+		document = null;
+	}
+	const { frontmatter = {}, markdownTitle, htmlTitle } = document ?? {};
+	// A site-wide HTML banner is a real H1, but reusing it for every navigation
+	// entry would hide the individual page names.
 	const title =
 		frontmatter.title ||
-		headings.find((heading) => heading.depth === 1)?.title ||
+		markdownTitle ||
+		(htmlTitle !== context.bannerTitle && htmlTitle) ||
+		document?.fallbackTitle ||
 		titleFromSegment(sourceSegment);
 	const order = frontmatter.order ?? orderFromSegment(sourceSegment, fallbackOrder);
-	const slug = slugify(frontmatter.slug || sourceSegment, context.unicodeSlugs).normalize('NFC');
+	const segmentName = frontmatter.slug || sourceSegment;
+	// Preserve existing mixed-script URLs, but never discard the entire filename.
+	const unicode =
+		context.unicodeSlugs || !/[a-z0-9]/i.test(stripOrderPrefix(segmentName).normalize('NFKD'));
+	const slug = slugify(segmentName, unicode).normalize('NFC');
 
 	return {
 		absolutePath,
 		assetPath: isFile ? path.dirname(absolutePath) : absolutePath,
-		body,
+		document,
 		contentPath,
 		frontmatter,
-		headings,
 		hasContent: Boolean(document),
-		searchText,
 		isFile,
 		order,
 		segment,
@@ -215,7 +225,10 @@ async function readChildDescriptors(context, absolutePath, landing) {
 		if (entry.name.startsWith('.') || entry.name === 'node_modules' || excluded.has(file))
 			return false;
 		if (entry.isDirectory()) return true;
-		return entry.isFile() && /\.md$/i.test(entry.name) && file !== landing;
+		if (!entry.isFile()) return false;
+		const mdx = /\.mdx$/i.test(entry.name);
+		if (mdx && context.stats) context.stats.mdxFiles = (context.stats.mdxFiles ?? 0) + 1;
+		return file !== landing && (/\.md$/i.test(entry.name) || (mdx && context.staticMdx));
 	});
 	const descriptors = await Promise.all(
 		pageEntries.map((entry, index) =>
@@ -229,45 +242,48 @@ async function readChildDescriptors(context, absolutePath, landing) {
 		)
 	);
 
-	return descriptors
-		.filter((item) => !item.isFile || item.hasContent)
-		.sort((a, b) => a.order - b.order || collator.compare(a.title, b.title));
-}
-
-function assertUniqueSiblingSlugs(descriptors, parentPath) {
-	const seen = new Map();
-
-	for (const descriptor of descriptors) {
-		if (seen.has(descriptor.slug)) {
-			throw new Error(
-				`Duplicate slug "${descriptor.slug}" below ${parentPath}: "${seen.get(
-					descriptor.slug
-				)}" and "${descriptor.segment}"`
-			);
-		}
-		seen.set(descriptor.slug, descriptor.segment);
+	const groups = new Map();
+	for (const item of descriptors) {
+		if (item.isFile && !item.hasContent) continue;
+		if (!groups.has(item.slug)) groups.set(item.slug, []);
+		groups.get(item.slug).push(item);
 	}
-}
-
-function createSearchEntry(page) {
-	const breadcrumb = page.breadcrumb.map((item) => item.title);
-
-	return {
-		id: page.id,
-		edition: page.edition,
-		title: page.title,
-		section: breadcrumb[0] || page.title,
-		category: breadcrumb.length > 1 ? breadcrumb[breadcrumb.length - 2] : '',
-		subcategory: page.title,
-		breadcrumb,
-		description: page.description,
-		tags: page.tags,
-		route: page.route,
-		headings: page.headings,
-		searchText: [breadcrumb.join(' '), page.description, page.tags.join(' '), page.searchText]
-			.filter(Boolean)
-			.join(' ')
-	};
+	const children = [];
+	const reserved = new Set(groups.keys());
+	for (const [slug, group] of groups) {
+		if (group.length === 1) {
+			children.push(group[0]);
+			continue;
+		}
+		const file = group.find((item) => item.isFile);
+		const folder = group.find((item) => !item.isFile);
+		// Pair a matching filename and directory only. Explicit overrides and
+		// unrelated names that happen to slugify alike still need author input.
+		if (
+			group.length !== 2 ||
+			!file ||
+			!folder ||
+			file.frontmatter.slug ||
+			folder.frontmatter.slug ||
+			file.sourceSegment.toLowerCase() !== folder.segment.toLowerCase()
+		) {
+			const parent = toPosixPath(path.relative(context.contentRoot, absolutePath)) || absolutePath;
+			const names = group.map((item) => `"${item.segment}"`).join(' and ');
+			throw new Error(`Duplicate slug "${slug}" below ${parent}: ${names}`);
+		}
+		if (!folder.hasContent) {
+			// Walk the folder, but keep the file's metadata and relative asset base.
+			children.push({ ...file, isFile: false, absolutePath: folder.absolutePath });
+		} else {
+			// Keep the directory landing and its descendants at their original URLs.
+			// Reserve every sibling before assigning a URL to the second page.
+			let alternative = slug + '-overview';
+			for (let i = 2; reserved.has(alternative); i++) alternative = slug + '-overview-' + i;
+			reserved.add(alternative);
+			children.push(folder, { ...file, slug: alternative });
+		}
+	}
+	return children.sort((a, b) => a.order - b.order || collator.compare(a.title, b.title));
 }
 
 function findFirstPageRoute(node) {
@@ -320,7 +336,16 @@ async function readNavigationNode(descriptor, context, parent) {
 	};
 
 	if (isPageIncluded) {
-		const { headings } = descriptor;
+		// Prepare only published pages. The link checker and search share the
+		// sanitized DOM and the same incremental cache.
+		const { document } = descriptor;
+		const { body } = document;
+		const previous = context.rendered?.get(sourceContentPath);
+		const allowAlias = (alias) =>
+			!Object.hasOwn(context.fragmentAliases, sourceContentPath + '#' + alias);
+		const prepared =
+			previous?.body === body ? previous : { body, ...(await prepareMarkdown(body, allowAlias)) };
+		context.prepared?.set(sourceContentPath, prepared);
 		const page = {
 			edition: prefix,
 			translationKey: descriptor.frontmatter.translationKey || nextSlugSegments.join('/') || '/',
@@ -336,8 +361,8 @@ async function readNavigationNode(descriptor, context, parent) {
 			contentFile: `/content/${encodedContentPath}`,
 			order: descriptor.order,
 			breadcrumb,
-			headings,
-			searchText: descriptor.searchText,
+			headings: prepared.headings,
+			searchText: searchBody(prepared.sections),
 			frontmatter: descriptor.frontmatter
 		};
 
@@ -352,13 +377,13 @@ async function readNavigationNode(descriptor, context, parent) {
 		context.keys?.set(page.translationKey, sourceContentPath);
 		await runPlugins(context, 'validatePage', page, sourceContentPath);
 		context.pages.push(page);
-		context.bodies?.set(route, descriptor.body);
+		context.searchIndex.push(createSearchEntry(page, prepared.sections));
+		context.documentsByRoute?.set(route, descriptor.document);
 	}
 
 	const childDescriptors = descriptor.isFile
 		? []
 		: await readChildDescriptors(context, descriptor.absolutePath, descriptor.contentPath);
-	assertUniqueSiblingSlugs(childDescriptors, sourcePath || context.contentRoot);
 
 	for (const childDescriptor of childDescriptors) {
 		const child = await readNavigationNode(childDescriptor, context, {
@@ -383,6 +408,8 @@ export async function createContentManifest(options = {}) {
 	}
 
 	const config = options.config ?? siteConfig;
+	if (config.staticMdx !== undefined && typeof config.staticMdx !== 'boolean')
+		throw new Error('staticMdx must be true or false.');
 	const { editions: planned, excluded } = await planEditions(
 		config,
 		contentRoot,
@@ -391,13 +418,20 @@ export async function createContentManifest(options = {}) {
 	const context = {
 		contentRoot,
 		excluded,
+		staticMdx: config.staticMdx,
+		draftPaths: options.draftPaths,
+		fallbackTitles: normalizeFallbackTitles(config.fallbackTitles),
+		fragmentAliases: config.fragmentAliases ?? {},
 		unicodeSlugs: Boolean(config.locales),
 		plugins: await loadPlugins(config.plugins, options.pluginRoot ?? projectRoot),
 		includeDrafts,
 		directories: options.cache?.directories ?? new Map(),
 		documents: options.cache?.documents ?? new Map(),
 		stats: options.stats,
-		bodies: options.bodies,
+		documentsByRoute: options.documentsByRoute,
+		rendered: options.cache?.rendered,
+		prepared: options.prepared,
+		searchIndex: [],
 		pages: []
 	};
 
@@ -408,13 +442,13 @@ export async function createContentManifest(options = {}) {
 		context.keys = config.locales || config.versions ? new Map() : null;
 		const start = context.pages.length;
 		const landing = await findLanding(context, root);
+		context.bannerTitle = undefined;
+		const home =
+			landing && (await readNodeDescriptor(context, landing, path.basename(landing), 0, true));
+		context.bannerTitle = home?.document?.htmlTitle;
 		const rootDescriptors = await readChildDescriptors(context, root, landing);
-		assertUniqueSiblingSlugs(rootDescriptors, root);
 
-		if (landing) {
-			const home = await readNodeDescriptor(context, landing, path.basename(landing), 0, true);
-			rootDescriptors.unshift({ ...home, home: true });
-		}
+		if (home) rootDescriptors.unshift({ ...home, home: true });
 		const navigation = [];
 		for (const descriptor of rootDescriptors) {
 			const node = await readNavigationNode(descriptor, context, {
@@ -427,7 +461,11 @@ export async function createContentManifest(options = {}) {
 		if (context.pages.length > start) {
 			editions.push({ ...edition, navigation, firstPageRoute: context.pages[start].route });
 		} else if (!edition.prefix) {
-			throw new Error('No Markdown content pages were found in ' + root);
+			const hint =
+				!config.staticMdx && context.stats?.mdxFiles
+					? '. Set staticMdx to true or run mark-static import with --static-mdx to include MDX files.'
+					: '';
+			throw new Error('No Markdown content pages were found in ' + root + hint);
 		}
 	}
 
@@ -451,7 +489,7 @@ export async function createContentManifest(options = {}) {
 		editions,
 		navigation: editions[0].navigation,
 		pages: context.pages,
-		searchIndex: context.pages.map(createSearchEntry)
+		searchIndex: context.searchIndex
 	};
 }
 

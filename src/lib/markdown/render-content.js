@@ -1,32 +1,16 @@
-import { Marked, Renderer } from 'marked';
+import { Marked, Tokenizer } from 'marked';
 import { markedHighlight } from 'marked-highlight';
 import hljs from 'highlight.js';
 import { parseDocument } from 'htmlparser2';
-import { findAll } from 'domutils';
+import { findAll, innerText, nextElementSibling, prepend } from 'domutils';
 import { render } from 'dom-serializer';
 import sanitizeHtml from 'sanitize-html';
-import GithubSlugger from 'github-slugger';
-import { headingTitle, parseMarkdown } from './metadata.js';
+import GithubSlugger, { slug } from 'github-slugger';
+import { headingTitle, parseMarkdown, splitHeading } from './metadata.js';
+import { docsBlock, renderQuote } from './blocks.js';
 
 export function isExternalUrl(url) {
 	return /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(url);
-}
-
-function rewriteResources(html, resolveResource) {
-	const document = parseDocument(html);
-	const resources = findAll(
-		(element) => element.attribs && (element.attribs.src || element.attribs.href),
-		document.children
-	);
-
-	for (const { attribs } of resources) {
-		const key = attribs.src ? 'src' : 'href';
-		const url = attribs[key];
-		if (key === 'src') attribs.loading = 'lazy';
-		attribs[key] = resolveResource(url, key, attribs);
-	}
-
-	return render(document);
 }
 
 const sanitizeRenderedMarkdown = (html) =>
@@ -54,7 +38,7 @@ const sanitizeRenderedMarkdown = (html) =>
 		]),
 		allowedAttributes: {
 			...sanitizeHtml.defaults.allowedAttributes,
-			a: ['href', 'name', 'target', 'rel', 'title'],
+			a: ['href', 'id', 'name', 'target', 'rel', 'title'],
 			code: ['class'],
 			h1: ['id'],
 			h2: ['id'],
@@ -62,9 +46,12 @@ const sanitizeRenderedMarkdown = (html) =>
 			h4: ['id'],
 			h5: ['id'],
 			h6: ['id'],
+			hr: ['id'],
+			details: ['id'],
 			img: ['src', 'alt', 'title', 'width', 'height', 'loading'],
 			pre: ['class'],
-			span: ['class'],
+			span: ['class', 'id'],
+			div: ['id', 'data-ms-notice', 'data-ms-tabs', 'data-ms-panel', 'data-ms-default'],
 			td: ['align'],
 			th: ['align']
 		},
@@ -88,32 +75,288 @@ const sanitizeRenderedMarkdown = (html) =>
 		}
 	});
 
-const createRenderer = () => {
-	const renderer = new Renderer();
-	const slugger = new GithubSlugger();
+// GFM discards cells beyond the header width. Recover a missing newline only
+// when every complete row starts with an explicit anchor in its first cell.
+function splitJoinedRows(line, width) {
+	const row = line.trim();
+	if (!row.startsWith('|') || !row.endsWith('|')) return line;
+	// Mask escaped characters without shifting the original cell boundaries.
+	const pipes = Array.from(row.replace(/\\./g, '  ').matchAll(/\|/g), (match) => match.index);
+	const cells = pipes.length - 1;
+	if (cells <= width || cells % width || pipes.at(-1) !== row.length - 1) return line;
+	const rows = [];
+	for (let i = 0; i < cells; i += width) {
+		const part = row.slice(pipes[i], pipes[i + width] + 1);
+		if (!/^\|\s*<a\s+(?:id|name)=/i.test(part)) return line;
+		rows.push(part);
+	}
+	return rows.join('\n');
+}
 
-	renderer.heading = function ({ tokens, depth }) {
-		const title = headingTitle(tokens);
-		const id = slugger.slug(title);
-		return `<h${depth} id="${id}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
-	};
-
-	return renderer;
-};
-
-const marked = new Marked(
-	markedHighlight({
-		langPrefix: 'hljs language-',
-		highlight(code, lang) {
-			const language = hljs.getLanguage(lang) ? lang : 'plaintext';
-			return hljs.highlight(code, { language }).value;
+class DocsTokenizer extends Tokenizer {
+	table(src) {
+		const table = super.table(src);
+		if (!table || table.header.length < 2 || !/<a\s/i.test(table.raw)) return table;
+		const lines = table.raw.split('\n');
+		for (let i = 2; i < lines.length; i++) {
+			lines[i] = splitJoinedRows(lines[i], table.header.length);
 		}
-	})
-);
+		const fixed = lines.join('\n');
+		if (fixed === table.raw) return table;
+		// Let Marked tokenize the recovered cells with this document's links.
+		// The lexer still needs to consume exactly the original source length.
+		const repaired = super.table(fixed);
+		if (repaired?.raw === fixed) table.rows = repaired.rows;
+		return table;
+	}
+}
+
+const highlight = markedHighlight({
+	langPrefix: 'hljs language-',
+	highlight(code, lang) {
+		const language = hljs.getLanguage(lang) ? lang : 'plaintext';
+		return hljs.highlight(code, { language }).value;
+	}
+});
+
+function createParser() {
+	const slugger = new GithubSlugger();
+	const explicit = new Set();
+	return new Marked(highlight, {
+		extensions: [docsBlock, { name: 'blockquote', renderer: renderQuote }],
+		walkTokens(token) {
+			if (token.type !== 'heading') return;
+			const { id, tokens } = splitHeading(token);
+			if (!id) return;
+			token.id = id;
+			token.tokens = tokens;
+			explicit.add(id);
+		},
+		renderer: {
+			heading({ tokens, depth, id }) {
+				if (!id) {
+					const title = headingTitle(tokens);
+					do id = slugger.slug(title);
+					while (explicit.has(id));
+				}
+				return `<h${depth} id="${id}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
+			}
+		}
+	});
+}
+
+const spacing = new Set(['br', 'p', 'div', 'li', 'blockquote', 'th', 'td', 'tr', 'hr', 'summary']);
+const clean = (text) => text.replace(/\s+/g, ' ').trim();
+const isHeading = (tag) => /^h[1-6]$/.test(tag.name);
+
+function emptyAnchor(tag) {
+	return tag.name === 'a' && !tag.attribs.href && !tag.children.length;
+}
+
+// An explicit anchor next to its heading often repeats the generated slug.
+// Elsewhere the same ID can refer to a different section. Keep the first
+// destination and never borrow a later heading's slug or a legacy name.
+function deduplicateIds(elements) {
+	const reserved = new Set();
+	for (const { attribs } of elements) {
+		if (attribs.id) reserved.add(attribs.id);
+		if (attribs.name) reserved.add(attribs.name);
+	}
+	const owners = new Map();
+	const counters = new Map();
+	for (const tag of elements) {
+		const { id } = tag.attribs;
+		if (!id) continue;
+		const first = owners.get(id);
+		if (!first) {
+			owners.set(id, tag);
+			continue;
+		}
+		if (emptyAnchor(tag)) {
+			delete tag.attribs.id;
+			continue;
+		}
+		if (emptyAnchor(first) && isHeading(tag)) {
+			const parent = first.parent;
+			const block = parent.name === 'p' && parent.children.length === 1 ? parent : first;
+			if (nextElementSibling(block) === tag) {
+				delete first.attribs.id;
+				owners.set(id, tag);
+				continue;
+			}
+		}
+		let next = counters.get(id) ?? 1;
+		while (reserved.has(id + '-' + next)) next++;
+		tag.attribs.id = id + '-' + next;
+		reserved.add(tag.attribs.id);
+		counters.set(id, next + 1);
+	}
+}
+
+// Use the reader's actual text and destinations, including named API table
+// entries. Keep code examples separate so a mention can't outrank a definition.
+function indexSections(document) {
+	const sections = [];
+	const headings = [];
+	const headingGroups = [[]];
+	let section;
+	function start(id = '', title = '') {
+		section = { id, title, text: '', code: '' };
+		sections.push(section);
+	}
+	function visit(node, group) {
+		if (node.type === 'text') {
+			section.text += node.data;
+			return;
+		}
+		if (node.type !== 'tag') return;
+		const { name, attribs, children } = node;
+		if (attribs['data-ms-panel'] && children[0]?.name === 'strong') {
+			// A match in a non-default example must open that panel. Resume
+			// indexing the surrounding section after the tab group.
+			const parent = section;
+			start(attribs.id, clean(innerText(children[0])));
+			// Different tabs can use the same subheadings. IDs stay page-wide.
+			const panel = [];
+			headingGroups.push(panel);
+			for (const child of children.slice(1)) visit(child, panel);
+			section = parent;
+			return;
+		}
+		if (name === 'pre') {
+			section.code += ' ' + innerText(node);
+			section.text += ' ';
+			return;
+		}
+		const id = attribs.id || attribs.name;
+		if (isHeading(node) || (name === 'a' && id && !attribs.href)) {
+			const title = clean(innerText(node));
+			if (isHeading(node) && id && title) {
+				const heading = { depth: Number(name[1]), id, title };
+				headings.push(heading);
+				group.push(heading);
+			}
+			if (title) start(id, title);
+			return;
+		}
+		if (spacing.has(name)) section.text += ' ';
+		for (const child of children) visit(child, group);
+		if (spacing.has(name)) section.text += ' ';
+	}
+	start();
+	for (const child of document.children) visit(child, headingGroups[0]);
+	for (const item of sections) {
+		item.text = clean(item.text);
+		item.code = clean(item.code);
+	}
+	return {
+		headings,
+		headingGroups,
+		sections: sections.filter((item) => item.title || item.text || item.code)
+	};
+}
+
+const aliasMarker = parseDocument('<span class="ms-heading-alias"></span>').children[0];
+
+// Other generators turn punctuation into separators (vi.fn → vi-fn) and
+// strip leading dashes from CLI options. Only alias a unique, visible heading.
+// Keep real IDs and legacy names reserved, including case-only variations.
+function headingAliases(elements, anchors, headings, allowAlias) {
+	const reserved = new Set(Array.from(anchors, (id) => id.toLowerCase()));
+	const aliases = new Map();
+	const roots = headings.filter((heading) => heading.depth === 1);
+	const namespace = roots.length === 1 && roots[0].title.toLowerCase();
+	for (const { id, title } of headings) {
+		const lower = title.toLowerCase();
+		const separated = lower.replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+		const candidates = [slug(title), separated, id.toLowerCase().replace(/-+/g, '-')];
+		// On the Vi page, vi.fn can also be linked as #fn. Do not drop a
+		// qualifier from arbitrary prose or from a different namespace.
+		const member = /^([\w$]+(?:\.[\w$]+)*)\.([a-z_$][\w$]*)$/.exec(lower);
+		if (member && member[1] === namespace) candidates.push(member[2]);
+		for (const alias of candidates) {
+			if (!alias || reserved.has(alias) || !allowAlias(alias)) continue;
+			if (aliases.has(alias) && aliases.get(alias) !== id) aliases.set(alias, null);
+			else aliases.set(alias, id);
+		}
+	}
+	// Bookmarks can reach these anchors without JavaScript. Keep the canonical
+	// IDs on the headings themselves for search, navigation and rewritten links.
+	const nodes = new Map(elements.filter(isHeading).map((tag) => [tag.attribs.id, tag]));
+	for (const [alias, id] of aliases) {
+		if (!id) {
+			aliases.delete(alias);
+			continue;
+		}
+		const marker = aliasMarker.cloneNode();
+		marker.attribs.id = alias;
+		prepend(nodes.get(id), marker);
+	}
+	return aliases;
+}
+
+// Index the sanitized DOM so code samples and stripped tags cannot satisfy links.
+// The compiler needs all destinations before it can rewrite the first link.
+export async function prepareMarkdown(body, allowAlias = () => true) {
+	const html = await createParser().parse(body, {
+		tokenizer: new DocsTokenizer()
+	});
+	const document = parseDocument(sanitizeRenderedMarkdown(html));
+	const anchors = new Set();
+	const elements = findAll(
+		({ attribs }) =>
+			attribs.id || attribs.name || attribs.src || attribs.href || attribs['data-ms-panel'],
+		document.children
+	);
+	deduplicateIds(elements);
+	const links = elements.filter(({ attribs }) => {
+		if (attribs.id) anchors.add(attribs.id);
+		if (attribs.name) anchors.add(attribs.name);
+		return attribs.src || attribs.href;
+	});
+	let panel = 0;
+	for (const { attribs } of elements) {
+		if (!attribs['data-ms-panel'] || attribs.id) continue;
+		do attribs.id = 'ms-panel-' + ++panel;
+		while (anchors.has(attribs.id));
+		anchors.add(attribs.id);
+	}
+	const resources = links.map(({ attribs }) => {
+		const key = attribs.src ? 'src' : 'href';
+		if (key === 'src') attribs.loading = 'lazy';
+		return { key, url: attribs[key], attribs };
+	});
+	const { headings, headingGroups, sections } = indexSections(document);
+	return {
+		anchors,
+		headings,
+		headingGroups,
+		sections,
+		aliases: headingAliases(elements, anchors, headings, allowAlias),
+		resources,
+		render(urls, fallbackAlts) {
+			for (const [i, url] of urls.entries()) {
+				const { key, attribs, url: original } = resources[i];
+				if (key === 'src' && !attribs.alt?.trim() && fallbackAlts?.has(original))
+					attribs.alt = fallbackAlts.get(original);
+				if (url === null) {
+					// Keep the text and any anchor destination without a dead hyperlink.
+					delete attribs.href;
+					if (!attribs.name) links[i].name = 'span';
+				} else {
+					attribs[key] = url;
+				}
+			}
+			return render(document);
+		}
+	};
+}
 
 export async function renderMarkdownBody(body, resolveResource) {
-	const html = await marked.parse(body, { renderer: createRenderer() });
-	return rewriteResources(sanitizeRenderedMarkdown(html), resolveResource);
+	const prepared = await prepareMarkdown(body);
+	return prepared.render(
+		prepared.resources.map(({ url, key, attribs }) => resolveResource(url, key, attribs))
+	);
 }
 
 export async function renderMarkdownContent(markdown, page, basePath = '') {

@@ -66,6 +66,17 @@ export const contentManifest = {
                   "children": []
                 },
                 {
+                  "id": "info/about-project/markdown-extensions",
+                  "title": "Markdown extensions",
+                  "slug": "markdown-extensions",
+                  "slugPath": "info/about-project/markdown-extensions",
+                  "sourcePath": "1.Info/1.About-Project/Markdown-Extensions",
+                  "order": 3.5,
+                  "route": "/content/info/about-project/markdown-extensions",
+                  "firstPageRoute": "/content/info/about-project/markdown-extensions",
+                  "children": []
+                },
+                {
                   "id": "info/about-project/configuration-and-theming",
                   "title": "Configuration and Theming",
                   "slug": "configuration-and-theming",
@@ -600,7 +611,7 @@ export const contentManifest = {
           "title": "Where to Go Next"
         }
       ],
-      "searchText": "Overview mark static turns Markdown into a searchable static documentation site. Start with an existing folder and Node.js 22.17 or newer. The preview reloads as you edit. The build writes a static site to . Install as a development dependency to pin the renderer in your project's lockfile. You can set up deployment at any time. To own the full SvelteKit app, export your current site or run in an empty directory for a fresh scaffold. What Gets Generated A scaffolded site includes the application template, starter content, project config, lockfile, and deployment files for the selected target. Generator only files are removed from the new project, so users do not inherit the scaffold CLI, demo content, test suite, or package publishing metadata. Common generated files: for site name, description, base path, content directory, and theme options. for Markdown files, folder landing pages, and page assets. for project specific design token overrides. and for reproducible pnpm installs. , , or depending on the selected deployment target. Core Features One command scaffold : Run or create a new directory with , with optional setup. Flexible Markdown structure : Use direct pages, folder files, or legacy page folders. Generated navigation and search : Content structure produces the sidebar, breadcrumbs, page metadata, and search index. Stable slugs : Numeric ordering prefixes are stripped, names are normalized, and sibling route collisions fail generation. Safe Markdown rendering : Markdown is rendered with heading IDs, syntax highlighting, asset URL rewriting, and sanitized HTML. Accessible UI : Search, mobile navigation, active page state, and image previews are keyboard and screen reader aware. Static deployment : Builds to plain static files for GitHub Pages, Netlify, Vercel, or any static host. Where to Go Next Create a Site Content Structure Configuration and Theming Versions, Languages and Plugins",
+      "searchText": "Overview mark-static turns Markdown into a searchable static documentation site. Start with an existing folder and Node.js 22.17 or newer. The preview reloads as you edit. The build writes a static site to build/. Install mark-static as a development dependency to pin the renderer in your project's lockfile. You can set up deployment at any time. To own the full SvelteKit app, export your current site or run pnpm dlx mark-static@latest init in an empty directory for a fresh scaffold. npx mark-static dev ./docs npx mark-static build ./docs What Gets Generated A scaffolded site includes the application template, starter content, project config, lockfile, and deployment files for the selected target. Generator-only files are removed from the new project, so users do not inherit the scaffold CLI, demo content, test suite, or package publishing metadata. Common generated files: markstatic.config.js for site name, description, base path, content directory, and theme options. static/content for Markdown files, folder landing pages, and page assets. src/custom-theme.css for project-specific design token overrides. pnpm-lock.yaml and .npmrc for reproducible pnpm installs. .github/workflows/deploy.yml, netlify.toml, or vercel.json depending on the selected deployment target. Core Features One-command scaffold: Run pnpm dlx mark-static@latest init or create a new directory with pnpm dlx mark-static@latest my-docs, with optional --install --git --git-commit setup. Flexible Markdown structure: Use direct .md pages, folder index.md files, or legacy content.md page folders. Generated navigation and search: Content structure produces the sidebar, breadcrumbs, page metadata, and search index. Stable slugs: Numeric ordering prefixes are stripped, names are normalized, and sibling route collisions fail generation. Safe Markdown rendering: Markdown is rendered with heading IDs, syntax highlighting, asset URL rewriting, and sanitized HTML. Accessible UI: Search, mobile navigation, active page state, and image previews are keyboard and screen-reader aware. Static deployment: Builds to plain static files for GitHub Pages, Netlify, Vercel, or any static host. Where to Go Next Create a Site Content Structure Configuration and Theming Versions, Languages and Plugins",
       "frontmatter": {
         "title": "Overview",
         "description": "What mark-static generates and how the documentation workflow is structured.",
@@ -685,7 +696,7 @@ export const contentManifest = {
           "title": "Local Repository Development"
         }
       ],
-      "searchText": "Create a Site Start with Markdown Use Node.js 22.17 or newer. Run these commands from the parent of your Markdown folder. The preview uses a temporary application directory. The source files stay where they are. Publish on a static host. For a deployment under , use . Select a different output directory with . The dev server reuses parsed Markdown and rendered pages between edits. It updates navigation and search, checks links and refreshes the preview. Use to validate your content before building. Upgrade a standalone site From the root of an existing pnpm scaffold, inspect the migration plan and preview the packaged renderer. The plan is read only. The preview loads your content, config, static assets and custom CSS. Check any reported Svelte, Vite or script changes. Your original source stays on disk. Move custom UI into theme overrides to use it with the managed renderer. Stop the preview, then run . Add only after reviewing reported changes. The CLI installs the renderer and verifies a production build. Continue using , and . Keep the local backup to undo the switch with . Rollback preserves content edits and stops if the package or lockfile has changed since migration. Once you are happy with the switch, commit your package and lockfile. Upgrade the renderer later with . Export your current site To maintain your own SvelteKit app, export the site to a new or empty directory outside your Markdown and theme directories. The original project stays in place. The copy has its own dependencies and lockfile. Edit Markdown and referenced assets in , settings in and exported overrides in . The copy includes draft sources and draft assets. They stay out of the default production build. Review the source before sharing it. Use to choose another folder. The equivalent command accepts a source folder and . Set up deployment Run setup at the repository root. Preview the configuration before writing it. creates . Select GitHub Actions as your Pages source. The workflow runs on pushes to or on manual dispatch and reads the deployment path from GitHub. creates . Connect the repository in Netlify. creates . Import the repository in Vercel and select Node.js 24. prints a build command. Publish the resulting directory on any static host. Setup writes only the selected provider file. If you have an existing file, use to inspect any differences. Standalone projects use their build script. Managed sites use the local CLI or a version pinned command. To select a different content directory or deployment path, use a command such as . Scaffold a standalone app To own and customize the application source, use pnpm 10 in an empty directory. scaffolds into the current empty directory. To create a new directory instead, pass the directory name: The CLI asks for the site name, description, content preset, theme preset, background style, deployment target, and optional setup actions. It then shows a project summary before writing files. For repeatable setup, pass the choices as flags: Add when you want the CLI to install dependencies, initialize a local Git repository, and create the first commit before it exits: Start the Generated Site After scaffolding: The generated project is a normal private SvelteKit project. It includes , , docs validation, static build scripts, and only the content preset you selected. CLI Choices Content presets: : one starter page. : a small guide and reference tree. : a compact API reference starter. Theme presets: : default documentation theme. : green accent preset. : neutral monochrome preset. Background options: : soft radial background. : subtle documentation grid. : no decorative background. Deployment targets: : writes a first party GitHub Pages artifact workflow and sets the base path to the package name. : writes . : writes . : writes plain static hosting defaults. Post scaffold actions: : runs in the generated project. : skips dependency installation. : runs in the generated project. : skips Git initialization. : creates an initial commit after Git initialization. : skips initial commit creation. Local Repository Development When working from this repository instead of a published package: The local helper uses the same scaffold code as the package CLI.",
+      "searchText": "Create a Site Start with Markdown Use Node.js 22.17 or newer. Run these commands from the parent of your Markdown folder. The preview uses a temporary application directory. The source files stay where they are. Publish build/ on a static host. For a deployment under /my-docs, use --base /my-docs. Select a different output directory with --out-dir site. The dev server reuses parsed Markdown and rendered pages between edits. It updates navigation and search, checks links and refreshes the preview. Use npx mark-static check to validate your content before building. npx mark-static dev ./docs npx mark-static build ./docs Upgrade a standalone site From the root of an existing pnpm scaffold, inspect the migration plan and preview the packaged renderer. The plan is read-only. The preview loads your content, config, static assets and custom CSS. Check any reported Svelte, Vite or script changes. Your original source stays on disk. Move custom UI into theme overrides to use it with the managed renderer. Stop the preview, then run pnpm dlx mark-static@latest migrate --apply. Add --accept-customizations only after reviewing reported changes. The CLI installs the renderer and verifies a production build. Continue using pnpm dev, pnpm docs:check and pnpm build. Keep the local .mark-static-migration/ backup to undo the switch with pnpm exec mark-static migrate --rollback. Rollback preserves content edits and stops if the package or lockfile has changed since migration. Once you are happy with the switch, commit your package and lockfile. Upgrade the renderer later with pnpm add -D -E mark-static@latest. pnpm dlx mark-static@latest migrate pnpm dlx mark-static@latest preview --legacy Export your current site To maintain your own SvelteKit app, export the site to a new or empty directory outside your Markdown and theme directories. The original project stays in place. The copy has its own dependencies and lockfile. Edit Markdown and referenced assets in static/content/, settings in markstatic.config.js and exported overrides in src/lib/theme/. The copy includes draft sources and draft assets. They stay out of the default production build. Review the source before sharing it. Use --from ./handbook to choose another folder. The equivalent export command accepts a source folder and --out-dir. npx mark-static eject ../docs-app cd ../docs-app pnpm install --frozen-lockfile pnpm docs:check pnpm build npx mark-static export ./handbook --out-dir ../handbook-app --deploy netlify Set up deployment Run setup at the repository root. Preview the configuration before writing it. github-pages creates .github/workflows/deploy.yml. Select GitHub Actions as your Pages source. The workflow runs on pushes to main or on manual dispatch and reads the deployment path from GitHub. netlify creates netlify.toml. Connect the repository in Netlify. vercel creates vercel.json. Import the repository in Vercel and select Node.js 24. static prints a build command. Publish the resulting build/ directory on any static host. Setup writes only the selected provider file. If you have an existing file, use --dry-run to inspect any differences. Standalone projects use their build script. Managed sites use the local CLI or a version-pinned npx command. To select a different content directory or deployment path, use a command such as npx mark-static setup netlify ./handbook --base /. npx mark-static setup github-pages --dry-run npx mark-static setup github-pages Scaffold a standalone app To own and customize the application source, use pnpm 10 in an empty directory. init scaffolds into the current empty directory. To create a new directory instead, pass the directory name: The CLI asks for the site name, description, content preset, theme preset, background style, deployment target, and optional setup actions. It then shows a project summary before writing files. For repeatable setup, pass the choices as flags: Add --install --git --git-commit when you want the CLI to install dependencies, initialize a local Git repository, and create the first commit before it exits: pnpm dlx mark-static@latest init pnpm dlx mark-static@latest my-docs pnpm dlx mark-static@latest my-docs --yes --name \"Acme Docs\" --description \"Acme product documentation.\" --preset basic --theme forest --background grid --deploy github-pages pnpm dlx mark-static@latest my-docs --yes --install --git --git-commit Start the Generated Site After scaffolding: The generated project is a normal private SvelteKit project. It includes pnpm-lock.yaml, .npmrc, docs validation, static build scripts, and only the content preset you selected. cd my-docs pnpm install pnpm dev CLI Choices Content presets: minimal: one starter page. basic: a small guide and reference tree. api: a compact API reference starter. Theme presets: default: default documentation theme. forest: green accent preset. mono: neutral monochrome preset. Background options: aurora: soft radial background. grid: subtle documentation grid. none: no decorative background. Deployment targets: github-pages: writes a first-party GitHub Pages artifact workflow and sets the base path to the package name. netlify: writes netlify.toml. vercel: writes vercel.json. static: writes plain static hosting defaults. Post-scaffold actions: --install: runs pnpm install in the generated project. --no-install: skips dependency installation. --git: runs git init in the generated project. --no-git: skips Git initialization. --git-commit: creates an initial Initial documentation site commit after Git initialization. --no-git-commit: skips initial commit creation. Local Repository Development When working from this repository instead of a published package: The local helper uses the same scaffold code as the package CLI. pnpm install pnpm create-site ../my-docs",
       "frontmatter": {
         "title": "Create a Site",
         "description": "Preview a Markdown folder, build a static site or scaffold a standalone project.",
@@ -736,6 +747,11 @@ export const contentManifest = {
         },
         {
           "depth": 2,
+          "id": "static-mdx-pages",
+          "title": "Static MDX pages"
+        },
+        {
+          "depth": 2,
           "id": "folder-landing-pages",
           "title": "Folder Landing Pages"
         },
@@ -746,6 +762,16 @@ export const contentManifest = {
         },
         {
           "depth": 2,
+          "id": "importing-existing-documentation",
+          "title": "Importing existing documentation"
+        },
+        {
+          "depth": 2,
+          "id": "redirecting-old-urls",
+          "title": "Redirecting old URLs"
+        },
+        {
+          "depth": 2,
           "id": "ordering-and-slugs",
           "title": "Ordering and Slugs"
         },
@@ -753,13 +779,88 @@ export const contentManifest = {
           "depth": 2,
           "id": "frontmatter",
           "title": "Frontmatter"
+        },
+        {
+          "depth": 2,
+          "id": "homepages-defined-in-yaml",
+          "title": "Homepages defined in YAML"
         }
       ],
-      "searchText": "Content Structure Pass the content folder to or . The default is . Standalone projects use by default. A root or becomes the homepage. Direct Markdown Pages For simple pages, drop files directly into the content tree: This produces routes like: Folder Landing Pages Use or when a folder should also be a page: The folder route becomes , and child pages stay below it. Page Folders With Assets Use when a page needs local assets grouped beside the Markdown: Inside , local image references resolve relative to that folder: Use relative links like to target the rendered page. Builds check local links and anchors. Only referenced assets from published pages are copied from the content tree. Raw Markdown and draft only files stay out of the output. Ordering and Slugs Numeric prefixes control sort order and are removed from URLs: Folder and file names can contain spaces, punctuation, dots, and mixed case. The generator normalizes names into URL safe slugs and fails if two sibling entries resolve to the same route. Frontmatter Frontmatter is optional. Use it when derived names are not enough: Supported fields: : navigation and page title. : metadata and search text. : explicit sibling sort order. : route segment override. : search metadata. : exclude the page unless .",
+      "searchText": "Content Structure Pass the content folder to mark-static dev or mark-static build. The default is docs/. Standalone projects use static/content by default. A root index.md or README.md becomes the homepage. Direct Markdown Pages For simple pages, drop .md files directly into the content tree: This produces routes like: static/content/ 01.Getting Started.md 02.Guides/ 01.Installation.md 02.Configuration.md /content/getting-started /content/guides/installation /content/guides/configuration Static MDX pages Set staticMdx: true at the top level of markstatic.config.js to include .mdx pages. These pages use the Markdown renderer, frontmatter, draft filtering, link checks and search. The renderer never executes JavaScript expressions or loads JSX components. A trusted plugin can convert shared components to Markdown before rendering. The landing page order is content.md, index.md, README.md, then their .mdx equivalents in the same order. Give guide.md and guide.mdx distinct slugs if you publish both. Folder Landing Pages Use index.md or README.md when a folder should also be a page: The folder route becomes /content/guides, and child pages stay below it. You can also put guides.md beside guides/. The file supplies the title, content and ordering for the folder. Relative links and images still resolve from the file's location. If both guides.md and guides/index.md exist, the index keeps /content/guides. The sibling file gets /content/guides-overview, or /content/guides-overview-2 if that URL is taken. Use guides.md to link to the file and guides/ to link to the folder. static/content/ 02.Guides/ index.md 01.Installation.md Page Folders With Assets Use content.md when a page needs local assets grouped beside the Markdown: Inside content.md, local image references resolve relative to that folder: Use relative links like [Options](../reference.md#options) to target the rendered page. Builds check local links and anchors. Only referenced assets from published pages are copied from the content tree. Raw Markdown and draft-only files stay out of the output. If your images live in a separate website directory, set imageRoot: '../website/static' relative to the Markdown folder. A root-relative image like ![Screen](/images/screen.png) can then use website/static/images/screen.png. Local content and site assets take priority. This fallback accepts PNG, JPEG, GIF, WebP and AVIF images. An image directory inside the Markdown folder, such as .vuepress/public, can also supply SVGs. Choose a trusted directory because SVGs are copied as supplied. An export copies the referenced images into static/content so it can build independently. static/content/ 03.Reference/ API/ content.md diagram.png ![API request flow](diagram.png) Importing existing documentation Page titles can come from frontmatter, a Markdown H1 or an HTML H1. An opening H2 also works when it is the only H2 in the article. A quoted attribution can come first. If a page repeats the homepage's HTML banner, its file or folder name keeps navigation and search results distinct. For a page without a title, add fallbackTitles: { 'todo.md': 'TODO list' } to your config. Use the exact source path relative to the Markdown root. The title appears in the browser tab, navigation, breadcrumbs and search. A title in the source takes priority. For missing image descriptions, set fallbackImageAlts: { 'guide.md': { './flow.svg': 'Request flow' } }. Match the URL as written in the source page. Each translation can supply its own text. The compiler keeps existing nonblank descriptions. You can use ### Example under both ## Requests and ## Replies. Each heading gets its own link. Repeating ### Example twice under ## Requests produces a warning. Qualified API names such as request.url and request.URL count as distinct headings. Links such as /docs/reference.md#options can use repository paths. Both /docs/req_config and /docs/req_config.html find req_config.md and follow its published slug. Existing routes, folder landing pages and files take priority. A fragment can target a Markdown heading, an HTML ID on an anchor, heading, span, div or horizontal rule, or an <a name=\"...\"> anchor. An empty anchor next to a heading can repeat its ID. The compiler keeps that ID on the heading. When separate sections share an ID, the first keeps it and later headings get unique suffixes. Search and the table of contents use the same IDs as the article. Imported bookmarks such as #vi-usefaketimers for vi.useFakeTimers or #silent for --silent work without JavaScript. A page with a single H1 of Vi also accepts #fn for vi.fn. The compiler skips ambiguous aliases and preserves existing anchors and manual mappings. When a named API reference points to an old signature, the compiler uses the reference label and fragment to find the current heading. For a section that moved, add a fragmentAliases entry in your config. Use the old destination as the key. It works for links from any page. Both file paths start at the Markdown root. A replacement like #new-name stays on the original target page. A key without a fragment matches a link to a missing file. Existing destinations take priority. The build checks each replacement it uses against the published pages and anchors. Set site.repositoryUrl to your GitHub repository URL to link to Markdown and JavaScript or TypeScript source files such as ../README.md and ../examples/start.js. The compiler assumes the Markdown directory sits at the repository root. Set site.repositoryPath to a path like packages/client/docs for nested documentation. The build also checks that linked .js and .mjs examples inside the Markdown directory exist. Readers follow these links to GitHub. The scripts stay out of the published site. For repository examples, add repositoryLinks: { example: 'example/', 'example/demo.html': 'example/demo.html' } at the top level of the config. The key is the link path relative to the Markdown root without leading or trailing slashes. The value starts at the GitHub repository root. A trailing slash opens a directory. This maps /example and /example/demo.html explicitly. The compiler never reads the remote files. Local pages and assets take priority. When a page moves off-site, map the exact missing destination to an HTTPS URL with externalLinks: { 'CHANGELOG.md': 'https://github.com/acme/project/releases' }. Keys start at the Markdown root and include any query and fragment. Existing local files take priority. The compiler checks the URL format without fetching it. For a separate documentation site, externalLinks: { 'toolkit/*': 'https://redux.js.org/toolkit/' } forwards missing links under /toolkit to the corresponding public pages. Use an HTTPS directory ending in /. Exact mappings win over prefixes, and the longest matching prefix wins. Queries and fragments carry over. Check remote links independently. Missing pages, assets and links to missing headings on other pages stop the build. Unresolved same-page fragments and repository source links without a GitHub URL produce warnings and keep the link text. Run npx mark-static build --strict or set strict: true in your config to fail on every warning. The check command always reports all issues. export default { fragmentAliases: { 'guide.md#old-options': 'api.md#options', 'api.md#old-name': '#new-name', 'response.md': 'streams.md#response' } }; Redirecting old URLs Add a redirects map when readers have saved links to a previous site. Give each old path a default destination and optionally map individual bookmarks. Write paths without the deployment base. Targets can be Markdown paths relative to the content root or published routes beginning with /. Each target must be a live local page, and its fragment must exist. The compiler checks every entry and rejects conflicts with published paths. Article links go directly to the new page. For visitors following external links, the build writes static redirect pages for both /old-guide.html and /old-guide/index.html. An explicit .html path gets a single file. JavaScript preserves the query and forwards an unmatched bookmark when the default destination has no fragment. Without JavaScript the redirect uses the default destination. export default { redirects: { '/old-guide': 'guide/index.md', '/old-guide#setup': 'install.md#quick-start', '/reference.html': '/content/api' } }; Ordering and Slugs Numeric prefixes control sort order and are removed from URLs: Folder and file names can contain spaces, punctuation, dots, and mixed case. Automatic file and folder pairing requires matching names ignoring case and no explicit slug overrides. For other collisions, set a distinct slug in frontmatter. 01.Getting Started.md -> /content/getting-started 02.Guides/index.md -> /content/guides Frontmatter Frontmatter is optional. Use it when derived names are not enough: Supported fields: title: navigation and page title. description: metadata and search text. order: explicit sibling sort order. slug: route segment override. tags: search metadata. draft: exclude the page unless INCLUDE_DRAFTS=true. --- title: OAuth Flow description: Configure API authentication. order: 30 slug: auth-flow tags: [auth, api] draft: false --- # Auth Flow Homepages defined in YAML An Rspress or VitePress homepage can have an empty Markdown body. The compiler uses these fields to create a searchable landing page when the body is empty. With pageType: home, an action such as /guide in en/index.md points to en/guide.md. For VitePress, use layout: home and write root-relative actions from the content root. The compiler checks local destinations and applies the deployment base path. Use hero.name for a separate heading and hero.image.src and hero.image.alt for a logo. The compiler treats labels and descriptions as plain text and skips actions without a label. If the file contains a Markdown body, that body takes priority. --- pageType: home hero: text: Project handbook tagline: Get your first project running. actions: - text: Get started link: /guide features: - title: Local preview details: Check changes before publishing. ---",
       "frontmatter": {
         "title": "Content Structure",
         "description": "Supported Markdown file patterns, ordering, slugs, frontmatter, and assets.",
         "order": 3
+      }
+    },
+    {
+      "edition": "",
+      "translationKey": "info/about-project/markdown-extensions",
+      "id": "info/about-project/markdown-extensions",
+      "title": "Markdown extensions",
+      "description": "Group code examples, switch between tabs, highlight important notes and give headings stable links.",
+      "tags": [],
+      "draft": false,
+      "route": "/content/info/about-project/markdown-extensions",
+      "slugPath": "info/about-project/markdown-extensions",
+      "sourcePath": "1.Info/1.About-Project/Markdown-Extensions",
+      "assetsBase": "/content/1.Info/1.About-Project/Markdown-Extensions",
+      "contentFile": "/content/1.Info/1.About-Project/Markdown-Extensions/content.md",
+      "order": 3.5,
+      "breadcrumb": [
+        {
+          "title": "Info",
+          "slug": "info",
+          "route": null
+        },
+        {
+          "title": "About Project",
+          "slug": "about-project",
+          "route": null
+        },
+        {
+          "title": "Markdown extensions",
+          "slug": "markdown-extensions",
+          "route": "/content/info/about-project/markdown-extensions"
+        }
+      ],
+      "headings": [
+        {
+          "depth": 1,
+          "id": "markdown-extensions",
+          "title": "Markdown extensions"
+        },
+        {
+          "depth": 2,
+          "id": "code-groups",
+          "title": "Code groups"
+        },
+        {
+          "depth": 2,
+          "id": "tabs",
+          "title": "Tabs"
+        },
+        {
+          "depth": 3,
+          "id": "production-command",
+          "title": "Build the site"
+        },
+        {
+          "depth": 2,
+          "id": "admonitions",
+          "title": "Admonitions"
+        },
+        {
+          "depth": 2,
+          "id": "heading-ids",
+          "title": "Custom heading IDs"
+        }
+      ],
+      "searchText": "Markdown extensions These examples work in an ordinary Markdown file. The same renderer runs during preview, validation, production builds and standalone exports. Code groups Give readers a choice of package managers. Put a label in square brackets after each fence language. Use backticks or tildes for the fences. A label can also be a filename such as [src/app.js]. Without a label, the tab shows the language or the example number. ::: code-group ```sh [npm] npm install --save-dev mark-static ``` ```sh [pnpm] pnpm add -D mark-static ``` ::: npm npm install --save-dev mark-static pnpm pnpm add -D mark-static Tabs Use tabs for alternatives that include paragraphs, lists, images or headings. Try this link to the production command to open the second tab. Use the left and right arrow keys to switch tabs, or Home and End to jump to the first and last. Search and link checks include every panel. Without JavaScript, and when printing, readers get all examples with their labels. For imported files, === Preview and @tab Preview also start a tab. Use ::: tabs key:provider to synchronize groups with matching tab labels on a page. Each panel can reuse headings from another panel. Heading IDs remain unique across the page. Static Docusaurus <Tabs> and <TabItem> blocks and VuePress <code-group> and <code-block> blocks work with each tag on its own line. Use quoted values for label, value, defaultValue, groupId and VuePress title. Docusaurus groups with the same groupId on a page switch together when they share the selected value. JSX expressions and component imports never run. ::: tabs == Preview Edit files in `docs/` while `npx mark-static dev` is running. == Production ### Build the site {#production-command} Run `npx mark-static build` and publish the resulting `build/` directory. ::: Preview Edit files in docs/ while npx mark-static dev is running. Production Build the site Run npx mark-static build and publish the resulting build/ directory. Admonitions Before you publish Run npx mark-static check to catch missing links and images. Choose note, info, tip, important, warning, caution or danger. Omit the title to use the type as the label. Docusaurus titles such as :::tip[Before you publish] work too. Use ::: details More information for a collapsible section. GitHub alerts also work. Quote the marker and each line of the message. Warning Review the output before publishing a build that includes drafts. ::: tip Before you publish Run **`npx mark-static check`** to catch missing links and images. ::: > [!WARNING] > Review the output before publishing a build that includes drafts. Custom heading IDs Keep inbound links stable when you rename a heading. The heading above uses this source. The suffix sets the fragment without changing the displayed title. IDs are case-sensitive and can contain letters, numbers, underscores, hyphens, periods and colons. The Docusaurus form ## Custom heading IDs {/* #heading-ids */} works too. Put a space before the suffix. Wrap a literal marker in backticks to display it. Translated pages can also use ## 安装 %{#install}% or ## 如何安装？%{#install}%. Both headings accept links to #install. A paired percent marker can follow the title directly and can include ≤ or ≥ in its ID. A standalone line such as {#old-name} adds an anchor. Admonitions and details can also take a trailing ID, as in ::: warning Check first {#check-first}. Choose a distinct ID for each section. Automatic heading slugs skip explicit Markdown IDs. If two headings request the same ID, the first keeps it and the other gets a numeric suffix. ## Custom heading IDs {#heading-ids} [Jump to this section](#heading-ids)",
+      "frontmatter": {
+        "title": "Markdown extensions",
+        "description": "Group code examples, switch between tabs, highlight important notes and give headings stable links.",
+        "order": 3.5
       }
     },
     {
@@ -825,7 +926,7 @@ export const contentManifest = {
           "title": "Validation"
         }
       ],
-      "searchText": "Configuration and Theming Site level settings live in . Managed sites can use the same file as standalone scaffolds. Omit to use in a managed site. The managed CLI reads configuration from the working directory. Select another file with . Its directory becomes the base for configured content and theme paths. Restart the preview after changing the config. Only use config, plugins and Svelte components you trust. Use to skip all three. See Versions, Languages and Plugins to add another documentation release, translate the interface or extend the build. Deployment Base Path Use for GitHub Pages project sites: Keep it empty for root hosted targets: The scaffold sets this automatically from the selected deployment target. Theme Presets The scaffold supports these high level theme choices: Background choices: Try to override the configured choices for one run. Set to an installed Skeleton palette such as or . Custom Theme Overrides For managed sites, put your CSS in . In a standalone scaffold, use to override tokens from . Migrated sites keep the original custom CSS and load last. Common tokens: Example override: Managed component overrides Run to see the available wrappers. For example, creates . The command protects existing files. Keep to include the packaged component, or omit it to supply your own. All overrides receive and a deployment aware helper. receives , and . receives and . receives and . Use a heading with to label the dialog. The managed dev server watches CSS and components under . Delete a wrapper to return to the default. Validation For managed sites run . In a scaffold, use the project script. The checker validates generated pages for missing titles, duplicate headings, missing image alt text, missing local assets, broken internal routes, and broken heading links.",
+      "searchText": "Configuration and Theming Site-level settings live in markstatic.config.js. Managed sites can use the same file as standalone scaffolds. Omit content.dir to use docs/ in a managed site. The managed CLI reads configuration from the working directory. Select another file with --config path/to/project.mjs. Its directory becomes the base for configured content and theme paths. Restart the preview after changing the config. Only use config, plugins and Svelte components you trust. Use --no-config to skip all three. See Versions, Languages and Plugins to add another documentation release, translate the interface or extend the build. export default { site: { name: 'Acme Docs', description: 'Acme product documentation.', docsLabel: 'Documentation', repositoryUrl: '', basePath: '/acme-docs', language: 'en' }, content: { dir: 'static/content' }, theme: { skeleton: 'wintry', preset: 'default', background: 'aurora' }, homepage: { title: 'Acme Docs Documentation', description: 'Acme product documentation.', primaryLabel: 'Open documentation', secondaryLabel: 'View on GitHub' } }; Deployment Base Path Use site.basePath for GitHub Pages project sites: Keep it empty for root-hosted targets: The scaffold sets this automatically from the selected deployment target. basePath: '/my-docs' basePath: '' Theme Presets The scaffold supports these high-level theme choices: default forest mono Background choices: aurora grid none Try npx mark-static dev --theme forest --background grid to override the configured choices for one run. Set theme.skeleton to an installed Skeleton palette such as wintry or pine. Custom Theme Overrides For managed sites, put your CSS in theme/custom.css. In a standalone scaffold, use src/custom-theme.css to override tokens from src/theme.css. Migrated sites keep the original custom CSS and load theme/custom.css last. Common tokens: --ms-page-bg --ms-text --ms-surface --ms-border --ms-accent --ms-focus-ring --ms-header-bg --ms-sidebar-bg Example override: body { --ms-accent: oklch(58% 0.18 250deg); --ms-page-bg: oklch(99% 0.01 250deg); } Managed component overrides Run npx mark-static override --list to see the available wrappers. For example, npx mark-static override header creates theme/components/Header.svelte. The command protects existing files. Keep children() to include the packaged component, or omit it to supply your own. All overrides receive site and a deployment-aware href(route) helper. header receives firstPageRoute, openMenu and openSearch. sidebar receives navigation and onNavigate. search receives searchIndex and onClose. Use a heading with id=\"site-search-title\" to label the dialog. The managed dev server watches CSS and components under theme/. Delete a wrapper to return to the default. <script> let { children, site, href } = $props(); </script> <a href={href('/')}>{site.name} home</a> {@render children()} Validation For managed sites run npx mark-static check. In a scaffold, use the project script. The checker validates generated pages for missing titles, duplicate headings, missing image alt text, missing local assets, broken internal routes, and broken heading links. pnpm docs:check",
       "frontmatter": {
         "title": "Configuration and Theming",
         "description": "Configure site identity, deployment base paths, theme presets, and CSS token overrides.",
@@ -885,7 +986,7 @@ export const contentManifest = {
           "title": "Release Contents"
         }
       ],
-      "searchText": "Publishing The package is published on npm as . The public install path is: Release Check Before publishing a new version, update and , then run the full release gate: This runs: The same gate runs automatically through . validates the npm metadata, public publish config, CLI bin, package file allowlist, and release scripts. runs the package dry run, which also triggers . The lifecycle repeats the package metadata check, documentation check, and generated manifest drift check whenever the package is packed or published. To create an inspectable local tarball without publishing: The tarball is written to the ignored directory after the full release gate passes. Publish Verify the npm account, then publish: After publishing, verify the public package flow in an empty directory: Release Contents Version was the first public release. It includes the scaffold CLI, app template, presets, static assets, generated content system, docs validation, theme token layer, and deployment targets.",
+      "searchText": "Publishing The package is published on npm as mark-static. The public install path is: pnpm dlx mark-static@latest init Release Check Before publishing a new version, update package.json and CHANGELOG.md, then run the full release gate: This runs: pnpm package:check pnpm test pnpm test:smoke pnpm lint pnpm docs:check pnpm check:generated pnpm build pnpm pack:check The same gate runs automatically through prepublishOnly. pnpm package:check validates the npm metadata, public publish config, CLI bin, package file allowlist, and release scripts. pnpm pack:check runs the package dry run, which also triggers prepack. The prepack lifecycle repeats the package metadata check, documentation check, and generated-manifest drift check whenever the package is packed or published. To create an inspectable local tarball without publishing: The tarball is written to the ignored package directory after the full release gate passes. pnpm release:check pnpm release:dry-run Publish Verify the npm account, then publish: After publishing, verify the public package flow in an empty directory: npm whoami pnpm publish --access public pnpm dlx mark-static@latest init pnpm install pnpm dev Release Contents Version 0.1.0 was the first public release. It includes the scaffold CLI, app template, presets, static assets, generated content system, docs validation, theme token layer, and deployment targets.",
       "frontmatter": {
         "title": "Publishing",
         "description": "Release checks and npm publishing workflow for mark-static.",
@@ -945,7 +1046,7 @@ export const contentManifest = {
           "title": "Interface strings"
         }
       ],
-      "searchText": "Versions, Languages and Plugins Versions and languages Keep your current pages where they are. Add either or both arrays to . The first entry in each array is the default. Save an earlier release of your Markdown and its assets under . Add translations inside each version. Standalone projects use in place of . | File | URL | | | | | | | | | | | | | | | | | | | Each version and language has its own navigation and search. Use ordinary relative links so a copied page still finds its neighbors. The switchers match pages by their slug path within each tree. To connect to , add this frontmatter to the German page. Keys must be unique within a tree. For a nested page use a key like . A missing match opens the first page in the destination. Switching versions keeps the current language when available and otherwise uses that version's first available language. Missing translation folders and trees with only drafts stay out of the menus. Only matching translations in the current version receive links. A string entry uses the same value for its ID and label. Use to select a different folder, for example . The first folder defaults to and later folders default to their IDs. Keep folder names to one segment. Each version needs a directory for its default language. IDs and folder names start with a letter or digit and may also contain dots, underscores and hyphens. Locale IDs must be valid language tags such as or . Enabling lets slugs keep letters from non Latin scripts. Existing sites without this setting keep their original slug rules. To preserve an existing mixed script URL when adding languages, set an explicit in frontmatter. The interface includes English, German and Czech. The default language uses if set. Other languages fall back to English. Override individual strings with . The page sets and infers text direction from the locale. Set to or to override it. Without , the site uses or English. Build plugins A plugin is a trusted Node module with a default export. Add a local module under beside your config, or install a plugin package in the project and use its package name. Specify the module as a string or pass JSON compatible options. For example, save this as to substitute a product name and require a heading on each published page. Both hooks are optional and can be async. Implement at least one. Each receives a second argument with relative to the content root, , and . returns the complete Markdown source, including frontmatter. Transforms run in config order before draft filtering, search indexing, link checks and HTML sanitization. They can run concurrently on different files. The preview caches transformed documents between edits. receives a copy of the page metadata, including the route, headings, tags and frontmatter. Return nothing for success or a message or array of messages to stop generation. Validation runs only for pages included in the output. Plugins run during preview, checks, generation, builds and export with the same permissions as the CLI. Use for unfamiliar projects. Restart the preview after editing plugins or config. Keep secrets out of options. The client bundle excludes plugin modules and options, but transformed content is public and the exported project includes the config. For portable local plugins, keep helpers under and use relative imports or Node built ins. Export copies JavaScript and JSON files in that folder, skipping hidden files, symlinks and . For installed plugins, export uses pnpm to lock the exact installed versions from the registry. Use published packages with a Node resolvable main entry and their own dependencies. Interface strings Override only the strings you need. Keep any placeholders such as , , and . These are the English defaults. Run and to check every version and language together. In a standalone project run , and .",
+      "searchText": "Versions, Languages and Plugins Versions and languages Keep your current pages where they are. Add either or both arrays to markstatic.config.js. The first entry in each array is the default. Save an earlier release of your Markdown and its assets under docs/v1/. Add translations inside each version. Standalone projects use static/content/ in place of docs/. File URL docs/index.md / docs/install.md /content/install docs/de/installation.md /content/de/installation docs/v1/index.md /content/v1 docs/v1/de/installation.md /content/v1/de/installation Each version and language has its own navigation and search. Use ordinary relative links so a copied page still finds its neighbors. The switchers match pages by their slug path within each tree. To connect installation.md to install.md, add this frontmatter to the German page. Keys must be unique within a tree. For a nested page use a key like guides/install. A missing match opens the first page in the destination. Switching versions keeps the current language when available and otherwise uses that version's first available language. Missing translation folders and trees with only drafts stay out of the menus. Only matching translations in the current version receive hreflang links. A string entry uses the same value for its ID and label. Use dir to select a different folder, for example { id: 'en', dir: 'english' }. The first folder defaults to . and later folders default to their IDs. Keep folder names to one segment. Each version needs a directory for its default language. IDs and folder names start with a letter or digit and may also contain dots, underscores and hyphens. Locale IDs must be valid language tags such as cs or de-AT. Filenames that would lose all their letters and digits under ASCII slug rules now keep Unicode characters. Mixed-script names keep their previous ASCII URLs unless you enable locales. To preserve an existing mixed-script URL when adding languages, set an explicit slug in frontmatter. The interface includes English, German and Czech. The default language uses site.docsLabel if set. Other languages fall back to English. Override individual strings with messages. The page sets lang and infers text direction from the locale. Set direction to rtl or ltr to override it. Without locales, the site uses site.language or English. export default { versions: ['current', { id: 'v1', label: '1.x' }], locales: [ { id: 'en', label: 'English' }, { id: 'de', label: 'Deutsch', messages: { documentation: 'Handbuch' } } ] }; --- translationKey: install --- # Installation Build plugins A plugin is a trusted Node module with a default export. Add a local module under plugins/ beside your config, or install a plugin package in the project and use its package name. Specify the module as a string or pass JSON-compatible options. For example, save this as plugins/product.mjs to substitute a product name and require a heading on each published page. Both hooks are optional and can be async. Implement at least one. Each receives a second argument with file relative to the content root, version, locale and options. transformMarkdown returns the complete Markdown source, including frontmatter. Transforms run in config order before draft filtering, search indexing, link checks and HTML sanitization. They can run concurrently on different files. The preview caches transformed documents between edits. validatePage receives a copy of the page metadata, including the route, headings, tags and frontmatter. Return nothing for success or a message or array of messages to stop generation. Validation runs only for pages included in the output. Plugins run during preview, checks, generation, builds and export with the same permissions as the CLI. Use --no-config for unfamiliar projects. Restart the preview after editing plugins or config. Keep secrets out of options. The client bundle excludes plugin modules and options, but transformed content is public and the exported project includes the config. For portable local plugins, keep helpers under plugins/ and use relative imports or Node built-ins. Export copies JavaScript and JSON files in that folder, skipping hidden files, symlinks and node_modules. For installed plugins, export uses pnpm to lock the exact installed versions from the registry. Use published packages with a Node-resolvable main entry and their own dependencies. export default { plugins: [{ use: './plugins/product.mjs', options: { name: 'Acme' } }] }; export default { transformMarkdown(source, { options }) { return source.replaceAll('{{product}}', () => options.name); }, validatePage(page) { if (!page.headings.some((heading) => heading.depth === 1)) return 'Add an H1 heading.'; } }; Interface strings Override only the strings you need. Keep any placeholders such as {count}, {query}, {title} and {name}. These are the English defaults. Run npx mark-static check and npx mark-static build to check every version and language together. In a standalone project run pnpm generate, pnpm docs:check and pnpm build. const messages = { version: 'Version', language: 'Language', documentation: 'Documentation', navigation: 'Navigation', openMenu: 'Open navigation', closeMenu: 'Close navigation', sections: 'Content sections', pages: '{title} pages', repository: 'Open {name} repository', openSearch: 'Open search', closeSearch: 'Close search', search: 'Search documentation', loadingSearch: 'Loading search…', searchUnavailable: 'Search could not load. Reopen search to try again.', placeholder: 'Search…', results: 'Search results', available: 'Available pages: {count}', found: 'Results for {query}: {count}', closest: 'Closest matches for {query} ({count})', empty: 'No results found for', close: 'Close', navigate: 'Navigate', select: 'Select', light: 'Switch to light mode', dark: 'Switch to dark mode', skip: 'Skip to content', onThisPage: 'On this page', tabs: 'Example tabs', breadcrumb: 'Breadcrumb', openImage: 'Open image preview', image: 'Image preview', closeImage: 'Close image preview', notFound: 'Not found', error: 'This page is unavailable.', viewSource: 'View on GitHub', homeTitle: 'Convert Your Markdown Files to Static Site', homeDescription: 'Dynamic Markdown to static site generator with SvelteKit.' };",
       "frontmatter": {
         "title": "Versions, Languages and Plugins",
         "description": "Publish multiple documentation versions, translate the reader interface and extend the Markdown build.",
@@ -1020,7 +1121,7 @@ export const contentManifest = {
           "title": "Additional Resources"
         }
       ],
-      "searchText": "DOMUtils DOMUtils is a utility library for working with the DOM in Node.js. It provides a set of methods to manipulate and traverse DOM trees, making it easier to work with HTML content in server side environments. Why DOMUtils? Ease of Use : DOMUtils simplifies common DOM manipulation tasks with a straightforward API. Integration : Works seamlessly with HTMLParser2 to manipulate parsed HTML content. Flexibility : Offers a wide range of methods for DOM traversal, manipulation, and querying. Usage in This Project In this project, DOMUtils is used to: Traverse DOM Trees : Navigate through the DOM tree to locate specific elements. Manipulate DOM : Modify HTML content dynamically based on the project’s needs. Extract Data : Extract text and attribute values from specific HTML elements. Installation To install DOMUtils, use the following command: Example Usage Here is an example of how DOMUtils is used to traverse and manipulate DOM trees: Integration with SvelteKit In SvelteKit, DOMUtils is used within server side scripts to manipulate HTML content dynamically: Additional Resources DOMUtils Documentation DOMUtils GitHub Repository Feel free to explore these resources to get a deeper understanding of how DOMUtils works and how you can leverage it in your projects.",
+      "searchText": "DOMUtils DOMUtils is a utility library for working with the DOM in Node.js. It provides a set of methods to manipulate and traverse DOM trees, making it easier to work with HTML content in server-side environments. Why DOMUtils? Ease of Use: DOMUtils simplifies common DOM manipulation tasks with a straightforward API. Integration: Works seamlessly with HTMLParser2 to manipulate parsed HTML content. Flexibility: Offers a wide range of methods for DOM traversal, manipulation, and querying. Usage in This Project In this project, DOMUtils is used to: Traverse DOM Trees: Navigate through the DOM tree to locate specific elements. Manipulate DOM: Modify HTML content dynamically based on the project’s needs. Extract Data: Extract text and attribute values from specific HTML elements. Installation To install DOMUtils, use the following command: pnpm add domutils Example Usage Here is an example of how DOMUtils is used to traverse and manipulate DOM trees: import { parseDocument } from 'htmlparser2'; import { DomUtils } from 'domutils'; // Sample HTML content const htmlContent = ` <html> <body> <h1>Title</h1> <p>This is a sample paragraph.</p> </body> </html> `; // Parse the HTML content const document = parseDocument(htmlContent); // Extract the title const title = DomUtils.getText(DomUtils.findOne((elem) => elem.name === 'h1', document.children)); // Extract the paragraph text const paragraph = DomUtils.getText( DomUtils.findOne((elem) => elem.name === 'p', document.children) ); // Modify the paragraph text const paragraphElement = DomUtils.findOne((elem) => elem.name === 'p', document.children); paragraphElement.children[0].data = 'This is the modified paragraph content.'; console.log('Title:', title); console.log('Paragraph:', DomUtils.getText(paragraphElement)); Integration with SvelteKit In SvelteKit, DOMUtils is used within server-side scripts to manipulate HTML content dynamically: import { parseDocument } from 'htmlparser2'; import { DomUtils } from 'domutils'; import fs from 'fs'; import path from 'path'; export async function load({ params }) { const filePath = path.resolve( 'static/content', params.slug, 'content.html' ); const htmlContent = fs.readFileSync(filePath, 'utf-8'); const document = parseDocument(htmlContent); const title = DomUtils.getText(DomUtils.findOne((elem) => elem.name === 'h1', document.children)); const paragraph = DomUtils.getText( DomUtils.findOne((elem) => elem.name === 'p', document.children) ); return { title, paragraph }; } Additional Resources DOMUtils Documentation DOMUtils GitHub Repository Feel free to explore these resources to get a deeper understanding of how DOMUtils works and how you can leverage it in your projects.",
       "frontmatter": {}
     },
     {
@@ -1091,7 +1192,7 @@ export const contentManifest = {
           "title": "Additional Resources"
         }
       ],
-      "searchText": "Font Awesome Font Awesome Free is a popular icon library that provides a vast collection of icons for use in web applications. It includes both free and paid icons, and this project uses the free set. Why Font Awesome? Comprehensive Library : Provides a wide range of icons for different purposes. Ease of Use : Simple integration with web projects using CSS classes. Customization : Allows easy customization of icon styles, including size, color, and animation. Usage in This Project In this project, Font Awesome Free is used to: Add Icons : Enhance the user interface with visually appealing icons. Improve Usability : Use icons to convey information quickly and clearly to users. Installation To install Font Awesome Free, use the following command: Example Usage Here is an example of how to use Font Awesome icons in a Svelte component: Customization You can customize the icons using CSS classes: Additional Resources Font Awesome Documentation Font Awesome GitHub Repository Icon Search Feel free to explore these resources to get a deeper understanding of how Font Awesome Free works and how you can leverage it in your projects.",
+      "searchText": "Font Awesome Font Awesome Free is a popular icon library that provides a vast collection of icons for use in web applications. It includes both free and paid icons, and this project uses the free set. Why Font Awesome? Comprehensive Library: Provides a wide range of icons for different purposes. Ease of Use: Simple integration with web projects using CSS classes. Customization: Allows easy customization of icon styles, including size, color, and animation. Usage in This Project In this project, Font Awesome Free is used to: Add Icons: Enhance the user interface with visually appealing icons. Improve Usability: Use icons to convey information quickly and clearly to users. Installation To install Font Awesome Free, use the following command: pnpm add @fortawesome/fontawesome-free Example Usage Here is an example of how to use Font Awesome icons in a Svelte component: <script> import '@fortawesome/fontawesome-free/css/all.css'; </script> <div> <i class=\"fa-solid fa-house\"></i> <i class=\"fa-solid fa-user\"></i> <i class=\"fa-solid fa-gear\"></i> </div> Customization You can customize the icons using CSS classes: <i class=\"fa-solid fa-house text-primary-500 text-2xl\"></i> Additional Resources Font Awesome Documentation Font Awesome GitHub Repository Icon Search Feel free to explore these resources to get a deeper understanding of how Font Awesome Free works and how you can leverage it in your projects.",
       "frontmatter": {}
     },
     {
@@ -1162,7 +1263,7 @@ export const contentManifest = {
           "title": "Additional Resources"
         }
       ],
-      "searchText": "HTMLParser2 HTMLParser2 is a fast and forgiving HTML/XML parser. It is used in this project to parse and manipulate HTML content effectively. Why HTMLParser2? Performance : HTMLParser2 is designed to be fast, making it suitable for parsing large HTML documents. Flexibility : It can handle various types of documents, including HTML and XML. Error Handling : HTMLParser2 is forgiving, meaning it can handle malformed HTML gracefully. Usage in This Project In this project, HTMLParser2 is used to: Parse HTML Content : Extract and manipulate data from HTML content. Transform HTML : Modify HTML structures dynamically based on specific needs. Installation To install HTMLParser2, use the following command: Example Usage Here is an example of how HTMLParser2 is used to parse and manipulate HTML content: Integration with SvelteKit In SvelteKit, HTMLParser2 is used within server side scripts to parse and manipulate HTML content dynamically: Additional Resources HTMLParser2 Documentation HTMLParser2 GitHub Repository Feel free to explore these resources to get a deeper understanding of how HTMLParser2 works and how you can leverage it in your projects.",
+      "searchText": "HTMLParser2 HTMLParser2 is a fast and forgiving HTML/XML parser. It is used in this project to parse and manipulate HTML content effectively. Why HTMLParser2? Performance: HTMLParser2 is designed to be fast, making it suitable for parsing large HTML documents. Flexibility: It can handle various types of documents, including HTML and XML. Error Handling: HTMLParser2 is forgiving, meaning it can handle malformed HTML gracefully. Usage in This Project In this project, HTMLParser2 is used to: Parse HTML Content: Extract and manipulate data from HTML content. Transform HTML: Modify HTML structures dynamically based on specific needs. Installation To install HTMLParser2, use the following command: pnpm add htmlparser2 Example Usage Here is an example of how HTMLParser2 is used to parse and manipulate HTML content: import { parseDocument } from 'htmlparser2'; import { DomUtils } from 'domutils'; // Sample HTML content const htmlContent = ` <html> <body> <h1>Title</h1> <p>This is a sample paragraph.</p> </body> </html> `; // Parse the HTML content const document = parseDocument(htmlContent); // Extract the title const title = DomUtils.getText(DomUtils.findOne((elem) => elem.name === 'h1', document.children)); // Extract the paragraph text const paragraph = DomUtils.getText( DomUtils.findOne((elem) => elem.name === 'p', document.children) ); console.log('Title:', title); console.log('Paragraph:', paragraph); Integration with SvelteKit In SvelteKit, HTMLParser2 is used within server-side scripts to parse and manipulate HTML content dynamically: import { parseDocument } from 'htmlparser2'; import { DomUtils } from 'domutils'; import fs from 'fs'; import path from 'path'; export async function load({ params }) { const filePath = path.resolve( 'static/content', params.slug, 'content.html' ); const htmlContent = fs.readFileSync(filePath, 'utf-8'); const document = parseDocument(htmlContent); const title = DomUtils.getText(DomUtils.findOne((elem) => elem.name === 'h1', document.children)); const paragraph = DomUtils.getText(DomUtils.findOne((elem) => elem.name === 'p', document.children)); return { title, paragraph }; } Additional Resources HTMLParser2 Documentation HTMLParser2 GitHub Repository Feel free to explore these resources to get a deeper understanding of how HTMLParser2 works and how you can leverage it in your projects.",
       "frontmatter": {}
     },
     {
@@ -1233,7 +1334,7 @@ export const contentManifest = {
           "title": "Additional Resources"
         }
       ],
-      "searchText": "Marked Marked is a low level Markdown parser that allows for fast and efficient conversion of Markdown content to HTML. It is used in this project to handle the parsing of Markdown files. Why Marked? Performance : Marked is designed to be fast and efficient, making it suitable for parsing large Markdown files. Extensibility : It provides hooks to customize the parsing process, allowing for tailored functionality. Simplicity : Marked is easy to use and integrate into projects, with a simple API. Usage in This Project In this project, Marked is used to: Parse Markdown Content : Convert content page Markdown files into HTML. Generate Static Content : Work with SvelteKit to generate static HTML content from Markdown during the build process. Highlight Code Blocks : Integrate with and . Render Safely : Pass rendered HTML through before using Svelte’s directive. Installation To install Marked, use the following command: Example Usage Here is an example of how Marked is used to parse Markdown content: Integration with SvelteKit In SvelteKit, Marked is used within the file to parse Markdown content dynamically: Additional Resources Marked Documentation Marked GitHub Repository Feel free to explore these resources to get a deeper understanding of how Marked works and how you can leverage it in your projects.",
+      "searchText": "Marked Marked is a low-level Markdown parser that allows for fast and efficient conversion of Markdown content to HTML. It is used in this project to handle the parsing of Markdown files. Why Marked? Performance: Marked is designed to be fast and efficient, making it suitable for parsing large Markdown files. Extensibility: It provides hooks to customize the parsing process, allowing for tailored functionality. Simplicity: Marked is easy to use and integrate into projects, with a simple API. Usage in This Project In this project, Marked is used to: Parse Markdown Content: Convert content page Markdown files into HTML. Generate Static Content: Work with SvelteKit to generate static HTML content from Markdown during the build process. Highlight Code Blocks: Integrate with marked-highlight and highlight.js. Render Safely: Pass rendered HTML through sanitize-html before using Svelte’s {@html} directive. Installation To install Marked, use the following command: pnpm add marked marked-highlight highlight.js sanitize-html Example Usage Here is an example of how Marked is used to parse Markdown content: import { Marked } from 'marked'; import sanitizeHtml from 'sanitize-html'; // Sample Markdown content const markdownContent = \\` # Sample Title This is sample Markdown content. - Item 1 - Item 2 - Item 3 \\`; const marked = new Marked(); const htmlContent = sanitizeHtml(await marked.parse(markdownContent)); console.log(htmlContent); Integration with SvelteKit In SvelteKit, Marked is used within the +page.server.js file to parse Markdown content dynamically: import { Marked } from 'marked'; import sanitizeHtml from 'sanitize-html'; import { asset } from '$app/paths'; import { pagesBySlugPath } from '#lib/generated/content.js'; const marked = new Marked(); export async function load({ params, fetch }) { const page = pagesBySlugPath[params.slug]; const response = await fetch(asset(page.contentFile.slice(1))); const markdownContent = await response.text(); const htmlContent = sanitizeHtml(await marked.parse(markdownContent)); return { content: htmlContent, page }; } Additional Resources Marked Documentation Marked GitHub Repository Feel free to explore these resources to get a deeper understanding of how Marked works and how you can leverage it in your projects.",
       "frontmatter": {}
     },
     {
@@ -1299,7 +1400,7 @@ export const contentManifest = {
           "title": "Additional Resources"
         }
       ],
-      "searchText": "SvelteKit SvelteKit is the framework used to build this project. It provides file based routing, server side data loading, prerendering, and adapter based deployment while keeping the authoring model close to standard Svelte components. Why SvelteKit? Routing : Routes are defined by files, and this project uses a catch all route for arbitrary content depth. Performance : Svelte components compile to efficient JavaScript and SvelteKit prerenders static pages when possible. Flexibility : SvelteKit supports server rendering, static generation, and adapter based deployment targets. Usage in This Project In this project, SvelteKit is used to handle: Routing : The route serves every generated content page. Data Loading : resolves generated page metadata, fetches Markdown, renders it to HTML, sanitizes it, and rewrites local asset URLs. Static Site Generation : prerenders the project into the directory for static hosting. Installation To install SvelteKit, use the following command: Configuration SvelteKit 3 reads its configuration from the plugin in . This example shows how the template handles static hosting. The development server runs at the site root. Builds and previews use from unless you set . Keep the template's Tailwind and content generation plugins alongside . Additional Resources SvelteKit Documentation SvelteKit GitHub Repository",
+      "searchText": "SvelteKit SvelteKit is the framework used to build this project. It provides file-based routing, server-side data loading, prerendering, and adapter-based deployment while keeping the authoring model close to standard Svelte components. Why SvelteKit? Routing: Routes are defined by files, and this project uses a catch-all route for arbitrary content depth. Performance: Svelte components compile to efficient JavaScript and SvelteKit prerenders static pages when possible. Flexibility: SvelteKit supports server rendering, static generation, and adapter-based deployment targets. Usage in This Project In this project, SvelteKit is used to handle: Routing: The /content/[...slug] route serves every generated content page. Data Loading: +page.server.js resolves generated page metadata, fetches Markdown, renders it to HTML, sanitizes it, and rewrites local asset URLs. Static Site Generation: @sveltejs/adapter-static prerenders the project into the build directory for static hosting. Installation To install SvelteKit, use the following command: pnpm add -D @sveltejs/kit @sveltejs/vite-plugin-svelte svelte vite Configuration SvelteKit 3 reads its configuration from the sveltekit plugin in vite.config.js. This example shows how the template handles static hosting. The development server runs at the site root. Builds and previews use site.basePath from markstatic.config.js unless you set BASE_PATH. Keep the template's Tailwind and content generation plugins alongside sveltekit. import adapter from '@sveltejs/adapter-static'; import { sveltekit } from '@sveltejs/kit/vite'; import { vitePreprocess } from '@sveltejs/vite-plugin-svelte'; import { defineConfig } from 'vite'; import siteConfig from './markstatic.config.js'; const basePath = process.env.BASE_PATH ?? siteConfig.site?.basePath ?? ''; export default defineConfig(({ command, isPreview }) => ({ plugins: [ sveltekit({ adapter: adapter(), preprocess: vitePreprocess(), prerender: { handleMissingId: 'ignore', handleHttpError: 'fail' }, paths: { base: command === 'serve' && !isPreview ? '' : basePath, relative: false } }) ] })); Additional Resources SvelteKit Documentation SvelteKit GitHub Repository",
       "frontmatter": {}
     },
     {
@@ -1370,7 +1471,7 @@ export const contentManifest = {
           "title": "Additional Resources"
         }
       ],
-      "searchText": "Svelte Static Adapter is the SvelteKit adapter used to build this project as a static site. It writes prerendered HTML, assets, and client side JavaScript into the directory. Why @sveltejs/adapter static? Static Site Generation : Generates static HTML files for your SvelteKit project. SEO Friendly : Pre renders pages, making them SEO friendly. Hosting Flexibility : Can be hosted on any static site hosting platform, such as GitHub Pages, Netlify, or Vercel. Usage in This Project In this project, @sveltejs/adapter static is used to: Generate Static Files : Convert dynamic SvelteKit components into static HTML files for deployment. Pre render Pages : Ensure all pages are pre rendered to HTML for better performance and SEO. Installation To install , use the following command: Configuration Pass the static adapter to the SvelteKit 3 plugin in . A minimal setup looks like this. Example Usage Enable prerendering for all routes in . The template also exports an function from so the build includes every Markdown page, even pages without incoming links. Additional Resources SvelteKit Documentation SvelteKit GitHub Repository Static Adapter Documentation Feel free to explore these resources to get a deeper understanding of how @sveltejs/adapter static works and how you can leverage it in your projects.",
+      "searchText": "Svelte Static Adapter @sveltejs/adapter-static is the SvelteKit adapter used to build this project as a static site. It writes prerendered HTML, assets, and client-side JavaScript into the build directory. Why @sveltejs/adapter-static? Static Site Generation: Generates static HTML files for your SvelteKit project. SEO Friendly: Pre-renders pages, making them SEO-friendly. Hosting Flexibility: Can be hosted on any static site hosting platform, such as GitHub Pages, Netlify, or Vercel. Usage in This Project In this project, @sveltejs/adapter-static is used to: Generate Static Files: Convert dynamic SvelteKit components into static HTML files for deployment. Pre-render Pages: Ensure all pages are pre-rendered to HTML for better performance and SEO. Installation To install @sveltejs/adapter-static, use the following command: pnpm add -D @sveltejs/adapter-static Configuration Pass the static adapter to the SvelteKit 3 plugin in vite.config.js. A minimal setup looks like this. import adapter from '@sveltejs/adapter-static'; import { sveltekit } from '@sveltejs/kit/vite'; import { defineConfig } from 'vite'; export default defineConfig({ plugins: [sveltekit({ adapter: adapter() })] }); Example Usage Enable prerendering for all routes in src/routes/+layout.js. The template also exports an entries function from src/routes/content/[...slug]/+page.server.js so the build includes every Markdown page, even pages without incoming links. export const prerender = true; Additional Resources SvelteKit Documentation SvelteKit GitHub Repository Static Adapter Documentation Feel free to explore these resources to get a deeper understanding of how @sveltejs/adapter-static works and how you can leverage it in your projects.",
       "frontmatter": {}
     },
     {
@@ -1441,7 +1542,7 @@ export const contentManifest = {
           "title": "Additional Resources"
         }
       ],
-      "searchText": "Skeleton UI Skeleton UI is a Svelte and Tailwind CSS toolkit used in this project for theme tokens, utility classes, and consistent interface styling. Why Skeleton UI? Tailwind CSS 4 Support : Skeleton 4 ships as CSS that plugs into the Tailwind 4 pipeline. Theme Tokens : Theme packages expose design tokens for colors, typography, spacing, and surfaces. Utility Classes : Common UI primitives such as buttons, cards, and form controls are available as utilities. Usage in This Project In this project, Skeleton UI is used to: Theme Styling : The Wintry theme provides the base color palette and typography tokens. UI Utilities : Header controls, buttons, cards, and content surfaces use Skeleton style utilities where useful. Compatibility Layer : A small local CSS layer keeps the original template’s header controls visually stable after the Skeleton 4 upgrade. Installation To install Skeleton UI, use the following command: Configuration Skeleton 4 is imported directly from CSS. This project imports Skeleton after Tailwind, then adds the Wintry theme: This replaces the older Skeleton v2 setup and does not require a file for this project. Example Usage Here is an example of using Skeleton utility classes: Additional Resources Skeleton UI Documentation Skeleton UI GitHub Repository Feel free to explore these resources to get a deeper understanding of how Skeleton UI works and how you can leverage it in your projects.",
+      "searchText": "Skeleton UI Skeleton UI is a Svelte and Tailwind CSS toolkit used in this project for theme tokens, utility classes, and consistent interface styling. Why Skeleton UI? Tailwind CSS 4 Support: Skeleton 4 ships as CSS that plugs into the Tailwind 4 pipeline. Theme Tokens: Theme packages expose design tokens for colors, typography, spacing, and surfaces. Utility Classes: Common UI primitives such as buttons, cards, and form controls are available as utilities. Usage in This Project In this project, Skeleton UI is used to: Theme Styling: The Wintry theme provides the base color palette and typography tokens. UI Utilities: Header controls, buttons, cards, and content surfaces use Skeleton-style utilities where useful. Compatibility Layer: A small local CSS layer keeps the original template’s header controls visually stable after the Skeleton 4 upgrade. Installation To install Skeleton UI, use the following command: pnpm add -D @skeletonlabs/skeleton Configuration Skeleton 4 is imported directly from CSS. This project imports Skeleton after Tailwind, then adds the Wintry theme: This replaces the older Skeleton v2 @skeletonlabs/tw-plugin setup and does not require a tailwind.config.js file for this project. @import 'tailwindcss'; @import '@skeletonlabs/skeleton'; @import '@skeletonlabs/skeleton/themes/wintry'; Example Usage Here is an example of using Skeleton utility classes: <button class=\"btn preset-filled-primary-500\">Click Me</button> Additional Resources Skeleton UI Documentation Skeleton UI GitHub Repository Feel free to explore these resources to get a deeper understanding of how Skeleton UI works and how you can leverage it in your projects.",
       "frontmatter": {}
     },
     {
@@ -1507,7 +1608,7 @@ export const contentManifest = {
           "title": "Additional Resources"
         }
       ],
-      "searchText": "Tailwind CSS Tailwind CSS is the utility first CSS framework used to style this project. The current setup uses Tailwind CSS 4 with the official Vite plugin. Why Tailwind CSS? Utility First Approach : Tailwind CSS provides low level utility classes that let you build completely custom designs without having to write any custom CSS. CSS First Configuration : Tailwind 4 supports theme tokens and custom variants directly in CSS. Efficiency : Tailwind CSS helps in writing less code and achieving responsive design faster compared to traditional CSS. Usage in This Project In this project, Tailwind CSS is used to: Style Components : Tailwind utility classes are used throughout the Svelte components. Theme Integration : Skeleton 4 theme styles are imported alongside Tailwind CSS. Responsive Design : Breakpoint utilities drive the layout across mobile, tablet, and desktop views. Installation To install Tailwind CSS, use the following commands: Configuration Tailwind CSS is registered in : Tailwind is imported in : This setup replaces the older PostCSS plus workflow for this project. Additional Resources Tailwind CSS Documentation Tailwind CSS GitHub Repository Skeleton Labs Documentation Feel free to explore these resources to get a deeper understanding of how Tailwind CSS works and how you can leverage it in your projects.",
+      "searchText": "Tailwind CSS Tailwind CSS is the utility-first CSS framework used to style this project. The current setup uses Tailwind CSS 4 with the official Vite plugin. Why Tailwind CSS? Utility-First Approach: Tailwind CSS provides low-level utility classes that let you build completely custom designs without having to write any custom CSS. CSS-First Configuration: Tailwind 4 supports theme tokens and custom variants directly in CSS. Efficiency: Tailwind CSS helps in writing less code and achieving responsive design faster compared to traditional CSS. Usage in This Project In this project, Tailwind CSS is used to: Style Components: Tailwind utility classes are used throughout the Svelte components. Theme Integration: Skeleton 4 theme styles are imported alongside Tailwind CSS. Responsive Design: Breakpoint utilities drive the layout across mobile, tablet, and desktop views. Installation To install Tailwind CSS, use the following commands: pnpm add -D tailwindcss @tailwindcss/vite Configuration Tailwind CSS is registered in vite.config.js: Tailwind is imported in src/app.css: This setup replaces the older PostCSS plus tailwind.config.js workflow for this project. import tailwindcss from '@tailwindcss/vite'; import { sveltekit } from '@sveltejs/kit/vite'; import { defineConfig } from 'vite'; export default defineConfig({ plugins: [tailwindcss(), sveltekit()] }); @import 'tailwindcss'; @import '@skeletonlabs/skeleton'; @import '@skeletonlabs/skeleton/themes/wintry'; @custom-variant dark (&:where(.dark, .dark *)); @theme { --font-heading-token: ui-sans-serif, system-ui, sans-serif; } Additional Resources Tailwind CSS Documentation Tailwind CSS GitHub Repository Skeleton Labs Documentation Feel free to explore these resources to get a deeper understanding of how Tailwind CSS works and how you can leverage it in your projects.",
       "frontmatter": {}
     },
     {
@@ -1583,7 +1684,7 @@ export const contentManifest = {
           "title": "Additional Resources"
         }
       ],
-      "searchText": "ESLint ESLint is a static code analysis tool for identifying and fixing problems in JavaScript code. It is used in this project to maintain code quality and consistency by enforcing coding standards and best practices. Why ESLint? Code Quality : Helps maintain high code quality by identifying potential errors and enforcing coding standards. Consistency : Ensures code consistency across the project by enforcing a common set of rules. Customization : Highly customizable, allowing you to define your own linting rules or use predefined ones. Usage in This Project In this project, ESLint is used to: Lint JavaScript Code : Identify and fix problems in JavaScript and Svelte code. Enforce Coding Standards : Ensure that the code adheres to predefined coding standards and best practices. Installation To install ESLint, use the following command: Additionally, install the necessary plugins for Svelte and Prettier integration: Configuration The ESLint configuration is defined in using ESLint’s flat config format: Example Usage The project runs Prettier first, then ESLint: Run the linting process with: Integration with SvelteKit In SvelteKit, ESLint is configured to work with both JavaScript and Svelte files: Additional Resources ESLint Documentation ESLint GitHub Repository ESLint Plugin for Svelte Prettier Integration Feel free to explore these resources to get a deeper understanding of how ESLint works and how you can leverage it in your projects.",
+      "searchText": "ESLint ESLint is a static code analysis tool for identifying and fixing problems in JavaScript code. It is used in this project to maintain code quality and consistency by enforcing coding standards and best practices. Why ESLint? Code Quality: Helps maintain high code quality by identifying potential errors and enforcing coding standards. Consistency: Ensures code consistency across the project by enforcing a common set of rules. Customization: Highly customizable, allowing you to define your own linting rules or use predefined ones. Usage in This Project In this project, ESLint is used to: Lint JavaScript Code: Identify and fix problems in JavaScript and Svelte code. Enforce Coding Standards: Ensure that the code adheres to predefined coding standards and best practices. Installation To install ESLint, use the following command: Additionally, install the necessary plugins for Svelte and Prettier integration: pnpm add -D eslint @eslint/js pnpm add -D eslint-plugin-svelte eslint-config-prettier @types/eslint Configuration The ESLint configuration is defined in eslint.config.js using ESLint’s flat config format: import js from '@eslint/js'; import svelte from 'eslint-plugin-svelte'; import prettier from 'eslint-config-prettier'; export default [ js.configs.recommended, ...svelte.configs['flat/recommended'], prettier, ...svelte.configs['flat/prettier'], { languageOptions: { ecmaVersion: 2022, sourceType: 'module', globals: { console: 'readonly', document: 'readonly', localStorage: 'readonly', process: 'readonly', window: 'readonly' } } } ]; Example Usage The project runs Prettier first, then ESLint: Run the linting process with: { \"scripts\": { \"lint\": \"prettier --check . && eslint .\" } } pnpm lint Integration with SvelteKit In SvelteKit, ESLint is configured to work with both JavaScript and Svelte files: import js from '@eslint/js'; import svelte from 'eslint-plugin-svelte'; import prettier from 'eslint-config-prettier'; export default [ js.configs.recommended, ...svelte.configs['flat/recommended'], prettier, ...svelte.configs['flat/prettier'], { languageOptions: { ecmaVersion: 2022, sourceType: 'module' } } ]; Additional Resources ESLint Documentation ESLint GitHub Repository ESLint Plugin for Svelte Prettier Integration Feel free to explore these resources to get a deeper understanding of how ESLint works and how you can leverage it in your projects.",
       "frontmatter": {}
     },
     {
@@ -1654,7 +1755,7 @@ export const contentManifest = {
           "title": "H6 - Heading 6"
         }
       ],
-      "searchText": "Headings Use different heading levels to structure your document. H1 Heading 1 H2 Heading 2 H3 Heading 3 H4 Heading 4 H5 Heading 5 H6 Heading 6",
+      "searchText": "Headings Use different heading levels to structure your document. H1 - Heading 1 H2 - Heading 2 H3 - Heading 3 H4 - Heading 4 H5 - Heading 5 H6 - Heading 6",
       "frontmatter": {}
     },
     {
@@ -1900,7 +2001,7 @@ export const contentManifest = {
           "title": "Code Blocks"
         }
       ],
-      "searchText": "Code Blocks Create code blocks using triple backticks or indentation. def greet name : return f\"Hello, {name}!\"",
+      "searchText": "Code Blocks Create code blocks using triple backticks or indentation. function greet(name) { return `Hello, ${name}!`; } def greet(name): return f\"Hello, {name}!\" public class HelloWorld { public static void main(String[] args) { System.out.println(\"Hello Java!\"); } }",
       "frontmatter": {}
     },
     {
@@ -1941,7 +2042,7 @@ export const contentManifest = {
           "title": "Inline Code"
         }
       ],
-      "searchText": "Inline Code Include inline code using backticks. This is .",
+      "searchText": "Inline Code Include inline code using backticks. This is inline code.",
       "frontmatter": {}
     },
     {
@@ -1982,7 +2083,7 @@ export const contentManifest = {
           "title": "Nested Lists"
         }
       ],
-      "searchText": "Nested Lists Create nested lists by indenting list items. 1. First item Subitem 1 Subitem 2 2. Second item Subitem 1 Subitem 2",
+      "searchText": "Nested Lists Create nested lists by indenting list items. First item Subitem 1 Subitem 2 Second item Subitem 1 Subitem 2",
       "frontmatter": {}
     },
     {
@@ -2023,7 +2124,7 @@ export const contentManifest = {
           "title": "Ordered Lists"
         }
       ],
-      "searchText": "Ordered Lists Create ordered lists using numbers. 1. First item 2. Second item 3. Third item",
+      "searchText": "Ordered Lists Create ordered lists using numbers. First item Second item Third item",
       "frontmatter": {}
     },
     {
@@ -2064,7 +2165,7 @@ export const contentManifest = {
           "title": "Unordered Lists"
         }
       ],
-      "searchText": "Unordered Lists Create unordered lists using dashes, asterisks, or plus signs. First item Second item Third item First item Second item Third item + First item + Second item + Third item",
+      "searchText": "Unordered Lists Create unordered lists using dashes, asterisks, or plus signs. First item Second item Third item First item Second item Third item First item Second item Third item",
       "frontmatter": {}
     },
     {
@@ -2105,7 +2206,7 @@ export const contentManifest = {
           "title": "Basic Tables"
         }
       ],
-      "searchText": "Basic Tables Create tables using pipes and hyphens. | Header 1 | Header 2 | | | | | Row 1 | Data 1 | | Row 2 | Data 2 |",
+      "searchText": "Basic Tables Create tables using pipes and hyphens. Header 1 Header 2 Row 1 Data 1 Row 2 Data 2",
       "frontmatter": {}
     },
     {
@@ -2146,7 +2247,7 @@ export const contentManifest = {
           "title": "Advanced Tables"
         }
       ],
-      "searchText": "Advanced Tables You can align text in tables. | Left Aligned | Center Aligned | Right Aligned | |: |: :| :| | Item 1 | Centered | Right | | Item 2 | Centered | Right |",
+      "searchText": "Advanced Tables You can align text in tables. Left Aligned Center Aligned Right Aligned Item 1 Centered Right Item 2 Centered Right",
       "frontmatter": {}
     },
     {
@@ -2289,7 +2390,7 @@ export const contentManifest = {
           "title": "Creating Your First Page"
         }
       ],
-      "searchText": "Getting Started Welcome to the SvelteKit guide! This guide will help you get started with building web applications using SvelteKit. Prerequisites Before you begin, make sure you have the following installed: Node.js 22.17 or newer pnpm Setting Up Your SvelteKit Project 1. Create a new SvelteKit project : 2. Install dependencies : 3. Start the development server : Project Structure Your SvelteKit project will have the following structure: : Contains the source code for your application. : Contains static assets like images and fonts. : Contains the pages, layouts, server load functions, and endpoints for your application. : Contains reusable components and shared code. Creating Your First Page 1. Create a new file : 2. Open your browser and navigate to . You should see \"Hello world!\". Congratulations! You have created your first SvelteKit page. Explore the documentation to learn more about building web applications with SvelteKit.",
+      "searchText": "Getting Started Welcome to the SvelteKit guide! This guide will help you get started with building web applications using SvelteKit. Prerequisites Before you begin, make sure you have the following installed: Node.js 22.17 or newer pnpm Setting Up Your SvelteKit Project Create a new SvelteKit project: Install dependencies: Start the development server: pnpm dlx sv create my-svelte-project cd my-svelte-project pnpm install pnpm dev -- --open Project Structure Your SvelteKit project will have the following structure: src/: Contains the source code for your application. static/: Contains static assets like images and fonts. src/routes/: Contains the pages, layouts, server load functions, and endpoints for your application. src/lib/: Contains reusable components and shared code. Creating Your First Page Create a new file src/routes/+page.svelte: Open your browser and navigate to http://localhost:5173. You should see \"Hello world!\". Congratulations! You have created your first SvelteKit page. Explore the documentation to learn more about building web applications with SvelteKit. <script> let name = 'world'; </script> <h1>Hello {name}!</h1> <style> h1 { color: purple; } </style>",
       "frontmatter": {}
     },
     {
@@ -2350,7 +2451,7 @@ export const contentManifest = {
           "title": "Using Stores"
         }
       ],
-      "searchText": "Advanced Techniques in SvelteKit In this tutorial, we will explore some advanced techniques to enhance your SvelteKit applications. Server Side Rendering SSR SvelteKit supports server side rendering out of the box. This allows you to pre render pages on the server before sending them to the client. Enabling SSR To render pages on a Node.js server at request time, install and disable prerendering for those routes. In , pass the adapter to the SvelteKit plugin. Fetching Data You can fetch data from external APIs and use it in your components. Here's an example of fetching data in a function: Use the fetched data in your Svelte component: Using Stores Svelte stores provide a reactive way to manage state across your application. Here's an example of creating and using a writable store: The template maps to in the field of . Use that alias to import the store in a Svelte component. These techniques will help you build more dynamic and efficient SvelteKit applications.",
+      "searchText": "Advanced Techniques in SvelteKit In this tutorial, we will explore some advanced techniques to enhance your SvelteKit applications. Server-Side Rendering (SSR) SvelteKit supports server-side rendering out of the box. This allows you to pre-render pages on the server before sending them to the client. Enabling SSR To render pages on a Node.js server at request time, install @sveltejs/adapter-node and disable prerendering for those routes. In vite.config.js, pass the adapter to the SvelteKit plugin. pnpm add -D @sveltejs/adapter-node import adapter from '@sveltejs/adapter-node'; import { sveltekit } from '@sveltejs/kit/vite'; import { defineConfig } from 'vite'; export default defineConfig({ plugins: [sveltekit({ adapter: adapter() })] }); Fetching Data You can fetch data from external APIs and use it in your components. Here's an example of fetching data in a load function: Use the fetched data in your Svelte component: export async function load({ fetch }) { const response = await fetch('https://api.example.com/data'); const data = await response.json(); return { data }; } <script> let { data } = $props(); </script> <main> <h1>Data from API</h1> <pre>{JSON.stringify(data, null, 2)}</pre> </main> Using Stores Svelte stores provide a reactive way to manage state across your application. Here's an example of creating and using a writable store: The template maps #lib/* to ./src/lib/* in the imports field of package.json. Use that alias to import the store in a Svelte component. These techniques will help you build more dynamic and efficient SvelteKit applications. // src/lib/stores.js import { writable } from 'svelte/store'; export const count = writable(0); <script> import { count } from '#lib/stores.js'; function increment() { count.update((n) => n + 1); } </script> <button onclick={increment}>Clicked {$count} times</button>",
       "frontmatter": {}
     },
     {
@@ -2416,7 +2517,7 @@ export const contentManifest = {
           "title": "CSS Preprocessors"
         }
       ],
-      "searchText": "Styling in SvelteKit Styling is an important aspect of web development. In this guide, we will explore different ways to style your SvelteKit applications. CSS in Svelte You can write scoped CSS directly in Svelte components. Here’s an example: Scoped Styles CSS written in a Svelte component is scoped to that component by default. This means the styles won’t affect other components. Global Styles To define global styles, import a stylesheet from your root layout: Global CSS can then live in . CSS Frameworks SvelteKit supports popular CSS frameworks like Tailwind CSS and Bootstrap. Here’s how to set up Tailwind CSS 4 with Vite: 1. Install Tailwind CSS : 2. Configure Tailwind CSS in : 3. Import Tailwind CSS in your : 4. Include the CSS file in your project: Now you can use Tailwind CSS classes in your Svelte components: CSS Preprocessors SvelteKit supports CSS preprocessors like SCSS. Here’s how to set up SCSS: 1. Install SCSS : 2. Configure SCSS in . The mark static template already includes this preprocessor. 3. Use SCSS in your components: These styling methods provide flexibility and power to style your SvelteKit applications effectively.",
+      "searchText": "Styling in SvelteKit Styling is an important aspect of web development. In this guide, we will explore different ways to style your SvelteKit applications. CSS in Svelte You can write scoped CSS directly in Svelte components. Here’s an example: <script> let color = 'blue'; </script> <style> h1 { color: var(--color); } </style> <h1 style=\"--color: {color}\">Hello, styled world!</h1> Scoped Styles CSS written in a Svelte component is scoped to that component by default. This means the styles won’t affect other components. Global Styles To define global styles, import a stylesheet from your root layout: Global CSS can then live in src/app.css. <script> import '../app.css'; </script> CSS Frameworks SvelteKit supports popular CSS frameworks like Tailwind CSS and Bootstrap. Here’s how to set up Tailwind CSS 4 with Vite: Install Tailwind CSS: Configure Tailwind CSS in vite.config.js: Import Tailwind CSS in your src/app.css: Include the CSS file in your project: Now you can use Tailwind CSS classes in your Svelte components: pnpm add -D tailwindcss @tailwindcss/vite import tailwindcss from '@tailwindcss/vite'; import { sveltekit } from '@sveltejs/kit/vite'; import { defineConfig } from 'vite'; export default defineConfig({ plugins: [tailwindcss(), sveltekit()] }); @import 'tailwindcss'; <script> import '../app.css'; </script> <div class=\"mx-auto max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-md\"> <h1 class=\"text-xl font-bold\">Hello, Tailwind CSS!</h1> <p class=\"text-gray-500\">This is styled with Tailwind CSS.</p> </div> CSS Preprocessors SvelteKit supports CSS preprocessors like SCSS. Here’s how to set up SCSS: Install SCSS: Configure SCSS in vite.config.js. The mark-static template already includes this preprocessor. Use SCSS in your components: These styling methods provide flexibility and power to style your SvelteKit applications effectively. pnpm add -D sass import { sveltekit } from '@sveltejs/kit/vite'; import { vitePreprocess } from '@sveltejs/vite-plugin-svelte'; import { defineConfig } from 'vite'; export default defineConfig({ plugins: [sveltekit({ preprocess: vitePreprocess() })] }); <style lang=\"scss\"> $primary-color: blue; h1 { color: $primary-color; } </style> <h1>Hello, SCSS!</h1>",
       "frontmatter": {}
     },
     {
@@ -2497,7 +2598,7 @@ export const contentManifest = {
           "title": "Additional Resources"
         }
       ],
-      "searchText": "Deploying SvelteKit Applications This guide covers the deployment process for SvelteKit applications, including static hosting and server side deployment options. Static Site Deployment If you are using the , you can deploy your application to any static hosting service. Vercel 1. Login with the Vercel CLI : 2. Deploy : Netlify 1. Login to Netlify : 2. Deploy : GitHub Pages For a repository page, configure a base path and publish the static directory through GitHub Pages artifacts: 1. Set in , for example . 2. Build with . 3. Upload with . 4. Deploy with . Scaffolded projects include this workflow automatically. Server Side Deployment For server side deployment, you need a suitable adapter like . Node.js Server 1. Install Node adapter : 2. Configure SvelteKit : In , import the Node adapter and pass it to the SvelteKit plugin. Keep any other plugins and options your project uses. 3. Build and Start : Docker 1. Create a Dockerfile : 2. Build Docker Image : 3. Run Docker Container : Additional Resources Vercel Documentation Netlify Documentation SvelteKit Documentation Docker Documentation These steps should help you deploy your SvelteKit applications effectively.",
+      "searchText": "Deploying SvelteKit Applications This guide covers the deployment process for SvelteKit applications, including static hosting and server-side deployment options. Static Site Deployment If you are using the @sveltejs/adapter-static, you can deploy your application to any static hosting service. Vercel Login with the Vercel CLI: Deploy: pnpm dlx vercel login pnpm dlx vercel Netlify Login to Netlify: Deploy: pnpm dlx netlify-cli login pnpm dlx netlify-cli deploy --prod GitHub Pages For a repository page, configure a base path and publish the static build directory through GitHub Pages artifacts: Set site.basePath in markstatic.config.js, for example /my-repo. Build with pnpm build. Upload build with actions/upload-pages-artifact. Deploy with actions/deploy-pages. Scaffolded github-pages projects include this workflow automatically. Server-Side Deployment For server-side deployment, you need a suitable adapter like @sveltejs/adapter-node. Node.js Server Install Node adapter: Configure SvelteKit: In vite.config.js, import the Node adapter and pass it to the SvelteKit plugin. Keep any other plugins and options your project uses. Build and Start: pnpm add -D @sveltejs/adapter-node import adapter from '@sveltejs/adapter-node'; import { sveltekit } from '@sveltejs/kit/vite'; import { defineConfig } from 'vite'; export default defineConfig({ plugins: [sveltekit({ adapter: adapter() })] }); pnpm build node build Docker Create a Dockerfile: Build Docker Image: Run Docker Container: FROM node:22-alpine WORKDIR /app RUN corepack enable COPY package.json pnpm-lock.yaml ./ RUN pnpm install --frozen-lockfile COPY . . RUN pnpm build EXPOSE 3000 CMD [\"node\", \"build\"] docker build -t sveltekit-app . docker run -p 3000:3000 sveltekit-app Additional Resources Vercel Documentation Netlify Documentation SvelteKit Documentation Docker Documentation These steps should help you deploy your SvelteKit applications effectively.",
       "frontmatter": {}
     }
   ],
@@ -2539,7 +2640,33 @@ export const contentManifest = {
           "title": "Where to Go Next"
         }
       ],
-      "searchText": "Info About Project Overview What mark-static generates and how the documentation workflow is structured. Overview mark static turns Markdown into a searchable static documentation site. Start with an existing folder and Node.js 22.17 or newer. The preview reloads as you edit. The build writes a static site to . Install as a development dependency to pin the renderer in your project's lockfile. You can set up deployment at any time. To own the full SvelteKit app, export your current site or run in an empty directory for a fresh scaffold. What Gets Generated A scaffolded site includes the application template, starter content, project config, lockfile, and deployment files for the selected target. Generator only files are removed from the new project, so users do not inherit the scaffold CLI, demo content, test suite, or package publishing metadata. Common generated files: for site name, description, base path, content directory, and theme options. for Markdown files, folder landing pages, and page assets. for project specific design token overrides. and for reproducible pnpm installs. , , or depending on the selected deployment target. Core Features One command scaffold : Run or create a new directory with , with optional setup. Flexible Markdown structure : Use direct pages, folder files, or legacy page folders. Generated navigation and search : Content structure produces the sidebar, breadcrumbs, page metadata, and search index. Stable slugs : Numeric ordering prefixes are stripped, names are normalized, and sibling route collisions fail generation. Safe Markdown rendering : Markdown is rendered with heading IDs, syntax highlighting, asset URL rewriting, and sanitized HTML. Accessible UI : Search, mobile navigation, active page state, and image previews are keyboard and screen reader aware. Static deployment : Builds to plain static files for GitHub Pages, Netlify, Vercel, or any static host. Where to Go Next Create a Site Content Structure Configuration and Theming Versions, Languages and Plugins"
+      "sections": [
+        {
+          "id": "overview",
+          "title": "Overview",
+          "text": "mark-static turns Markdown into a searchable static documentation site. Start with an existing folder and Node.js 22.17 or newer. The preview reloads as you edit. The build writes a static site to build/. Install mark-static as a development dependency to pin the renderer in your project's lockfile. You can set up deployment at any time. To own the full SvelteKit app, export your current site or run pnpm dlx mark-static@latest init in an empty directory for a fresh scaffold.",
+          "code": "npx mark-static dev ./docs npx mark-static build ./docs"
+        },
+        {
+          "id": "what-gets-generated",
+          "title": "What Gets Generated",
+          "text": "A scaffolded site includes the application template, starter content, project config, lockfile, and deployment files for the selected target. Generator-only files are removed from the new project, so users do not inherit the scaffold CLI, demo content, test suite, or package publishing metadata. Common generated files: markstatic.config.js for site name, description, base path, content directory, and theme options. static/content for Markdown files, folder landing pages, and page assets. src/custom-theme.css for project-specific design token overrides. pnpm-lock.yaml and .npmrc for reproducible pnpm installs. .github/workflows/deploy.yml, netlify.toml, or vercel.json depending on the selected deployment target.",
+          "code": ""
+        },
+        {
+          "id": "core-features",
+          "title": "Core Features",
+          "text": "One-command scaffold: Run pnpm dlx mark-static@latest init or create a new directory with pnpm dlx mark-static@latest my-docs, with optional --install --git --git-commit setup. Flexible Markdown structure: Use direct .md pages, folder index.md files, or legacy content.md page folders. Generated navigation and search: Content structure produces the sidebar, breadcrumbs, page metadata, and search index. Stable slugs: Numeric ordering prefixes are stripped, names are normalized, and sibling route collisions fail generation. Safe Markdown rendering: Markdown is rendered with heading IDs, syntax highlighting, asset URL rewriting, and sanitized HTML. Accessible UI: Search, mobile navigation, active page state, and image previews are keyboard and screen-reader aware. Static deployment: Builds to plain static files for GitHub Pages, Netlify, Vercel, or any static host.",
+          "code": ""
+        },
+        {
+          "id": "where-to-go-next",
+          "title": "Where to Go Next",
+          "text": "Create a Site Content Structure Configuration and Theming Versions, Languages and Plugins",
+          "code": ""
+        }
+      ],
+      "searchText": "Info About Project Overview What mark-static generates and how the documentation workflow is structured. Overview mark-static turns Markdown into a searchable static documentation site. Start with an existing folder and Node.js 22.17 or newer. The preview reloads as you edit. The build writes a static site to build/. Install mark-static as a development dependency to pin the renderer in your project's lockfile. You can set up deployment at any time. To own the full SvelteKit app, export your current site or run pnpm dlx mark-static@latest init in an empty directory for a fresh scaffold. npx mark-static dev ./docs npx mark-static build ./docs What Gets Generated A scaffolded site includes the application template, starter content, project config, lockfile, and deployment files for the selected target. Generator-only files are removed from the new project, so users do not inherit the scaffold CLI, demo content, test suite, or package publishing metadata. Common generated files: markstatic.config.js for site name, description, base path, content directory, and theme options. static/content for Markdown files, folder landing pages, and page assets. src/custom-theme.css for project-specific design token overrides. pnpm-lock.yaml and .npmrc for reproducible pnpm installs. .github/workflows/deploy.yml, netlify.toml, or vercel.json depending on the selected deployment target. Core Features One-command scaffold: Run pnpm dlx mark-static@latest init or create a new directory with pnpm dlx mark-static@latest my-docs, with optional --install --git --git-commit setup. Flexible Markdown structure: Use direct .md pages, folder index.md files, or legacy content.md page folders. Generated navigation and search: Content structure produces the sidebar, breadcrumbs, page metadata, and search index. Stable slugs: Numeric ordering prefixes are stripped, names are normalized, and sibling route collisions fail generation. Safe Markdown rendering: Markdown is rendered with heading IDs, syntax highlighting, asset URL rewriting, and sanitized HTML. Accessible UI: Search, mobile navigation, active page state, and image previews are keyboard and screen-reader aware. Static deployment: Builds to plain static files for GitHub Pages, Netlify, Vercel, or any static host. Where to Go Next Create a Site Content Structure Configuration and Theming Versions, Languages and Plugins"
     },
     {
       "id": "info/about-project/create-a-site",
@@ -2603,7 +2730,63 @@ export const contentManifest = {
           "title": "Local Repository Development"
         }
       ],
-      "searchText": "Info About Project Create a Site Preview a Markdown folder, build a static site or scaffold a standalone project. Create a Site Start with Markdown Use Node.js 22.17 or newer. Run these commands from the parent of your Markdown folder. The preview uses a temporary application directory. The source files stay where they are. Publish on a static host. For a deployment under , use . Select a different output directory with . The dev server reuses parsed Markdown and rendered pages between edits. It updates navigation and search, checks links and refreshes the preview. Use to validate your content before building. Upgrade a standalone site From the root of an existing pnpm scaffold, inspect the migration plan and preview the packaged renderer. The plan is read only. The preview loads your content, config, static assets and custom CSS. Check any reported Svelte, Vite or script changes. Your original source stays on disk. Move custom UI into theme overrides to use it with the managed renderer. Stop the preview, then run . Add only after reviewing reported changes. The CLI installs the renderer and verifies a production build. Continue using , and . Keep the local backup to undo the switch with . Rollback preserves content edits and stops if the package or lockfile has changed since migration. Once you are happy with the switch, commit your package and lockfile. Upgrade the renderer later with . Export your current site To maintain your own SvelteKit app, export the site to a new or empty directory outside your Markdown and theme directories. The original project stays in place. The copy has its own dependencies and lockfile. Edit Markdown and referenced assets in , settings in and exported overrides in . The copy includes draft sources and draft assets. They stay out of the default production build. Review the source before sharing it. Use to choose another folder. The equivalent command accepts a source folder and . Set up deployment Run setup at the repository root. Preview the configuration before writing it. creates . Select GitHub Actions as your Pages source. The workflow runs on pushes to or on manual dispatch and reads the deployment path from GitHub. creates . Connect the repository in Netlify. creates . Import the repository in Vercel and select Node.js 24. prints a build command. Publish the resulting directory on any static host. Setup writes only the selected provider file. If you have an existing file, use to inspect any differences. Standalone projects use their build script. Managed sites use the local CLI or a version pinned command. To select a different content directory or deployment path, use a command such as . Scaffold a standalone app To own and customize the application source, use pnpm 10 in an empty directory. scaffolds into the current empty directory. To create a new directory instead, pass the directory name: The CLI asks for the site name, description, content preset, theme preset, background style, deployment target, and optional setup actions. It then shows a project summary before writing files. For repeatable setup, pass the choices as flags: Add when you want the CLI to install dependencies, initialize a local Git repository, and create the first commit before it exits: Start the Generated Site After scaffolding: The generated project is a normal private SvelteKit project. It includes , , docs validation, static build scripts, and only the content preset you selected. CLI Choices Content presets: : one starter page. : a small guide and reference tree. : a compact API reference starter. Theme presets: : default documentation theme. : green accent preset. : neutral monochrome preset. Background options: : soft radial background. : subtle documentation grid. : no decorative background. Deployment targets: : writes a first party GitHub Pages artifact workflow and sets the base path to the package name. : writes . : writes . : writes plain static hosting defaults. Post scaffold actions: : runs in the generated project. : skips dependency installation. : runs in the generated project. : skips Git initialization. : creates an initial commit after Git initialization. : skips initial commit creation. Local Repository Development When working from this repository instead of a published package: The local helper uses the same scaffold code as the package CLI."
+      "sections": [
+        {
+          "id": "create-a-site",
+          "title": "Create a Site",
+          "text": "",
+          "code": ""
+        },
+        {
+          "id": "start-with-markdown",
+          "title": "Start with Markdown",
+          "text": "Use Node.js 22.17 or newer. Run these commands from the parent of your Markdown folder. The preview uses a temporary application directory. The source files stay where they are. Publish build/ on a static host. For a deployment under /my-docs, use --base /my-docs. Select a different output directory with --out-dir site. The dev server reuses parsed Markdown and rendered pages between edits. It updates navigation and search, checks links and refreshes the preview. Use npx mark-static check to validate your content before building.",
+          "code": "npx mark-static dev ./docs npx mark-static build ./docs"
+        },
+        {
+          "id": "upgrade-a-standalone-site",
+          "title": "Upgrade a standalone site",
+          "text": "From the root of an existing pnpm scaffold, inspect the migration plan and preview the packaged renderer. The plan is read-only. The preview loads your content, config, static assets and custom CSS. Check any reported Svelte, Vite or script changes. Your original source stays on disk. Move custom UI into theme overrides to use it with the managed renderer. Stop the preview, then run pnpm dlx mark-static@latest migrate --apply. Add --accept-customizations only after reviewing reported changes. The CLI installs the renderer and verifies a production build. Continue using pnpm dev, pnpm docs:check and pnpm build. Keep the local .mark-static-migration/ backup to undo the switch with pnpm exec mark-static migrate --rollback. Rollback preserves content edits and stops if the package or lockfile has changed since migration. Once you are happy with the switch, commit your package and lockfile. Upgrade the renderer later with pnpm add -D -E mark-static@latest.",
+          "code": "pnpm dlx mark-static@latest migrate pnpm dlx mark-static@latest preview --legacy"
+        },
+        {
+          "id": "export-your-current-site",
+          "title": "Export your current site",
+          "text": "To maintain your own SvelteKit app, export the site to a new or empty directory outside your Markdown and theme directories. The original project stays in place. The copy has its own dependencies and lockfile. Edit Markdown and referenced assets in static/content/, settings in markstatic.config.js and exported overrides in src/lib/theme/. The copy includes draft sources and draft assets. They stay out of the default production build. Review the source before sharing it. Use --from ./handbook to choose another folder. The equivalent export command accepts a source folder and --out-dir.",
+          "code": "npx mark-static eject ../docs-app cd ../docs-app pnpm install --frozen-lockfile pnpm docs:check pnpm build npx mark-static export ./handbook --out-dir ../handbook-app --deploy netlify"
+        },
+        {
+          "id": "set-up-deployment",
+          "title": "Set up deployment",
+          "text": "Run setup at the repository root. Preview the configuration before writing it. github-pages creates .github/workflows/deploy.yml. Select GitHub Actions as your Pages source. The workflow runs on pushes to main or on manual dispatch and reads the deployment path from GitHub. netlify creates netlify.toml. Connect the repository in Netlify. vercel creates vercel.json. Import the repository in Vercel and select Node.js 24. static prints a build command. Publish the resulting build/ directory on any static host. Setup writes only the selected provider file. If you have an existing file, use --dry-run to inspect any differences. Standalone projects use their build script. Managed sites use the local CLI or a version-pinned npx command. To select a different content directory or deployment path, use a command such as npx mark-static setup netlify ./handbook --base /.",
+          "code": "npx mark-static setup github-pages --dry-run npx mark-static setup github-pages"
+        },
+        {
+          "id": "scaffold-a-standalone-app",
+          "title": "Scaffold a standalone app",
+          "text": "To own and customize the application source, use pnpm 10 in an empty directory. init scaffolds into the current empty directory. To create a new directory instead, pass the directory name: The CLI asks for the site name, description, content preset, theme preset, background style, deployment target, and optional setup actions. It then shows a project summary before writing files. For repeatable setup, pass the choices as flags: Add --install --git --git-commit when you want the CLI to install dependencies, initialize a local Git repository, and create the first commit before it exits:",
+          "code": "pnpm dlx mark-static@latest init pnpm dlx mark-static@latest my-docs pnpm dlx mark-static@latest my-docs --yes --name \"Acme Docs\" --description \"Acme product documentation.\" --preset basic --theme forest --background grid --deploy github-pages pnpm dlx mark-static@latest my-docs --yes --install --git --git-commit"
+        },
+        {
+          "id": "start-the-generated-site",
+          "title": "Start the Generated Site",
+          "text": "After scaffolding: The generated project is a normal private SvelteKit project. It includes pnpm-lock.yaml, .npmrc, docs validation, static build scripts, and only the content preset you selected.",
+          "code": "cd my-docs pnpm install pnpm dev"
+        },
+        {
+          "id": "cli-choices",
+          "title": "CLI Choices",
+          "text": "Content presets: minimal: one starter page. basic: a small guide and reference tree. api: a compact API reference starter. Theme presets: default: default documentation theme. forest: green accent preset. mono: neutral monochrome preset. Background options: aurora: soft radial background. grid: subtle documentation grid. none: no decorative background. Deployment targets: github-pages: writes a first-party GitHub Pages artifact workflow and sets the base path to the package name. netlify: writes netlify.toml. vercel: writes vercel.json. static: writes plain static hosting defaults. Post-scaffold actions: --install: runs pnpm install in the generated project. --no-install: skips dependency installation. --git: runs git init in the generated project. --no-git: skips Git initialization. --git-commit: creates an initial Initial documentation site commit after Git initialization. --no-git-commit: skips initial commit creation.",
+          "code": ""
+        },
+        {
+          "id": "local-repository-development",
+          "title": "Local Repository Development",
+          "text": "When working from this repository instead of a published package: The local helper uses the same scaffold code as the package CLI.",
+          "code": "pnpm install pnpm create-site ../my-docs"
+        }
+      ],
+      "searchText": "Info About Project Create a Site Preview a Markdown folder, build a static site or scaffold a standalone project. Create a Site Start with Markdown Use Node.js 22.17 or newer. Run these commands from the parent of your Markdown folder. The preview uses a temporary application directory. The source files stay where they are. Publish build/ on a static host. For a deployment under /my-docs, use --base /my-docs. Select a different output directory with --out-dir site. The dev server reuses parsed Markdown and rendered pages between edits. It updates navigation and search, checks links and refreshes the preview. Use npx mark-static check to validate your content before building. npx mark-static dev ./docs npx mark-static build ./docs Upgrade a standalone site From the root of an existing pnpm scaffold, inspect the migration plan and preview the packaged renderer. The plan is read-only. The preview loads your content, config, static assets and custom CSS. Check any reported Svelte, Vite or script changes. Your original source stays on disk. Move custom UI into theme overrides to use it with the managed renderer. Stop the preview, then run pnpm dlx mark-static@latest migrate --apply. Add --accept-customizations only after reviewing reported changes. The CLI installs the renderer and verifies a production build. Continue using pnpm dev, pnpm docs:check and pnpm build. Keep the local .mark-static-migration/ backup to undo the switch with pnpm exec mark-static migrate --rollback. Rollback preserves content edits and stops if the package or lockfile has changed since migration. Once you are happy with the switch, commit your package and lockfile. Upgrade the renderer later with pnpm add -D -E mark-static@latest. pnpm dlx mark-static@latest migrate pnpm dlx mark-static@latest preview --legacy Export your current site To maintain your own SvelteKit app, export the site to a new or empty directory outside your Markdown and theme directories. The original project stays in place. The copy has its own dependencies and lockfile. Edit Markdown and referenced assets in static/content/, settings in markstatic.config.js and exported overrides in src/lib/theme/. The copy includes draft sources and draft assets. They stay out of the default production build. Review the source before sharing it. Use --from ./handbook to choose another folder. The equivalent export command accepts a source folder and --out-dir. npx mark-static eject ../docs-app cd ../docs-app pnpm install --frozen-lockfile pnpm docs:check pnpm build npx mark-static export ./handbook --out-dir ../handbook-app --deploy netlify Set up deployment Run setup at the repository root. Preview the configuration before writing it. github-pages creates .github/workflows/deploy.yml. Select GitHub Actions as your Pages source. The workflow runs on pushes to main or on manual dispatch and reads the deployment path from GitHub. netlify creates netlify.toml. Connect the repository in Netlify. vercel creates vercel.json. Import the repository in Vercel and select Node.js 24. static prints a build command. Publish the resulting build/ directory on any static host. Setup writes only the selected provider file. If you have an existing file, use --dry-run to inspect any differences. Standalone projects use their build script. Managed sites use the local CLI or a version-pinned npx command. To select a different content directory or deployment path, use a command such as npx mark-static setup netlify ./handbook --base /. npx mark-static setup github-pages --dry-run npx mark-static setup github-pages Scaffold a standalone app To own and customize the application source, use pnpm 10 in an empty directory. init scaffolds into the current empty directory. To create a new directory instead, pass the directory name: The CLI asks for the site name, description, content preset, theme preset, background style, deployment target, and optional setup actions. It then shows a project summary before writing files. For repeatable setup, pass the choices as flags: Add --install --git --git-commit when you want the CLI to install dependencies, initialize a local Git repository, and create the first commit before it exits: pnpm dlx mark-static@latest init pnpm dlx mark-static@latest my-docs pnpm dlx mark-static@latest my-docs --yes --name \"Acme Docs\" --description \"Acme product documentation.\" --preset basic --theme forest --background grid --deploy github-pages pnpm dlx mark-static@latest my-docs --yes --install --git --git-commit Start the Generated Site After scaffolding: The generated project is a normal private SvelteKit project. It includes pnpm-lock.yaml, .npmrc, docs validation, static build scripts, and only the content preset you selected. cd my-docs pnpm install pnpm dev CLI Choices Content presets: minimal: one starter page. basic: a small guide and reference tree. api: a compact API reference starter. Theme presets: default: default documentation theme. forest: green accent preset. mono: neutral monochrome preset. Background options: aurora: soft radial background. grid: subtle documentation grid. none: no decorative background. Deployment targets: github-pages: writes a first-party GitHub Pages artifact workflow and sets the base path to the package name. netlify: writes netlify.toml. vercel: writes vercel.json. static: writes plain static hosting defaults. Post-scaffold actions: --install: runs pnpm install in the generated project. --no-install: skips dependency installation. --git: runs git init in the generated project. --no-git: skips Git initialization. --git-commit: creates an initial Initial documentation site commit after Git initialization. --no-git-commit: skips initial commit creation. Local Repository Development When working from this repository instead of a published package: The local helper uses the same scaffold code as the package CLI. pnpm install pnpm create-site ../my-docs"
     },
     {
       "id": "info/about-project/content-structure",
@@ -2633,6 +2816,11 @@ export const contentManifest = {
         },
         {
           "depth": 2,
+          "id": "static-mdx-pages",
+          "title": "Static MDX pages"
+        },
+        {
+          "depth": 2,
           "id": "folder-landing-pages",
           "title": "Folder Landing Pages"
         },
@@ -2643,6 +2831,16 @@ export const contentManifest = {
         },
         {
           "depth": 2,
+          "id": "importing-existing-documentation",
+          "title": "Importing existing documentation"
+        },
+        {
+          "depth": 2,
+          "id": "redirecting-old-urls",
+          "title": "Redirecting old URLs"
+        },
+        {
+          "depth": 2,
           "id": "ordering-and-slugs",
           "title": "Ordering and Slugs"
         },
@@ -2650,9 +2848,187 @@ export const contentManifest = {
           "depth": 2,
           "id": "frontmatter",
           "title": "Frontmatter"
+        },
+        {
+          "depth": 2,
+          "id": "homepages-defined-in-yaml",
+          "title": "Homepages defined in YAML"
         }
       ],
-      "searchText": "Info About Project Content Structure Supported Markdown file patterns, ordering, slugs, frontmatter, and assets. Content Structure Pass the content folder to or . The default is . Standalone projects use by default. A root or becomes the homepage. Direct Markdown Pages For simple pages, drop files directly into the content tree: This produces routes like: Folder Landing Pages Use or when a folder should also be a page: The folder route becomes , and child pages stay below it. Page Folders With Assets Use when a page needs local assets grouped beside the Markdown: Inside , local image references resolve relative to that folder: Use relative links like to target the rendered page. Builds check local links and anchors. Only referenced assets from published pages are copied from the content tree. Raw Markdown and draft only files stay out of the output. Ordering and Slugs Numeric prefixes control sort order and are removed from URLs: Folder and file names can contain spaces, punctuation, dots, and mixed case. The generator normalizes names into URL safe slugs and fails if two sibling entries resolve to the same route. Frontmatter Frontmatter is optional. Use it when derived names are not enough: Supported fields: : navigation and page title. : metadata and search text. : explicit sibling sort order. : route segment override. : search metadata. : exclude the page unless ."
+      "sections": [
+        {
+          "id": "content-structure",
+          "title": "Content Structure",
+          "text": "Pass the content folder to mark-static dev or mark-static build. The default is docs/. Standalone projects use static/content by default. A root index.md or README.md becomes the homepage.",
+          "code": ""
+        },
+        {
+          "id": "direct-markdown-pages",
+          "title": "Direct Markdown Pages",
+          "text": "For simple pages, drop .md files directly into the content tree: This produces routes like:",
+          "code": "static/content/ 01.Getting Started.md 02.Guides/ 01.Installation.md 02.Configuration.md /content/getting-started /content/guides/installation /content/guides/configuration"
+        },
+        {
+          "id": "static-mdx-pages",
+          "title": "Static MDX pages",
+          "text": "Set staticMdx: true at the top level of markstatic.config.js to include .mdx pages. These pages use the Markdown renderer, frontmatter, draft filtering, link checks and search. The renderer never executes JavaScript expressions or loads JSX components. A trusted plugin can convert shared components to Markdown before rendering. The landing page order is content.md, index.md, README.md, then their .mdx equivalents in the same order. Give guide.md and guide.mdx distinct slugs if you publish both.",
+          "code": ""
+        },
+        {
+          "id": "folder-landing-pages",
+          "title": "Folder Landing Pages",
+          "text": "Use index.md or README.md when a folder should also be a page: The folder route becomes /content/guides, and child pages stay below it. You can also put guides.md beside guides/. The file supplies the title, content and ordering for the folder. Relative links and images still resolve from the file's location. If both guides.md and guides/index.md exist, the index keeps /content/guides. The sibling file gets /content/guides-overview, or /content/guides-overview-2 if that URL is taken. Use guides.md to link to the file and guides/ to link to the folder.",
+          "code": "static/content/ 02.Guides/ index.md 01.Installation.md"
+        },
+        {
+          "id": "page-folders-with-assets",
+          "title": "Page Folders With Assets",
+          "text": "Use content.md when a page needs local assets grouped beside the Markdown: Inside content.md, local image references resolve relative to that folder: Use relative links like [Options](../reference.md#options) to target the rendered page. Builds check local links and anchors. Only referenced assets from published pages are copied from the content tree. Raw Markdown and draft-only files stay out of the output. If your images live in a separate website directory, set imageRoot: '../website/static' relative to the Markdown folder. A root-relative image like ![Screen](/images/screen.png) can then use website/static/images/screen.png. Local content and site assets take priority. This fallback accepts PNG, JPEG, GIF, WebP and AVIF images. An image directory inside the Markdown folder, such as .vuepress/public, can also supply SVGs. Choose a trusted directory because SVGs are copied as supplied. An export copies the referenced images into static/content so it can build independently.",
+          "code": "static/content/ 03.Reference/ API/ content.md diagram.png ![API request flow](diagram.png)"
+        },
+        {
+          "id": "importing-existing-documentation",
+          "title": "Importing existing documentation",
+          "text": "Page titles can come from frontmatter, a Markdown H1 or an HTML H1. An opening H2 also works when it is the only H2 in the article. A quoted attribution can come first. If a page repeats the homepage's HTML banner, its file or folder name keeps navigation and search results distinct. For a page without a title, add fallbackTitles: { 'todo.md': 'TODO list' } to your config. Use the exact source path relative to the Markdown root. The title appears in the browser tab, navigation, breadcrumbs and search. A title in the source takes priority. For missing image descriptions, set fallbackImageAlts: { 'guide.md': { './flow.svg': 'Request flow' } }. Match the URL as written in the source page. Each translation can supply its own text. The compiler keeps existing nonblank descriptions. You can use ### Example under both ## Requests and ## Replies. Each heading gets its own link. Repeating ### Example twice under ## Requests produces a warning. Qualified API names such as request.url and request.URL count as distinct headings. Links such as /docs/reference.md#options can use repository paths. Both /docs/req_config and /docs/req_config.html find req_config.md and follow its published slug. Existing routes, folder landing pages and files take priority. A fragment can target a Markdown heading, an HTML ID on an anchor, heading, span, div or horizontal rule, or an <a name=\"...\"> anchor. An empty anchor next to a heading can repeat its ID. The compiler keeps that ID on the heading. When separate sections share an ID, the first keeps it and later headings get unique suffixes. Search and the table of contents use the same IDs as the article. Imported bookmarks such as #vi-usefaketimers for vi.useFakeTimers or #silent for --silent work without JavaScript. A page with a single H1 of Vi also accepts #fn for vi.fn. The compiler skips ambiguous aliases and preserves existing anchors and manual mappings. When a named API reference points to an old signature, the compiler uses the reference label and fragment to find the current heading. For a section that moved, add a fragmentAliases entry in your config. Use the old destination as the key. It works for links from any page. Both file paths start at the Markdown root. A replacement like #new-name stays on the original target page. A key without a fragment matches a link to a missing file. Existing destinations take priority. The build checks each replacement it uses against the published pages and anchors. Set site.repositoryUrl to your GitHub repository URL to link to Markdown and JavaScript or TypeScript source files such as ../README.md and ../examples/start.js. The compiler assumes the Markdown directory sits at the repository root. Set site.repositoryPath to a path like packages/client/docs for nested documentation. The build also checks that linked .js and .mjs examples inside the Markdown directory exist. Readers follow these links to GitHub. The scripts stay out of the published site. For repository examples, add repositoryLinks: { example: 'example/', 'example/demo.html': 'example/demo.html' } at the top level of the config. The key is the link path relative to the Markdown root without leading or trailing slashes. The value starts at the GitHub repository root. A trailing slash opens a directory. This maps /example and /example/demo.html explicitly. The compiler never reads the remote files. Local pages and assets take priority. When a page moves off-site, map the exact missing destination to an HTTPS URL with externalLinks: { 'CHANGELOG.md': 'https://github.com/acme/project/releases' }. Keys start at the Markdown root and include any query and fragment. Existing local files take priority. The compiler checks the URL format without fetching it. For a separate documentation site, externalLinks: { 'toolkit/*': 'https://redux.js.org/toolkit/' } forwards missing links under /toolkit to the corresponding public pages. Use an HTTPS directory ending in /. Exact mappings win over prefixes, and the longest matching prefix wins. Queries and fragments carry over. Check remote links independently. Missing pages, assets and links to missing headings on other pages stop the build. Unresolved same-page fragments and repository source links without a GitHub URL produce warnings and keep the link text. Run npx mark-static build --strict or set strict: true in your config to fail on every warning. The check command always reports all issues.",
+          "code": "export default { fragmentAliases: { 'guide.md#old-options': 'api.md#options', 'api.md#old-name': '#new-name', 'response.md': 'streams.md#response' } };"
+        },
+        {
+          "id": "redirecting-old-urls",
+          "title": "Redirecting old URLs",
+          "text": "Add a redirects map when readers have saved links to a previous site. Give each old path a default destination and optionally map individual bookmarks. Write paths without the deployment base. Targets can be Markdown paths relative to the content root or published routes beginning with /. Each target must be a live local page, and its fragment must exist. The compiler checks every entry and rejects conflicts with published paths. Article links go directly to the new page. For visitors following external links, the build writes static redirect pages for both /old-guide.html and /old-guide/index.html. An explicit .html path gets a single file. JavaScript preserves the query and forwards an unmatched bookmark when the default destination has no fragment. Without JavaScript the redirect uses the default destination.",
+          "code": "export default { redirects: { '/old-guide': 'guide/index.md', '/old-guide#setup': 'install.md#quick-start', '/reference.html': '/content/api' } };"
+        },
+        {
+          "id": "ordering-and-slugs",
+          "title": "Ordering and Slugs",
+          "text": "Numeric prefixes control sort order and are removed from URLs: Folder and file names can contain spaces, punctuation, dots, and mixed case. Automatic file and folder pairing requires matching names ignoring case and no explicit slug overrides. For other collisions, set a distinct slug in frontmatter.",
+          "code": "01.Getting Started.md -> /content/getting-started 02.Guides/index.md -> /content/guides"
+        },
+        {
+          "id": "frontmatter",
+          "title": "Frontmatter",
+          "text": "Frontmatter is optional. Use it when derived names are not enough: Supported fields: title: navigation and page title. description: metadata and search text. order: explicit sibling sort order. slug: route segment override. tags: search metadata. draft: exclude the page unless INCLUDE_DRAFTS=true.",
+          "code": "--- title: OAuth Flow description: Configure API authentication. order: 30 slug: auth-flow tags: [auth, api] draft: false --- # Auth Flow"
+        },
+        {
+          "id": "homepages-defined-in-yaml",
+          "title": "Homepages defined in YAML",
+          "text": "An Rspress or VitePress homepage can have an empty Markdown body. The compiler uses these fields to create a searchable landing page when the body is empty. With pageType: home, an action such as /guide in en/index.md points to en/guide.md. For VitePress, use layout: home and write root-relative actions from the content root. The compiler checks local destinations and applies the deployment base path. Use hero.name for a separate heading and hero.image.src and hero.image.alt for a logo. The compiler treats labels and descriptions as plain text and skips actions without a label. If the file contains a Markdown body, that body takes priority.",
+          "code": "--- pageType: home hero: text: Project handbook tagline: Get your first project running. actions: - text: Get started link: /guide features: - title: Local preview details: Check changes before publishing. ---"
+        }
+      ],
+      "searchText": "Info About Project Content Structure Supported Markdown file patterns, ordering, slugs, frontmatter, and assets. Content Structure Pass the content folder to mark-static dev or mark-static build. The default is docs/. Standalone projects use static/content by default. A root index.md or README.md becomes the homepage. Direct Markdown Pages For simple pages, drop .md files directly into the content tree: This produces routes like: static/content/ 01.Getting Started.md 02.Guides/ 01.Installation.md 02.Configuration.md /content/getting-started /content/guides/installation /content/guides/configuration Static MDX pages Set staticMdx: true at the top level of markstatic.config.js to include .mdx pages. These pages use the Markdown renderer, frontmatter, draft filtering, link checks and search. The renderer never executes JavaScript expressions or loads JSX components. A trusted plugin can convert shared components to Markdown before rendering. The landing page order is content.md, index.md, README.md, then their .mdx equivalents in the same order. Give guide.md and guide.mdx distinct slugs if you publish both. Folder Landing Pages Use index.md or README.md when a folder should also be a page: The folder route becomes /content/guides, and child pages stay below it. You can also put guides.md beside guides/. The file supplies the title, content and ordering for the folder. Relative links and images still resolve from the file's location. If both guides.md and guides/index.md exist, the index keeps /content/guides. The sibling file gets /content/guides-overview, or /content/guides-overview-2 if that URL is taken. Use guides.md to link to the file and guides/ to link to the folder. static/content/ 02.Guides/ index.md 01.Installation.md Page Folders With Assets Use content.md when a page needs local assets grouped beside the Markdown: Inside content.md, local image references resolve relative to that folder: Use relative links like [Options](../reference.md#options) to target the rendered page. Builds check local links and anchors. Only referenced assets from published pages are copied from the content tree. Raw Markdown and draft-only files stay out of the output. If your images live in a separate website directory, set imageRoot: '../website/static' relative to the Markdown folder. A root-relative image like ![Screen](/images/screen.png) can then use website/static/images/screen.png. Local content and site assets take priority. This fallback accepts PNG, JPEG, GIF, WebP and AVIF images. An image directory inside the Markdown folder, such as .vuepress/public, can also supply SVGs. Choose a trusted directory because SVGs are copied as supplied. An export copies the referenced images into static/content so it can build independently. static/content/ 03.Reference/ API/ content.md diagram.png ![API request flow](diagram.png) Importing existing documentation Page titles can come from frontmatter, a Markdown H1 or an HTML H1. An opening H2 also works when it is the only H2 in the article. A quoted attribution can come first. If a page repeats the homepage's HTML banner, its file or folder name keeps navigation and search results distinct. For a page without a title, add fallbackTitles: { 'todo.md': 'TODO list' } to your config. Use the exact source path relative to the Markdown root. The title appears in the browser tab, navigation, breadcrumbs and search. A title in the source takes priority. For missing image descriptions, set fallbackImageAlts: { 'guide.md': { './flow.svg': 'Request flow' } }. Match the URL as written in the source page. Each translation can supply its own text. The compiler keeps existing nonblank descriptions. You can use ### Example under both ## Requests and ## Replies. Each heading gets its own link. Repeating ### Example twice under ## Requests produces a warning. Qualified API names such as request.url and request.URL count as distinct headings. Links such as /docs/reference.md#options can use repository paths. Both /docs/req_config and /docs/req_config.html find req_config.md and follow its published slug. Existing routes, folder landing pages and files take priority. A fragment can target a Markdown heading, an HTML ID on an anchor, heading, span, div or horizontal rule, or an <a name=\"...\"> anchor. An empty anchor next to a heading can repeat its ID. The compiler keeps that ID on the heading. When separate sections share an ID, the first keeps it and later headings get unique suffixes. Search and the table of contents use the same IDs as the article. Imported bookmarks such as #vi-usefaketimers for vi.useFakeTimers or #silent for --silent work without JavaScript. A page with a single H1 of Vi also accepts #fn for vi.fn. The compiler skips ambiguous aliases and preserves existing anchors and manual mappings. When a named API reference points to an old signature, the compiler uses the reference label and fragment to find the current heading. For a section that moved, add a fragmentAliases entry in your config. Use the old destination as the key. It works for links from any page. Both file paths start at the Markdown root. A replacement like #new-name stays on the original target page. A key without a fragment matches a link to a missing file. Existing destinations take priority. The build checks each replacement it uses against the published pages and anchors. Set site.repositoryUrl to your GitHub repository URL to link to Markdown and JavaScript or TypeScript source files such as ../README.md and ../examples/start.js. The compiler assumes the Markdown directory sits at the repository root. Set site.repositoryPath to a path like packages/client/docs for nested documentation. The build also checks that linked .js and .mjs examples inside the Markdown directory exist. Readers follow these links to GitHub. The scripts stay out of the published site. For repository examples, add repositoryLinks: { example: 'example/', 'example/demo.html': 'example/demo.html' } at the top level of the config. The key is the link path relative to the Markdown root without leading or trailing slashes. The value starts at the GitHub repository root. A trailing slash opens a directory. This maps /example and /example/demo.html explicitly. The compiler never reads the remote files. Local pages and assets take priority. When a page moves off-site, map the exact missing destination to an HTTPS URL with externalLinks: { 'CHANGELOG.md': 'https://github.com/acme/project/releases' }. Keys start at the Markdown root and include any query and fragment. Existing local files take priority. The compiler checks the URL format without fetching it. For a separate documentation site, externalLinks: { 'toolkit/*': 'https://redux.js.org/toolkit/' } forwards missing links under /toolkit to the corresponding public pages. Use an HTTPS directory ending in /. Exact mappings win over prefixes, and the longest matching prefix wins. Queries and fragments carry over. Check remote links independently. Missing pages, assets and links to missing headings on other pages stop the build. Unresolved same-page fragments and repository source links without a GitHub URL produce warnings and keep the link text. Run npx mark-static build --strict or set strict: true in your config to fail on every warning. The check command always reports all issues. export default { fragmentAliases: { 'guide.md#old-options': 'api.md#options', 'api.md#old-name': '#new-name', 'response.md': 'streams.md#response' } }; Redirecting old URLs Add a redirects map when readers have saved links to a previous site. Give each old path a default destination and optionally map individual bookmarks. Write paths without the deployment base. Targets can be Markdown paths relative to the content root or published routes beginning with /. Each target must be a live local page, and its fragment must exist. The compiler checks every entry and rejects conflicts with published paths. Article links go directly to the new page. For visitors following external links, the build writes static redirect pages for both /old-guide.html and /old-guide/index.html. An explicit .html path gets a single file. JavaScript preserves the query and forwards an unmatched bookmark when the default destination has no fragment. Without JavaScript the redirect uses the default destination. export default { redirects: { '/old-guide': 'guide/index.md', '/old-guide#setup': 'install.md#quick-start', '/reference.html': '/content/api' } }; Ordering and Slugs Numeric prefixes control sort order and are removed from URLs: Folder and file names can contain spaces, punctuation, dots, and mixed case. Automatic file and folder pairing requires matching names ignoring case and no explicit slug overrides. For other collisions, set a distinct slug in frontmatter. 01.Getting Started.md -> /content/getting-started 02.Guides/index.md -> /content/guides Frontmatter Frontmatter is optional. Use it when derived names are not enough: Supported fields: title: navigation and page title. description: metadata and search text. order: explicit sibling sort order. slug: route segment override. tags: search metadata. draft: exclude the page unless INCLUDE_DRAFTS=true. --- title: OAuth Flow description: Configure API authentication. order: 30 slug: auth-flow tags: [auth, api] draft: false --- # Auth Flow Homepages defined in YAML An Rspress or VitePress homepage can have an empty Markdown body. The compiler uses these fields to create a searchable landing page when the body is empty. With pageType: home, an action such as /guide in en/index.md points to en/guide.md. For VitePress, use layout: home and write root-relative actions from the content root. The compiler checks local destinations and applies the deployment base path. Use hero.name for a separate heading and hero.image.src and hero.image.alt for a logo. The compiler treats labels and descriptions as plain text and skips actions without a label. If the file contains a Markdown body, that body takes priority. --- pageType: home hero: text: Project handbook tagline: Get your first project running. actions: - text: Get started link: /guide features: - title: Local preview details: Check changes before publishing. ---"
+    },
+    {
+      "id": "info/about-project/markdown-extensions",
+      "edition": "",
+      "title": "Markdown extensions",
+      "section": "Info",
+      "category": "About Project",
+      "subcategory": "Markdown extensions",
+      "breadcrumb": [
+        "Info",
+        "About Project",
+        "Markdown extensions"
+      ],
+      "description": "Group code examples, switch between tabs, highlight important notes and give headings stable links.",
+      "tags": [],
+      "route": "/content/info/about-project/markdown-extensions",
+      "headings": [
+        {
+          "depth": 1,
+          "id": "markdown-extensions",
+          "title": "Markdown extensions"
+        },
+        {
+          "depth": 2,
+          "id": "code-groups",
+          "title": "Code groups"
+        },
+        {
+          "depth": 2,
+          "id": "tabs",
+          "title": "Tabs"
+        },
+        {
+          "depth": 3,
+          "id": "production-command",
+          "title": "Build the site"
+        },
+        {
+          "depth": 2,
+          "id": "admonitions",
+          "title": "Admonitions"
+        },
+        {
+          "depth": 2,
+          "id": "heading-ids",
+          "title": "Custom heading IDs"
+        }
+      ],
+      "sections": [
+        {
+          "id": "markdown-extensions",
+          "title": "Markdown extensions",
+          "text": "These examples work in an ordinary Markdown file. The same renderer runs during preview, validation, production builds and standalone exports.",
+          "code": ""
+        },
+        {
+          "id": "code-groups",
+          "title": "Code groups",
+          "text": "Give readers a choice of package managers. Put a label in square brackets after each fence language. Use backticks or tildes for the fences. A label can also be a filename such as [src/app.js]. Without a label, the tab shows the language or the example number.",
+          "code": "::: code-group ```sh [npm] npm install --save-dev mark-static ``` ```sh [pnpm] pnpm add -D mark-static ``` :::"
+        },
+        {
+          "id": "ms-panel-1",
+          "title": "npm",
+          "text": "",
+          "code": "npm install --save-dev mark-static"
+        },
+        {
+          "id": "ms-panel-2",
+          "title": "pnpm",
+          "text": "",
+          "code": "pnpm add -D mark-static"
+        },
+        {
+          "id": "tabs",
+          "title": "Tabs",
+          "text": "Use tabs for alternatives that include paragraphs, lists, images or headings. Try this link to the production command to open the second tab. Use the left and right arrow keys to switch tabs, or Home and End to jump to the first and last. Search and link checks include every panel. Without JavaScript, and when printing, readers get all examples with their labels. For imported files, === Preview and @tab Preview also start a tab. Use ::: tabs key:provider to synchronize groups with matching tab labels on a page. Each panel can reuse headings from another panel. Heading IDs remain unique across the page. Static Docusaurus <Tabs> and <TabItem> blocks and VuePress <code-group> and <code-block> blocks work with each tag on its own line. Use quoted values for label, value, defaultValue, groupId and VuePress title. Docusaurus groups with the same groupId on a page switch together when they share the selected value. JSX expressions and component imports never run.",
+          "code": "::: tabs == Preview Edit files in `docs/` while `npx mark-static dev` is running. == Production ### Build the site {#production-command} Run `npx mark-static build` and publish the resulting `build/` directory. :::"
+        },
+        {
+          "id": "ms-panel-3",
+          "title": "Preview",
+          "text": "Edit files in docs/ while npx mark-static dev is running.",
+          "code": ""
+        },
+        {
+          "id": "ms-panel-4",
+          "title": "Production",
+          "text": "",
+          "code": ""
+        },
+        {
+          "id": "production-command",
+          "title": "Build the site",
+          "text": "Run npx mark-static build and publish the resulting build/ directory.",
+          "code": ""
+        },
+        {
+          "id": "admonitions",
+          "title": "Admonitions",
+          "text": "Before you publish Run npx mark-static check to catch missing links and images. Choose note, info, tip, important, warning, caution or danger. Omit the title to use the type as the label. Docusaurus titles such as :::tip[Before you publish] work too. Use ::: details More information for a collapsible section. GitHub alerts also work. Quote the marker and each line of the message. Warning Review the output before publishing a build that includes drafts.",
+          "code": "::: tip Before you publish Run **`npx mark-static check`** to catch missing links and images. ::: > [!WARNING] > Review the output before publishing a build that includes drafts."
+        },
+        {
+          "id": "heading-ids",
+          "title": "Custom heading IDs",
+          "text": "Keep inbound links stable when you rename a heading. The heading above uses this source. The suffix sets the fragment without changing the displayed title. IDs are case-sensitive and can contain letters, numbers, underscores, hyphens, periods and colons. The Docusaurus form ## Custom heading IDs {/* #heading-ids */} works too. Put a space before the suffix. Wrap a literal marker in backticks to display it. Translated pages can also use ## 安装 %{#install}% or ## 如何安装？%{#install}%. Both headings accept links to #install. A paired percent marker can follow the title directly and can include ≤ or ≥ in its ID. A standalone line such as {#old-name} adds an anchor. Admonitions and details can also take a trailing ID, as in ::: warning Check first {#check-first}. Choose a distinct ID for each section. Automatic heading slugs skip explicit Markdown IDs. If two headings request the same ID, the first keeps it and the other gets a numeric suffix.",
+          "code": "## Custom heading IDs {#heading-ids} [Jump to this section](#heading-ids)"
+        }
+      ],
+      "searchText": "Info About Project Markdown extensions Group code examples, switch between tabs, highlight important notes and give headings stable links. Markdown extensions These examples work in an ordinary Markdown file. The same renderer runs during preview, validation, production builds and standalone exports. Code groups Give readers a choice of package managers. Put a label in square brackets after each fence language. Use backticks or tildes for the fences. A label can also be a filename such as [src/app.js]. Without a label, the tab shows the language or the example number. ::: code-group ```sh [npm] npm install --save-dev mark-static ``` ```sh [pnpm] pnpm add -D mark-static ``` ::: npm npm install --save-dev mark-static pnpm pnpm add -D mark-static Tabs Use tabs for alternatives that include paragraphs, lists, images or headings. Try this link to the production command to open the second tab. Use the left and right arrow keys to switch tabs, or Home and End to jump to the first and last. Search and link checks include every panel. Without JavaScript, and when printing, readers get all examples with their labels. For imported files, === Preview and @tab Preview also start a tab. Use ::: tabs key:provider to synchronize groups with matching tab labels on a page. Each panel can reuse headings from another panel. Heading IDs remain unique across the page. Static Docusaurus <Tabs> and <TabItem> blocks and VuePress <code-group> and <code-block> blocks work with each tag on its own line. Use quoted values for label, value, defaultValue, groupId and VuePress title. Docusaurus groups with the same groupId on a page switch together when they share the selected value. JSX expressions and component imports never run. ::: tabs == Preview Edit files in `docs/` while `npx mark-static dev` is running. == Production ### Build the site {#production-command} Run `npx mark-static build` and publish the resulting `build/` directory. ::: Preview Edit files in docs/ while npx mark-static dev is running. Production Build the site Run npx mark-static build and publish the resulting build/ directory. Admonitions Before you publish Run npx mark-static check to catch missing links and images. Choose note, info, tip, important, warning, caution or danger. Omit the title to use the type as the label. Docusaurus titles such as :::tip[Before you publish] work too. Use ::: details More information for a collapsible section. GitHub alerts also work. Quote the marker and each line of the message. Warning Review the output before publishing a build that includes drafts. ::: tip Before you publish Run **`npx mark-static check`** to catch missing links and images. ::: > [!WARNING] > Review the output before publishing a build that includes drafts. Custom heading IDs Keep inbound links stable when you rename a heading. The heading above uses this source. The suffix sets the fragment without changing the displayed title. IDs are case-sensitive and can contain letters, numbers, underscores, hyphens, periods and colons. The Docusaurus form ## Custom heading IDs {/* #heading-ids */} works too. Put a space before the suffix. Wrap a literal marker in backticks to display it. Translated pages can also use ## 安装 %{#install}% or ## 如何安装？%{#install}%. Both headings accept links to #install. A paired percent marker can follow the title directly and can include ≤ or ≥ in its ID. A standalone line such as {#old-name} adds an anchor. Admonitions and details can also take a trailing ID, as in ::: warning Check first {#check-first}. Choose a distinct ID for each section. Automatic heading slugs skip explicit Markdown IDs. If two headings request the same ID, the first keeps it and the other gets a numeric suffix. ## Custom heading IDs {#heading-ids} [Jump to this section](#heading-ids)"
     },
     {
       "id": "info/about-project/configuration-and-theming",
@@ -2701,7 +3077,45 @@ export const contentManifest = {
           "title": "Validation"
         }
       ],
-      "searchText": "Info About Project Configuration and Theming Configure site identity, deployment base paths, theme presets, and CSS token overrides. Configuration and Theming Site level settings live in . Managed sites can use the same file as standalone scaffolds. Omit to use in a managed site. The managed CLI reads configuration from the working directory. Select another file with . Its directory becomes the base for configured content and theme paths. Restart the preview after changing the config. Only use config, plugins and Svelte components you trust. Use to skip all three. See Versions, Languages and Plugins to add another documentation release, translate the interface or extend the build. Deployment Base Path Use for GitHub Pages project sites: Keep it empty for root hosted targets: The scaffold sets this automatically from the selected deployment target. Theme Presets The scaffold supports these high level theme choices: Background choices: Try to override the configured choices for one run. Set to an installed Skeleton palette such as or . Custom Theme Overrides For managed sites, put your CSS in . In a standalone scaffold, use to override tokens from . Migrated sites keep the original custom CSS and load last. Common tokens: Example override: Managed component overrides Run to see the available wrappers. For example, creates . The command protects existing files. Keep to include the packaged component, or omit it to supply your own. All overrides receive and a deployment aware helper. receives , and . receives and . receives and . Use a heading with to label the dialog. The managed dev server watches CSS and components under . Delete a wrapper to return to the default. Validation For managed sites run . In a scaffold, use the project script. The checker validates generated pages for missing titles, duplicate headings, missing image alt text, missing local assets, broken internal routes, and broken heading links."
+      "sections": [
+        {
+          "id": "configuration-and-theming",
+          "title": "Configuration and Theming",
+          "text": "Site-level settings live in markstatic.config.js. Managed sites can use the same file as standalone scaffolds. Omit content.dir to use docs/ in a managed site. The managed CLI reads configuration from the working directory. Select another file with --config path/to/project.mjs. Its directory becomes the base for configured content and theme paths. Restart the preview after changing the config. Only use config, plugins and Svelte components you trust. Use --no-config to skip all three. See Versions, Languages and Plugins to add another documentation release, translate the interface or extend the build.",
+          "code": "export default { site: { name: 'Acme Docs', description: 'Acme product documentation.', docsLabel: 'Documentation', repositoryUrl: '', basePath: '/acme-docs', language: 'en' }, content: { dir: 'static/content' }, theme: { skeleton: 'wintry', preset: 'default', background: 'aurora' }, homepage: { title: 'Acme Docs Documentation', description: 'Acme product documentation.', primaryLabel: 'Open documentation', secondaryLabel: 'View on GitHub' } };"
+        },
+        {
+          "id": "deployment-base-path",
+          "title": "Deployment Base Path",
+          "text": "Use site.basePath for GitHub Pages project sites: Keep it empty for root-hosted targets: The scaffold sets this automatically from the selected deployment target.",
+          "code": "basePath: '/my-docs' basePath: ''"
+        },
+        {
+          "id": "theme-presets",
+          "title": "Theme Presets",
+          "text": "The scaffold supports these high-level theme choices: default forest mono Background choices: aurora grid none Try npx mark-static dev --theme forest --background grid to override the configured choices for one run. Set theme.skeleton to an installed Skeleton palette such as wintry or pine.",
+          "code": ""
+        },
+        {
+          "id": "custom-theme-overrides",
+          "title": "Custom Theme Overrides",
+          "text": "For managed sites, put your CSS in theme/custom.css. In a standalone scaffold, use src/custom-theme.css to override tokens from src/theme.css. Migrated sites keep the original custom CSS and load theme/custom.css last. Common tokens: --ms-page-bg --ms-text --ms-surface --ms-border --ms-accent --ms-focus-ring --ms-header-bg --ms-sidebar-bg Example override:",
+          "code": "body { --ms-accent: oklch(58% 0.18 250deg); --ms-page-bg: oklch(99% 0.01 250deg); }"
+        },
+        {
+          "id": "managed-component-overrides",
+          "title": "Managed component overrides",
+          "text": "Run npx mark-static override --list to see the available wrappers. For example, npx mark-static override header creates theme/components/Header.svelte. The command protects existing files. Keep children() to include the packaged component, or omit it to supply your own. All overrides receive site and a deployment-aware href(route) helper. header receives firstPageRoute, openMenu and openSearch. sidebar receives navigation and onNavigate. search receives searchIndex and onClose. Use a heading with id=\"site-search-title\" to label the dialog. The managed dev server watches CSS and components under theme/. Delete a wrapper to return to the default.",
+          "code": "<script> let { children, site, href } = $props(); </script> <a href={href('/')}>{site.name} home</a> {@render children()}"
+        },
+        {
+          "id": "validation",
+          "title": "Validation",
+          "text": "For managed sites run npx mark-static check. In a scaffold, use the project script. The checker validates generated pages for missing titles, duplicate headings, missing image alt text, missing local assets, broken internal routes, and broken heading links.",
+          "code": "pnpm docs:check"
+        }
+      ],
+      "searchText": "Info About Project Configuration and Theming Configure site identity, deployment base paths, theme presets, and CSS token overrides. Configuration and Theming Site-level settings live in markstatic.config.js. Managed sites can use the same file as standalone scaffolds. Omit content.dir to use docs/ in a managed site. The managed CLI reads configuration from the working directory. Select another file with --config path/to/project.mjs. Its directory becomes the base for configured content and theme paths. Restart the preview after changing the config. Only use config, plugins and Svelte components you trust. Use --no-config to skip all three. See Versions, Languages and Plugins to add another documentation release, translate the interface or extend the build. export default { site: { name: 'Acme Docs', description: 'Acme product documentation.', docsLabel: 'Documentation', repositoryUrl: '', basePath: '/acme-docs', language: 'en' }, content: { dir: 'static/content' }, theme: { skeleton: 'wintry', preset: 'default', background: 'aurora' }, homepage: { title: 'Acme Docs Documentation', description: 'Acme product documentation.', primaryLabel: 'Open documentation', secondaryLabel: 'View on GitHub' } }; Deployment Base Path Use site.basePath for GitHub Pages project sites: Keep it empty for root-hosted targets: The scaffold sets this automatically from the selected deployment target. basePath: '/my-docs' basePath: '' Theme Presets The scaffold supports these high-level theme choices: default forest mono Background choices: aurora grid none Try npx mark-static dev --theme forest --background grid to override the configured choices for one run. Set theme.skeleton to an installed Skeleton palette such as wintry or pine. Custom Theme Overrides For managed sites, put your CSS in theme/custom.css. In a standalone scaffold, use src/custom-theme.css to override tokens from src/theme.css. Migrated sites keep the original custom CSS and load theme/custom.css last. Common tokens: --ms-page-bg --ms-text --ms-surface --ms-border --ms-accent --ms-focus-ring --ms-header-bg --ms-sidebar-bg Example override: body { --ms-accent: oklch(58% 0.18 250deg); --ms-page-bg: oklch(99% 0.01 250deg); } Managed component overrides Run npx mark-static override --list to see the available wrappers. For example, npx mark-static override header creates theme/components/Header.svelte. The command protects existing files. Keep children() to include the packaged component, or omit it to supply your own. All overrides receive site and a deployment-aware href(route) helper. header receives firstPageRoute, openMenu and openSearch. sidebar receives navigation and onNavigate. search receives searchIndex and onClose. Use a heading with id=\"site-search-title\" to label the dialog. The managed dev server watches CSS and components under theme/. Delete a wrapper to return to the default. <script> let { children, site, href } = $props(); </script> <a href={href('/')}>{site.name} home</a> {@render children()} Validation For managed sites run npx mark-static check. In a scaffold, use the project script. The checker validates generated pages for missing titles, duplicate headings, missing image alt text, missing local assets, broken internal routes, and broken heading links. pnpm docs:check"
     },
     {
       "id": "info/about-project/publishing",
@@ -2740,7 +3154,33 @@ export const contentManifest = {
           "title": "Release Contents"
         }
       ],
-      "searchText": "Info About Project Publishing Release checks and npm publishing workflow for mark-static. Publishing The package is published on npm as . The public install path is: Release Check Before publishing a new version, update and , then run the full release gate: This runs: The same gate runs automatically through . validates the npm metadata, public publish config, CLI bin, package file allowlist, and release scripts. runs the package dry run, which also triggers . The lifecycle repeats the package metadata check, documentation check, and generated manifest drift check whenever the package is packed or published. To create an inspectable local tarball without publishing: The tarball is written to the ignored directory after the full release gate passes. Publish Verify the npm account, then publish: After publishing, verify the public package flow in an empty directory: Release Contents Version was the first public release. It includes the scaffold CLI, app template, presets, static assets, generated content system, docs validation, theme token layer, and deployment targets."
+      "sections": [
+        {
+          "id": "publishing",
+          "title": "Publishing",
+          "text": "The package is published on npm as mark-static. The public install path is:",
+          "code": "pnpm dlx mark-static@latest init"
+        },
+        {
+          "id": "release-check",
+          "title": "Release Check",
+          "text": "Before publishing a new version, update package.json and CHANGELOG.md, then run the full release gate: This runs: pnpm package:check pnpm test pnpm test:smoke pnpm lint pnpm docs:check pnpm check:generated pnpm build pnpm pack:check The same gate runs automatically through prepublishOnly. pnpm package:check validates the npm metadata, public publish config, CLI bin, package file allowlist, and release scripts. pnpm pack:check runs the package dry run, which also triggers prepack. The prepack lifecycle repeats the package metadata check, documentation check, and generated-manifest drift check whenever the package is packed or published. To create an inspectable local tarball without publishing: The tarball is written to the ignored package directory after the full release gate passes.",
+          "code": "pnpm release:check pnpm release:dry-run"
+        },
+        {
+          "id": "publish",
+          "title": "Publish",
+          "text": "Verify the npm account, then publish: After publishing, verify the public package flow in an empty directory:",
+          "code": "npm whoami pnpm publish --access public pnpm dlx mark-static@latest init pnpm install pnpm dev"
+        },
+        {
+          "id": "release-contents",
+          "title": "Release Contents",
+          "text": "Version 0.1.0 was the first public release. It includes the scaffold CLI, app template, presets, static assets, generated content system, docs validation, theme token layer, and deployment targets.",
+          "code": ""
+        }
+      ],
+      "searchText": "Info About Project Publishing Release checks and npm publishing workflow for mark-static. Publishing The package is published on npm as mark-static. The public install path is: pnpm dlx mark-static@latest init Release Check Before publishing a new version, update package.json and CHANGELOG.md, then run the full release gate: This runs: pnpm package:check pnpm test pnpm test:smoke pnpm lint pnpm docs:check pnpm check:generated pnpm build pnpm pack:check The same gate runs automatically through prepublishOnly. pnpm package:check validates the npm metadata, public publish config, CLI bin, package file allowlist, and release scripts. pnpm pack:check runs the package dry run, which also triggers prepack. The prepack lifecycle repeats the package metadata check, documentation check, and generated-manifest drift check whenever the package is packed or published. To create an inspectable local tarball without publishing: The tarball is written to the ignored package directory after the full release gate passes. pnpm release:check pnpm release:dry-run Publish Verify the npm account, then publish: After publishing, verify the public package flow in an empty directory: npm whoami pnpm publish --access public pnpm dlx mark-static@latest init pnpm install pnpm dev Release Contents Version 0.1.0 was the first public release. It includes the scaffold CLI, app template, presets, static assets, generated content system, docs validation, theme token layer, and deployment targets."
     },
     {
       "id": "info/about-project/versions-languages-and-plugins",
@@ -2779,7 +3219,33 @@ export const contentManifest = {
           "title": "Interface strings"
         }
       ],
-      "searchText": "Info About Project Versions, Languages and Plugins Publish multiple documentation versions, translate the reader interface and extend the Markdown build. Versions, Languages and Plugins Versions and languages Keep your current pages where they are. Add either or both arrays to . The first entry in each array is the default. Save an earlier release of your Markdown and its assets under . Add translations inside each version. Standalone projects use in place of . | File | URL | | | | | | | | | | | | | | | | | | | Each version and language has its own navigation and search. Use ordinary relative links so a copied page still finds its neighbors. The switchers match pages by their slug path within each tree. To connect to , add this frontmatter to the German page. Keys must be unique within a tree. For a nested page use a key like . A missing match opens the first page in the destination. Switching versions keeps the current language when available and otherwise uses that version's first available language. Missing translation folders and trees with only drafts stay out of the menus. Only matching translations in the current version receive links. A string entry uses the same value for its ID and label. Use to select a different folder, for example . The first folder defaults to and later folders default to their IDs. Keep folder names to one segment. Each version needs a directory for its default language. IDs and folder names start with a letter or digit and may also contain dots, underscores and hyphens. Locale IDs must be valid language tags such as or . Enabling lets slugs keep letters from non Latin scripts. Existing sites without this setting keep their original slug rules. To preserve an existing mixed script URL when adding languages, set an explicit in frontmatter. The interface includes English, German and Czech. The default language uses if set. Other languages fall back to English. Override individual strings with . The page sets and infers text direction from the locale. Set to or to override it. Without , the site uses or English. Build plugins A plugin is a trusted Node module with a default export. Add a local module under beside your config, or install a plugin package in the project and use its package name. Specify the module as a string or pass JSON compatible options. For example, save this as to substitute a product name and require a heading on each published page. Both hooks are optional and can be async. Implement at least one. Each receives a second argument with relative to the content root, , and . returns the complete Markdown source, including frontmatter. Transforms run in config order before draft filtering, search indexing, link checks and HTML sanitization. They can run concurrently on different files. The preview caches transformed documents between edits. receives a copy of the page metadata, including the route, headings, tags and frontmatter. Return nothing for success or a message or array of messages to stop generation. Validation runs only for pages included in the output. Plugins run during preview, checks, generation, builds and export with the same permissions as the CLI. Use for unfamiliar projects. Restart the preview after editing plugins or config. Keep secrets out of options. The client bundle excludes plugin modules and options, but transformed content is public and the exported project includes the config. For portable local plugins, keep helpers under and use relative imports or Node built ins. Export copies JavaScript and JSON files in that folder, skipping hidden files, symlinks and . For installed plugins, export uses pnpm to lock the exact installed versions from the registry. Use published packages with a Node resolvable main entry and their own dependencies. Interface strings Override only the strings you need. Keep any placeholders such as , , and . These are the English defaults. Run and to check every version and language together. In a standalone project run , and ."
+      "sections": [
+        {
+          "id": "versions-languages-and-plugins",
+          "title": "Versions, Languages and Plugins",
+          "text": "",
+          "code": ""
+        },
+        {
+          "id": "versions-and-languages",
+          "title": "Versions and languages",
+          "text": "Keep your current pages where they are. Add either or both arrays to markstatic.config.js. The first entry in each array is the default. Save an earlier release of your Markdown and its assets under docs/v1/. Add translations inside each version. Standalone projects use static/content/ in place of docs/. File URL docs/index.md / docs/install.md /content/install docs/de/installation.md /content/de/installation docs/v1/index.md /content/v1 docs/v1/de/installation.md /content/v1/de/installation Each version and language has its own navigation and search. Use ordinary relative links so a copied page still finds its neighbors. The switchers match pages by their slug path within each tree. To connect installation.md to install.md, add this frontmatter to the German page. Keys must be unique within a tree. For a nested page use a key like guides/install. A missing match opens the first page in the destination. Switching versions keeps the current language when available and otherwise uses that version's first available language. Missing translation folders and trees with only drafts stay out of the menus. Only matching translations in the current version receive hreflang links. A string entry uses the same value for its ID and label. Use dir to select a different folder, for example { id: 'en', dir: 'english' }. The first folder defaults to . and later folders default to their IDs. Keep folder names to one segment. Each version needs a directory for its default language. IDs and folder names start with a letter or digit and may also contain dots, underscores and hyphens. Locale IDs must be valid language tags such as cs or de-AT. Filenames that would lose all their letters and digits under ASCII slug rules now keep Unicode characters. Mixed-script names keep their previous ASCII URLs unless you enable locales. To preserve an existing mixed-script URL when adding languages, set an explicit slug in frontmatter. The interface includes English, German and Czech. The default language uses site.docsLabel if set. Other languages fall back to English. Override individual strings with messages. The page sets lang and infers text direction from the locale. Set direction to rtl or ltr to override it. Without locales, the site uses site.language or English.",
+          "code": "export default { versions: ['current', { id: 'v1', label: '1.x' }], locales: [ { id: 'en', label: 'English' }, { id: 'de', label: 'Deutsch', messages: { documentation: 'Handbuch' } } ] }; --- translationKey: install --- # Installation"
+        },
+        {
+          "id": "build-plugins",
+          "title": "Build plugins",
+          "text": "A plugin is a trusted Node module with a default export. Add a local module under plugins/ beside your config, or install a plugin package in the project and use its package name. Specify the module as a string or pass JSON-compatible options. For example, save this as plugins/product.mjs to substitute a product name and require a heading on each published page. Both hooks are optional and can be async. Implement at least one. Each receives a second argument with file relative to the content root, version, locale and options. transformMarkdown returns the complete Markdown source, including frontmatter. Transforms run in config order before draft filtering, search indexing, link checks and HTML sanitization. They can run concurrently on different files. The preview caches transformed documents between edits. validatePage receives a copy of the page metadata, including the route, headings, tags and frontmatter. Return nothing for success or a message or array of messages to stop generation. Validation runs only for pages included in the output. Plugins run during preview, checks, generation, builds and export with the same permissions as the CLI. Use --no-config for unfamiliar projects. Restart the preview after editing plugins or config. Keep secrets out of options. The client bundle excludes plugin modules and options, but transformed content is public and the exported project includes the config. For portable local plugins, keep helpers under plugins/ and use relative imports or Node built-ins. Export copies JavaScript and JSON files in that folder, skipping hidden files, symlinks and node_modules. For installed plugins, export uses pnpm to lock the exact installed versions from the registry. Use published packages with a Node-resolvable main entry and their own dependencies.",
+          "code": "export default { plugins: [{ use: './plugins/product.mjs', options: { name: 'Acme' } }] }; export default { transformMarkdown(source, { options }) { return source.replaceAll('{{product}}', () => options.name); }, validatePage(page) { if (!page.headings.some((heading) => heading.depth === 1)) return 'Add an H1 heading.'; } };"
+        },
+        {
+          "id": "interface-strings",
+          "title": "Interface strings",
+          "text": "Override only the strings you need. Keep any placeholders such as {count}, {query}, {title} and {name}. These are the English defaults. Run npx mark-static check and npx mark-static build to check every version and language together. In a standalone project run pnpm generate, pnpm docs:check and pnpm build.",
+          "code": "const messages = { version: 'Version', language: 'Language', documentation: 'Documentation', navigation: 'Navigation', openMenu: 'Open navigation', closeMenu: 'Close navigation', sections: 'Content sections', pages: '{title} pages', repository: 'Open {name} repository', openSearch: 'Open search', closeSearch: 'Close search', search: 'Search documentation', loadingSearch: 'Loading search…', searchUnavailable: 'Search could not load. Reopen search to try again.', placeholder: 'Search…', results: 'Search results', available: 'Available pages: {count}', found: 'Results for {query}: {count}', closest: 'Closest matches for {query} ({count})', empty: 'No results found for', close: 'Close', navigate: 'Navigate', select: 'Select', light: 'Switch to light mode', dark: 'Switch to dark mode', skip: 'Skip to content', onThisPage: 'On this page', tabs: 'Example tabs', breadcrumb: 'Breadcrumb', openImage: 'Open image preview', image: 'Image preview', closeImage: 'Close image preview', notFound: 'Not found', error: 'This page is unavailable.', viewSource: 'View on GitHub', homeTitle: 'Convert Your Markdown Files to Static Site', homeDescription: 'Dynamic Markdown to static site generator with SvelteKit.' };"
+        }
+      ],
+      "searchText": "Info About Project Versions, Languages and Plugins Publish multiple documentation versions, translate the reader interface and extend the Markdown build. Versions, Languages and Plugins Versions and languages Keep your current pages where they are. Add either or both arrays to markstatic.config.js. The first entry in each array is the default. Save an earlier release of your Markdown and its assets under docs/v1/. Add translations inside each version. Standalone projects use static/content/ in place of docs/. File URL docs/index.md / docs/install.md /content/install docs/de/installation.md /content/de/installation docs/v1/index.md /content/v1 docs/v1/de/installation.md /content/v1/de/installation Each version and language has its own navigation and search. Use ordinary relative links so a copied page still finds its neighbors. The switchers match pages by their slug path within each tree. To connect installation.md to install.md, add this frontmatter to the German page. Keys must be unique within a tree. For a nested page use a key like guides/install. A missing match opens the first page in the destination. Switching versions keeps the current language when available and otherwise uses that version's first available language. Missing translation folders and trees with only drafts stay out of the menus. Only matching translations in the current version receive hreflang links. A string entry uses the same value for its ID and label. Use dir to select a different folder, for example { id: 'en', dir: 'english' }. The first folder defaults to . and later folders default to their IDs. Keep folder names to one segment. Each version needs a directory for its default language. IDs and folder names start with a letter or digit and may also contain dots, underscores and hyphens. Locale IDs must be valid language tags such as cs or de-AT. Filenames that would lose all their letters and digits under ASCII slug rules now keep Unicode characters. Mixed-script names keep their previous ASCII URLs unless you enable locales. To preserve an existing mixed-script URL when adding languages, set an explicit slug in frontmatter. The interface includes English, German and Czech. The default language uses site.docsLabel if set. Other languages fall back to English. Override individual strings with messages. The page sets lang and infers text direction from the locale. Set direction to rtl or ltr to override it. Without locales, the site uses site.language or English. export default { versions: ['current', { id: 'v1', label: '1.x' }], locales: [ { id: 'en', label: 'English' }, { id: 'de', label: 'Deutsch', messages: { documentation: 'Handbuch' } } ] }; --- translationKey: install --- # Installation Build plugins A plugin is a trusted Node module with a default export. Add a local module under plugins/ beside your config, or install a plugin package in the project and use its package name. Specify the module as a string or pass JSON-compatible options. For example, save this as plugins/product.mjs to substitute a product name and require a heading on each published page. Both hooks are optional and can be async. Implement at least one. Each receives a second argument with file relative to the content root, version, locale and options. transformMarkdown returns the complete Markdown source, including frontmatter. Transforms run in config order before draft filtering, search indexing, link checks and HTML sanitization. They can run concurrently on different files. The preview caches transformed documents between edits. validatePage receives a copy of the page metadata, including the route, headings, tags and frontmatter. Return nothing for success or a message or array of messages to stop generation. Validation runs only for pages included in the output. Plugins run during preview, checks, generation, builds and export with the same permissions as the CLI. Use --no-config for unfamiliar projects. Restart the preview after editing plugins or config. Keep secrets out of options. The client bundle excludes plugin modules and options, but transformed content is public and the exported project includes the config. For portable local plugins, keep helpers under plugins/ and use relative imports or Node built-ins. Export copies JavaScript and JSON files in that folder, skipping hidden files, symlinks and node_modules. For installed plugins, export uses pnpm to lock the exact installed versions from the registry. Use published packages with a Node-resolvable main entry and their own dependencies. export default { plugins: [{ use: './plugins/product.mjs', options: { name: 'Acme' } }] }; export default { transformMarkdown(source, { options }) { return source.replaceAll('{{product}}', () => options.name); }, validatePage(page) { if (!page.headings.some((heading) => heading.depth === 1)) return 'Add an H1 heading.'; } }; Interface strings Override only the strings you need. Keep any placeholders such as {count}, {query}, {title} and {name}. These are the English defaults. Run npx mark-static check and npx mark-static build to check every version and language together. In a standalone project run pnpm generate, pnpm docs:check and pnpm build. const messages = { version: 'Version', language: 'Language', documentation: 'Documentation', navigation: 'Navigation', openMenu: 'Open navigation', closeMenu: 'Close navigation', sections: 'Content sections', pages: '{title} pages', repository: 'Open {name} repository', openSearch: 'Open search', closeSearch: 'Close search', search: 'Search documentation', loadingSearch: 'Loading search…', searchUnavailable: 'Search could not load. Reopen search to try again.', placeholder: 'Search…', results: 'Search results', available: 'Available pages: {count}', found: 'Results for {query}: {count}', closest: 'Closest matches for {query} ({count})', empty: 'No results found for', close: 'Close', navigate: 'Navigate', select: 'Select', light: 'Switch to light mode', dark: 'Switch to dark mode', skip: 'Skip to content', onThisPage: 'On this page', tabs: 'Example tabs', breadcrumb: 'Breadcrumb', openImage: 'Open image preview', image: 'Image preview', closeImage: 'Close image preview', notFound: 'Not found', error: 'This page is unavailable.', viewSource: 'View on GitHub', homeTitle: 'Convert Your Markdown Files to Static Site', homeDescription: 'Dynamic Markdown to static site generator with SvelteKit.' };"
     },
     {
       "id": "info/dependencies/domutils",
@@ -2833,7 +3299,51 @@ export const contentManifest = {
           "title": "Additional Resources"
         }
       ],
-      "searchText": "Info Dependencies DOMUtils DOMUtils DOMUtils is a utility library for working with the DOM in Node.js. It provides a set of methods to manipulate and traverse DOM trees, making it easier to work with HTML content in server side environments. Why DOMUtils? Ease of Use : DOMUtils simplifies common DOM manipulation tasks with a straightforward API. Integration : Works seamlessly with HTMLParser2 to manipulate parsed HTML content. Flexibility : Offers a wide range of methods for DOM traversal, manipulation, and querying. Usage in This Project In this project, DOMUtils is used to: Traverse DOM Trees : Navigate through the DOM tree to locate specific elements. Manipulate DOM : Modify HTML content dynamically based on the project’s needs. Extract Data : Extract text and attribute values from specific HTML elements. Installation To install DOMUtils, use the following command: Example Usage Here is an example of how DOMUtils is used to traverse and manipulate DOM trees: Integration with SvelteKit In SvelteKit, DOMUtils is used within server side scripts to manipulate HTML content dynamically: Additional Resources DOMUtils Documentation DOMUtils GitHub Repository Feel free to explore these resources to get a deeper understanding of how DOMUtils works and how you can leverage it in your projects."
+      "sections": [
+        {
+          "id": "domutils",
+          "title": "DOMUtils",
+          "text": "DOMUtils is a utility library for working with the DOM in Node.js. It provides a set of methods to manipulate and traverse DOM trees, making it easier to work with HTML content in server-side environments.",
+          "code": ""
+        },
+        {
+          "id": "why-domutils",
+          "title": "Why DOMUtils?",
+          "text": "Ease of Use: DOMUtils simplifies common DOM manipulation tasks with a straightforward API. Integration: Works seamlessly with HTMLParser2 to manipulate parsed HTML content. Flexibility: Offers a wide range of methods for DOM traversal, manipulation, and querying.",
+          "code": ""
+        },
+        {
+          "id": "usage-in-this-project",
+          "title": "Usage in This Project",
+          "text": "In this project, DOMUtils is used to: Traverse DOM Trees: Navigate through the DOM tree to locate specific elements. Manipulate DOM: Modify HTML content dynamically based on the project’s needs. Extract Data: Extract text and attribute values from specific HTML elements.",
+          "code": ""
+        },
+        {
+          "id": "installation",
+          "title": "Installation",
+          "text": "To install DOMUtils, use the following command:",
+          "code": "pnpm add domutils"
+        },
+        {
+          "id": "example-usage",
+          "title": "Example Usage",
+          "text": "Here is an example of how DOMUtils is used to traverse and manipulate DOM trees:",
+          "code": "import { parseDocument } from 'htmlparser2'; import { DomUtils } from 'domutils'; // Sample HTML content const htmlContent = ` <html> <body> <h1>Title</h1> <p>This is a sample paragraph.</p> </body> </html> `; // Parse the HTML content const document = parseDocument(htmlContent); // Extract the title const title = DomUtils.getText(DomUtils.findOne((elem) => elem.name === 'h1', document.children)); // Extract the paragraph text const paragraph = DomUtils.getText( DomUtils.findOne((elem) => elem.name === 'p', document.children) ); // Modify the paragraph text const paragraphElement = DomUtils.findOne((elem) => elem.name === 'p', document.children); paragraphElement.children[0].data = 'This is the modified paragraph content.'; console.log('Title:', title); console.log('Paragraph:', DomUtils.getText(paragraphElement));"
+        },
+        {
+          "id": "integration-with-sveltekit",
+          "title": "Integration with SvelteKit",
+          "text": "In SvelteKit, DOMUtils is used within server-side scripts to manipulate HTML content dynamically:",
+          "code": "import { parseDocument } from 'htmlparser2'; import { DomUtils } from 'domutils'; import fs from 'fs'; import path from 'path'; export async function load({ params }) { const filePath = path.resolve( 'static/content', params.slug, 'content.html' ); const htmlContent = fs.readFileSync(filePath, 'utf-8'); const document = parseDocument(htmlContent); const title = DomUtils.getText(DomUtils.findOne((elem) => elem.name === 'h1', document.children)); const paragraph = DomUtils.getText( DomUtils.findOne((elem) => elem.name === 'p', document.children) ); return { title, paragraph }; }"
+        },
+        {
+          "id": "additional-resources",
+          "title": "Additional Resources",
+          "text": "DOMUtils Documentation DOMUtils GitHub Repository Feel free to explore these resources to get a deeper understanding of how DOMUtils works and how you can leverage it in your projects.",
+          "code": ""
+        }
+      ],
+      "searchText": "Info Dependencies DOMUtils DOMUtils DOMUtils is a utility library for working with the DOM in Node.js. It provides a set of methods to manipulate and traverse DOM trees, making it easier to work with HTML content in server-side environments. Why DOMUtils? Ease of Use: DOMUtils simplifies common DOM manipulation tasks with a straightforward API. Integration: Works seamlessly with HTMLParser2 to manipulate parsed HTML content. Flexibility: Offers a wide range of methods for DOM traversal, manipulation, and querying. Usage in This Project In this project, DOMUtils is used to: Traverse DOM Trees: Navigate through the DOM tree to locate specific elements. Manipulate DOM: Modify HTML content dynamically based on the project’s needs. Extract Data: Extract text and attribute values from specific HTML elements. Installation To install DOMUtils, use the following command: pnpm add domutils Example Usage Here is an example of how DOMUtils is used to traverse and manipulate DOM trees: import { parseDocument } from 'htmlparser2'; import { DomUtils } from 'domutils'; // Sample HTML content const htmlContent = ` <html> <body> <h1>Title</h1> <p>This is a sample paragraph.</p> </body> </html> `; // Parse the HTML content const document = parseDocument(htmlContent); // Extract the title const title = DomUtils.getText(DomUtils.findOne((elem) => elem.name === 'h1', document.children)); // Extract the paragraph text const paragraph = DomUtils.getText( DomUtils.findOne((elem) => elem.name === 'p', document.children) ); // Modify the paragraph text const paragraphElement = DomUtils.findOne((elem) => elem.name === 'p', document.children); paragraphElement.children[0].data = 'This is the modified paragraph content.'; console.log('Title:', title); console.log('Paragraph:', DomUtils.getText(paragraphElement)); Integration with SvelteKit In SvelteKit, DOMUtils is used within server-side scripts to manipulate HTML content dynamically: import { parseDocument } from 'htmlparser2'; import { DomUtils } from 'domutils'; import fs from 'fs'; import path from 'path'; export async function load({ params }) { const filePath = path.resolve( 'static/content', params.slug, 'content.html' ); const htmlContent = fs.readFileSync(filePath, 'utf-8'); const document = parseDocument(htmlContent); const title = DomUtils.getText(DomUtils.findOne((elem) => elem.name === 'h1', document.children)); const paragraph = DomUtils.getText( DomUtils.findOne((elem) => elem.name === 'p', document.children) ); return { title, paragraph }; } Additional Resources DOMUtils Documentation DOMUtils GitHub Repository Feel free to explore these resources to get a deeper understanding of how DOMUtils works and how you can leverage it in your projects."
     },
     {
       "id": "info/dependencies/font-awesome",
@@ -2887,7 +3397,51 @@ export const contentManifest = {
           "title": "Additional Resources"
         }
       ],
-      "searchText": "Info Dependencies Font Awesome Font Awesome Font Awesome Free is a popular icon library that provides a vast collection of icons for use in web applications. It includes both free and paid icons, and this project uses the free set. Why Font Awesome? Comprehensive Library : Provides a wide range of icons for different purposes. Ease of Use : Simple integration with web projects using CSS classes. Customization : Allows easy customization of icon styles, including size, color, and animation. Usage in This Project In this project, Font Awesome Free is used to: Add Icons : Enhance the user interface with visually appealing icons. Improve Usability : Use icons to convey information quickly and clearly to users. Installation To install Font Awesome Free, use the following command: Example Usage Here is an example of how to use Font Awesome icons in a Svelte component: Customization You can customize the icons using CSS classes: Additional Resources Font Awesome Documentation Font Awesome GitHub Repository Icon Search Feel free to explore these resources to get a deeper understanding of how Font Awesome Free works and how you can leverage it in your projects."
+      "sections": [
+        {
+          "id": "font-awesome",
+          "title": "Font Awesome",
+          "text": "Font Awesome Free is a popular icon library that provides a vast collection of icons for use in web applications. It includes both free and paid icons, and this project uses the free set.",
+          "code": ""
+        },
+        {
+          "id": "why-font-awesome",
+          "title": "Why Font Awesome?",
+          "text": "Comprehensive Library: Provides a wide range of icons for different purposes. Ease of Use: Simple integration with web projects using CSS classes. Customization: Allows easy customization of icon styles, including size, color, and animation.",
+          "code": ""
+        },
+        {
+          "id": "usage-in-this-project",
+          "title": "Usage in This Project",
+          "text": "In this project, Font Awesome Free is used to: Add Icons: Enhance the user interface with visually appealing icons. Improve Usability: Use icons to convey information quickly and clearly to users.",
+          "code": ""
+        },
+        {
+          "id": "installation",
+          "title": "Installation",
+          "text": "To install Font Awesome Free, use the following command:",
+          "code": "pnpm add @fortawesome/fontawesome-free"
+        },
+        {
+          "id": "example-usage",
+          "title": "Example Usage",
+          "text": "Here is an example of how to use Font Awesome icons in a Svelte component:",
+          "code": "<script> import '@fortawesome/fontawesome-free/css/all.css'; </script> <div> <i class=\"fa-solid fa-house\"></i> <i class=\"fa-solid fa-user\"></i> <i class=\"fa-solid fa-gear\"></i> </div>"
+        },
+        {
+          "id": "customization",
+          "title": "Customization",
+          "text": "You can customize the icons using CSS classes:",
+          "code": "<i class=\"fa-solid fa-house text-primary-500 text-2xl\"></i>"
+        },
+        {
+          "id": "additional-resources",
+          "title": "Additional Resources",
+          "text": "Font Awesome Documentation Font Awesome GitHub Repository Icon Search Feel free to explore these resources to get a deeper understanding of how Font Awesome Free works and how you can leverage it in your projects.",
+          "code": ""
+        }
+      ],
+      "searchText": "Info Dependencies Font Awesome Font Awesome Font Awesome Free is a popular icon library that provides a vast collection of icons for use in web applications. It includes both free and paid icons, and this project uses the free set. Why Font Awesome? Comprehensive Library: Provides a wide range of icons for different purposes. Ease of Use: Simple integration with web projects using CSS classes. Customization: Allows easy customization of icon styles, including size, color, and animation. Usage in This Project In this project, Font Awesome Free is used to: Add Icons: Enhance the user interface with visually appealing icons. Improve Usability: Use icons to convey information quickly and clearly to users. Installation To install Font Awesome Free, use the following command: pnpm add @fortawesome/fontawesome-free Example Usage Here is an example of how to use Font Awesome icons in a Svelte component: <script> import '@fortawesome/fontawesome-free/css/all.css'; </script> <div> <i class=\"fa-solid fa-house\"></i> <i class=\"fa-solid fa-user\"></i> <i class=\"fa-solid fa-gear\"></i> </div> Customization You can customize the icons using CSS classes: <i class=\"fa-solid fa-house text-primary-500 text-2xl\"></i> Additional Resources Font Awesome Documentation Font Awesome GitHub Repository Icon Search Feel free to explore these resources to get a deeper understanding of how Font Awesome Free works and how you can leverage it in your projects."
     },
     {
       "id": "info/dependencies/htmlparser2",
@@ -2941,7 +3495,51 @@ export const contentManifest = {
           "title": "Additional Resources"
         }
       ],
-      "searchText": "Info Dependencies HTMLParser2 HTMLParser2 HTMLParser2 is a fast and forgiving HTML/XML parser. It is used in this project to parse and manipulate HTML content effectively. Why HTMLParser2? Performance : HTMLParser2 is designed to be fast, making it suitable for parsing large HTML documents. Flexibility : It can handle various types of documents, including HTML and XML. Error Handling : HTMLParser2 is forgiving, meaning it can handle malformed HTML gracefully. Usage in This Project In this project, HTMLParser2 is used to: Parse HTML Content : Extract and manipulate data from HTML content. Transform HTML : Modify HTML structures dynamically based on specific needs. Installation To install HTMLParser2, use the following command: Example Usage Here is an example of how HTMLParser2 is used to parse and manipulate HTML content: Integration with SvelteKit In SvelteKit, HTMLParser2 is used within server side scripts to parse and manipulate HTML content dynamically: Additional Resources HTMLParser2 Documentation HTMLParser2 GitHub Repository Feel free to explore these resources to get a deeper understanding of how HTMLParser2 works and how you can leverage it in your projects."
+      "sections": [
+        {
+          "id": "htmlparser2",
+          "title": "HTMLParser2",
+          "text": "HTMLParser2 is a fast and forgiving HTML/XML parser. It is used in this project to parse and manipulate HTML content effectively.",
+          "code": ""
+        },
+        {
+          "id": "why-htmlparser2",
+          "title": "Why HTMLParser2?",
+          "text": "Performance: HTMLParser2 is designed to be fast, making it suitable for parsing large HTML documents. Flexibility: It can handle various types of documents, including HTML and XML. Error Handling: HTMLParser2 is forgiving, meaning it can handle malformed HTML gracefully.",
+          "code": ""
+        },
+        {
+          "id": "usage-in-this-project",
+          "title": "Usage in This Project",
+          "text": "In this project, HTMLParser2 is used to: Parse HTML Content: Extract and manipulate data from HTML content. Transform HTML: Modify HTML structures dynamically based on specific needs.",
+          "code": ""
+        },
+        {
+          "id": "installation",
+          "title": "Installation",
+          "text": "To install HTMLParser2, use the following command:",
+          "code": "pnpm add htmlparser2"
+        },
+        {
+          "id": "example-usage",
+          "title": "Example Usage",
+          "text": "Here is an example of how HTMLParser2 is used to parse and manipulate HTML content:",
+          "code": "import { parseDocument } from 'htmlparser2'; import { DomUtils } from 'domutils'; // Sample HTML content const htmlContent = ` <html> <body> <h1>Title</h1> <p>This is a sample paragraph.</p> </body> </html> `; // Parse the HTML content const document = parseDocument(htmlContent); // Extract the title const title = DomUtils.getText(DomUtils.findOne((elem) => elem.name === 'h1', document.children)); // Extract the paragraph text const paragraph = DomUtils.getText( DomUtils.findOne((elem) => elem.name === 'p', document.children) ); console.log('Title:', title); console.log('Paragraph:', paragraph);"
+        },
+        {
+          "id": "integration-with-sveltekit",
+          "title": "Integration with SvelteKit",
+          "text": "In SvelteKit, HTMLParser2 is used within server-side scripts to parse and manipulate HTML content dynamically:",
+          "code": "import { parseDocument } from 'htmlparser2'; import { DomUtils } from 'domutils'; import fs from 'fs'; import path from 'path'; export async function load({ params }) { const filePath = path.resolve( 'static/content', params.slug, 'content.html' ); const htmlContent = fs.readFileSync(filePath, 'utf-8'); const document = parseDocument(htmlContent); const title = DomUtils.getText(DomUtils.findOne((elem) => elem.name === 'h1', document.children)); const paragraph = DomUtils.getText(DomUtils.findOne((elem) => elem.name === 'p', document.children)); return { title, paragraph }; }"
+        },
+        {
+          "id": "additional-resources",
+          "title": "Additional Resources",
+          "text": "HTMLParser2 Documentation HTMLParser2 GitHub Repository Feel free to explore these resources to get a deeper understanding of how HTMLParser2 works and how you can leverage it in your projects.",
+          "code": ""
+        }
+      ],
+      "searchText": "Info Dependencies HTMLParser2 HTMLParser2 HTMLParser2 is a fast and forgiving HTML/XML parser. It is used in this project to parse and manipulate HTML content effectively. Why HTMLParser2? Performance: HTMLParser2 is designed to be fast, making it suitable for parsing large HTML documents. Flexibility: It can handle various types of documents, including HTML and XML. Error Handling: HTMLParser2 is forgiving, meaning it can handle malformed HTML gracefully. Usage in This Project In this project, HTMLParser2 is used to: Parse HTML Content: Extract and manipulate data from HTML content. Transform HTML: Modify HTML structures dynamically based on specific needs. Installation To install HTMLParser2, use the following command: pnpm add htmlparser2 Example Usage Here is an example of how HTMLParser2 is used to parse and manipulate HTML content: import { parseDocument } from 'htmlparser2'; import { DomUtils } from 'domutils'; // Sample HTML content const htmlContent = ` <html> <body> <h1>Title</h1> <p>This is a sample paragraph.</p> </body> </html> `; // Parse the HTML content const document = parseDocument(htmlContent); // Extract the title const title = DomUtils.getText(DomUtils.findOne((elem) => elem.name === 'h1', document.children)); // Extract the paragraph text const paragraph = DomUtils.getText( DomUtils.findOne((elem) => elem.name === 'p', document.children) ); console.log('Title:', title); console.log('Paragraph:', paragraph); Integration with SvelteKit In SvelteKit, HTMLParser2 is used within server-side scripts to parse and manipulate HTML content dynamically: import { parseDocument } from 'htmlparser2'; import { DomUtils } from 'domutils'; import fs from 'fs'; import path from 'path'; export async function load({ params }) { const filePath = path.resolve( 'static/content', params.slug, 'content.html' ); const htmlContent = fs.readFileSync(filePath, 'utf-8'); const document = parseDocument(htmlContent); const title = DomUtils.getText(DomUtils.findOne((elem) => elem.name === 'h1', document.children)); const paragraph = DomUtils.getText(DomUtils.findOne((elem) => elem.name === 'p', document.children)); return { title, paragraph }; } Additional Resources HTMLParser2 Documentation HTMLParser2 GitHub Repository Feel free to explore these resources to get a deeper understanding of how HTMLParser2 works and how you can leverage it in your projects."
     },
     {
       "id": "info/dependencies/marked",
@@ -2995,7 +3593,51 @@ export const contentManifest = {
           "title": "Additional Resources"
         }
       ],
-      "searchText": "Info Dependencies Marked Marked Marked is a low level Markdown parser that allows for fast and efficient conversion of Markdown content to HTML. It is used in this project to handle the parsing of Markdown files. Why Marked? Performance : Marked is designed to be fast and efficient, making it suitable for parsing large Markdown files. Extensibility : It provides hooks to customize the parsing process, allowing for tailored functionality. Simplicity : Marked is easy to use and integrate into projects, with a simple API. Usage in This Project In this project, Marked is used to: Parse Markdown Content : Convert content page Markdown files into HTML. Generate Static Content : Work with SvelteKit to generate static HTML content from Markdown during the build process. Highlight Code Blocks : Integrate with and . Render Safely : Pass rendered HTML through before using Svelte’s directive. Installation To install Marked, use the following command: Example Usage Here is an example of how Marked is used to parse Markdown content: Integration with SvelteKit In SvelteKit, Marked is used within the file to parse Markdown content dynamically: Additional Resources Marked Documentation Marked GitHub Repository Feel free to explore these resources to get a deeper understanding of how Marked works and how you can leverage it in your projects."
+      "sections": [
+        {
+          "id": "marked",
+          "title": "Marked",
+          "text": "Marked is a low-level Markdown parser that allows for fast and efficient conversion of Markdown content to HTML. It is used in this project to handle the parsing of Markdown files.",
+          "code": ""
+        },
+        {
+          "id": "why-marked",
+          "title": "Why Marked?",
+          "text": "Performance: Marked is designed to be fast and efficient, making it suitable for parsing large Markdown files. Extensibility: It provides hooks to customize the parsing process, allowing for tailored functionality. Simplicity: Marked is easy to use and integrate into projects, with a simple API.",
+          "code": ""
+        },
+        {
+          "id": "usage-in-this-project",
+          "title": "Usage in This Project",
+          "text": "In this project, Marked is used to: Parse Markdown Content: Convert content page Markdown files into HTML. Generate Static Content: Work with SvelteKit to generate static HTML content from Markdown during the build process. Highlight Code Blocks: Integrate with marked-highlight and highlight.js. Render Safely: Pass rendered HTML through sanitize-html before using Svelte’s {@html} directive.",
+          "code": ""
+        },
+        {
+          "id": "installation",
+          "title": "Installation",
+          "text": "To install Marked, use the following command:",
+          "code": "pnpm add marked marked-highlight highlight.js sanitize-html"
+        },
+        {
+          "id": "example-usage",
+          "title": "Example Usage",
+          "text": "Here is an example of how Marked is used to parse Markdown content:",
+          "code": "import { Marked } from 'marked'; import sanitizeHtml from 'sanitize-html'; // Sample Markdown content const markdownContent = \\` # Sample Title This is sample Markdown content. - Item 1 - Item 2 - Item 3 \\`; const marked = new Marked(); const htmlContent = sanitizeHtml(await marked.parse(markdownContent)); console.log(htmlContent);"
+        },
+        {
+          "id": "integration-with-sveltekit",
+          "title": "Integration with SvelteKit",
+          "text": "In SvelteKit, Marked is used within the +page.server.js file to parse Markdown content dynamically:",
+          "code": "import { Marked } from 'marked'; import sanitizeHtml from 'sanitize-html'; import { asset } from '$app/paths'; import { pagesBySlugPath } from '#lib/generated/content.js'; const marked = new Marked(); export async function load({ params, fetch }) { const page = pagesBySlugPath[params.slug]; const response = await fetch(asset(page.contentFile.slice(1))); const markdownContent = await response.text(); const htmlContent = sanitizeHtml(await marked.parse(markdownContent)); return { content: htmlContent, page }; }"
+        },
+        {
+          "id": "additional-resources",
+          "title": "Additional Resources",
+          "text": "Marked Documentation Marked GitHub Repository Feel free to explore these resources to get a deeper understanding of how Marked works and how you can leverage it in your projects.",
+          "code": ""
+        }
+      ],
+      "searchText": "Info Dependencies Marked Marked Marked is a low-level Markdown parser that allows for fast and efficient conversion of Markdown content to HTML. It is used in this project to handle the parsing of Markdown files. Why Marked? Performance: Marked is designed to be fast and efficient, making it suitable for parsing large Markdown files. Extensibility: It provides hooks to customize the parsing process, allowing for tailored functionality. Simplicity: Marked is easy to use and integrate into projects, with a simple API. Usage in This Project In this project, Marked is used to: Parse Markdown Content: Convert content page Markdown files into HTML. Generate Static Content: Work with SvelteKit to generate static HTML content from Markdown during the build process. Highlight Code Blocks: Integrate with marked-highlight and highlight.js. Render Safely: Pass rendered HTML through sanitize-html before using Svelte’s {@html} directive. Installation To install Marked, use the following command: pnpm add marked marked-highlight highlight.js sanitize-html Example Usage Here is an example of how Marked is used to parse Markdown content: import { Marked } from 'marked'; import sanitizeHtml from 'sanitize-html'; // Sample Markdown content const markdownContent = \\` # Sample Title This is sample Markdown content. - Item 1 - Item 2 - Item 3 \\`; const marked = new Marked(); const htmlContent = sanitizeHtml(await marked.parse(markdownContent)); console.log(htmlContent); Integration with SvelteKit In SvelteKit, Marked is used within the +page.server.js file to parse Markdown content dynamically: import { Marked } from 'marked'; import sanitizeHtml from 'sanitize-html'; import { asset } from '$app/paths'; import { pagesBySlugPath } from '#lib/generated/content.js'; const marked = new Marked(); export async function load({ params, fetch }) { const page = pagesBySlugPath[params.slug]; const response = await fetch(asset(page.contentFile.slice(1))); const markdownContent = await response.text(); const htmlContent = sanitizeHtml(await marked.parse(markdownContent)); return { content: htmlContent, page }; } Additional Resources Marked Documentation Marked GitHub Repository Feel free to explore these resources to get a deeper understanding of how Marked works and how you can leverage it in your projects."
     },
     {
       "id": "info/dev-dependencies/sveltekit",
@@ -3044,7 +3686,45 @@ export const contentManifest = {
           "title": "Additional Resources"
         }
       ],
-      "searchText": "Info Dev Dependencies SvelteKit SvelteKit SvelteKit is the framework used to build this project. It provides file based routing, server side data loading, prerendering, and adapter based deployment while keeping the authoring model close to standard Svelte components. Why SvelteKit? Routing : Routes are defined by files, and this project uses a catch all route for arbitrary content depth. Performance : Svelte components compile to efficient JavaScript and SvelteKit prerenders static pages when possible. Flexibility : SvelteKit supports server rendering, static generation, and adapter based deployment targets. Usage in This Project In this project, SvelteKit is used to handle: Routing : The route serves every generated content page. Data Loading : resolves generated page metadata, fetches Markdown, renders it to HTML, sanitizes it, and rewrites local asset URLs. Static Site Generation : prerenders the project into the directory for static hosting. Installation To install SvelteKit, use the following command: Configuration SvelteKit 3 reads its configuration from the plugin in . This example shows how the template handles static hosting. The development server runs at the site root. Builds and previews use from unless you set . Keep the template's Tailwind and content generation plugins alongside . Additional Resources SvelteKit Documentation SvelteKit GitHub Repository"
+      "sections": [
+        {
+          "id": "sveltekit",
+          "title": "SvelteKit",
+          "text": "SvelteKit is the framework used to build this project. It provides file-based routing, server-side data loading, prerendering, and adapter-based deployment while keeping the authoring model close to standard Svelte components.",
+          "code": ""
+        },
+        {
+          "id": "why-sveltekit",
+          "title": "Why SvelteKit?",
+          "text": "Routing: Routes are defined by files, and this project uses a catch-all route for arbitrary content depth. Performance: Svelte components compile to efficient JavaScript and SvelteKit prerenders static pages when possible. Flexibility: SvelteKit supports server rendering, static generation, and adapter-based deployment targets.",
+          "code": ""
+        },
+        {
+          "id": "usage-in-this-project",
+          "title": "Usage in This Project",
+          "text": "In this project, SvelteKit is used to handle: Routing: The /content/[...slug] route serves every generated content page. Data Loading: +page.server.js resolves generated page metadata, fetches Markdown, renders it to HTML, sanitizes it, and rewrites local asset URLs. Static Site Generation: @sveltejs/adapter-static prerenders the project into the build directory for static hosting.",
+          "code": ""
+        },
+        {
+          "id": "installation",
+          "title": "Installation",
+          "text": "To install SvelteKit, use the following command:",
+          "code": "pnpm add -D @sveltejs/kit @sveltejs/vite-plugin-svelte svelte vite"
+        },
+        {
+          "id": "configuration",
+          "title": "Configuration",
+          "text": "SvelteKit 3 reads its configuration from the sveltekit plugin in vite.config.js. This example shows how the template handles static hosting. The development server runs at the site root. Builds and previews use site.basePath from markstatic.config.js unless you set BASE_PATH. Keep the template's Tailwind and content generation plugins alongside sveltekit.",
+          "code": "import adapter from '@sveltejs/adapter-static'; import { sveltekit } from '@sveltejs/kit/vite'; import { vitePreprocess } from '@sveltejs/vite-plugin-svelte'; import { defineConfig } from 'vite'; import siteConfig from './markstatic.config.js'; const basePath = process.env.BASE_PATH ?? siteConfig.site?.basePath ?? ''; export default defineConfig(({ command, isPreview }) => ({ plugins: [ sveltekit({ adapter: adapter(), preprocess: vitePreprocess(), prerender: { handleMissingId: 'ignore', handleHttpError: 'fail' }, paths: { base: command === 'serve' && !isPreview ? '' : basePath, relative: false } }) ] }));"
+        },
+        {
+          "id": "additional-resources",
+          "title": "Additional Resources",
+          "text": "SvelteKit Documentation SvelteKit GitHub Repository",
+          "code": ""
+        }
+      ],
+      "searchText": "Info Dev Dependencies SvelteKit SvelteKit SvelteKit is the framework used to build this project. It provides file-based routing, server-side data loading, prerendering, and adapter-based deployment while keeping the authoring model close to standard Svelte components. Why SvelteKit? Routing: Routes are defined by files, and this project uses a catch-all route for arbitrary content depth. Performance: Svelte components compile to efficient JavaScript and SvelteKit prerenders static pages when possible. Flexibility: SvelteKit supports server rendering, static generation, and adapter-based deployment targets. Usage in This Project In this project, SvelteKit is used to handle: Routing: The /content/[...slug] route serves every generated content page. Data Loading: +page.server.js resolves generated page metadata, fetches Markdown, renders it to HTML, sanitizes it, and rewrites local asset URLs. Static Site Generation: @sveltejs/adapter-static prerenders the project into the build directory for static hosting. Installation To install SvelteKit, use the following command: pnpm add -D @sveltejs/kit @sveltejs/vite-plugin-svelte svelte vite Configuration SvelteKit 3 reads its configuration from the sveltekit plugin in vite.config.js. This example shows how the template handles static hosting. The development server runs at the site root. Builds and previews use site.basePath from markstatic.config.js unless you set BASE_PATH. Keep the template's Tailwind and content generation plugins alongside sveltekit. import adapter from '@sveltejs/adapter-static'; import { sveltekit } from '@sveltejs/kit/vite'; import { vitePreprocess } from '@sveltejs/vite-plugin-svelte'; import { defineConfig } from 'vite'; import siteConfig from './markstatic.config.js'; const basePath = process.env.BASE_PATH ?? siteConfig.site?.basePath ?? ''; export default defineConfig(({ command, isPreview }) => ({ plugins: [ sveltekit({ adapter: adapter(), preprocess: vitePreprocess(), prerender: { handleMissingId: 'ignore', handleHttpError: 'fail' }, paths: { base: command === 'serve' && !isPreview ? '' : basePath, relative: false } }) ] })); Additional Resources SvelteKit Documentation SvelteKit GitHub Repository"
     },
     {
       "id": "info/dev-dependencies/svelte-static-adapter",
@@ -3098,7 +3778,51 @@ export const contentManifest = {
           "title": "Additional Resources"
         }
       ],
-      "searchText": "Info Dev Dependencies Svelte Static Adapter Svelte Static Adapter is the SvelteKit adapter used to build this project as a static site. It writes prerendered HTML, assets, and client side JavaScript into the directory. Why @sveltejs/adapter static? Static Site Generation : Generates static HTML files for your SvelteKit project. SEO Friendly : Pre renders pages, making them SEO friendly. Hosting Flexibility : Can be hosted on any static site hosting platform, such as GitHub Pages, Netlify, or Vercel. Usage in This Project In this project, @sveltejs/adapter static is used to: Generate Static Files : Convert dynamic SvelteKit components into static HTML files for deployment. Pre render Pages : Ensure all pages are pre rendered to HTML for better performance and SEO. Installation To install , use the following command: Configuration Pass the static adapter to the SvelteKit 3 plugin in . A minimal setup looks like this. Example Usage Enable prerendering for all routes in . The template also exports an function from so the build includes every Markdown page, even pages without incoming links. Additional Resources SvelteKit Documentation SvelteKit GitHub Repository Static Adapter Documentation Feel free to explore these resources to get a deeper understanding of how @sveltejs/adapter static works and how you can leverage it in your projects."
+      "sections": [
+        {
+          "id": "svelte-static-adapter",
+          "title": "Svelte Static Adapter",
+          "text": "@sveltejs/adapter-static is the SvelteKit adapter used to build this project as a static site. It writes prerendered HTML, assets, and client-side JavaScript into the build directory.",
+          "code": ""
+        },
+        {
+          "id": "why-sveltejsadapter-static",
+          "title": "Why @sveltejs/adapter-static?",
+          "text": "Static Site Generation: Generates static HTML files for your SvelteKit project. SEO Friendly: Pre-renders pages, making them SEO-friendly. Hosting Flexibility: Can be hosted on any static site hosting platform, such as GitHub Pages, Netlify, or Vercel.",
+          "code": ""
+        },
+        {
+          "id": "usage-in-this-project",
+          "title": "Usage in This Project",
+          "text": "In this project, @sveltejs/adapter-static is used to: Generate Static Files: Convert dynamic SvelteKit components into static HTML files for deployment. Pre-render Pages: Ensure all pages are pre-rendered to HTML for better performance and SEO.",
+          "code": ""
+        },
+        {
+          "id": "installation",
+          "title": "Installation",
+          "text": "To install @sveltejs/adapter-static, use the following command:",
+          "code": "pnpm add -D @sveltejs/adapter-static"
+        },
+        {
+          "id": "configuration",
+          "title": "Configuration",
+          "text": "Pass the static adapter to the SvelteKit 3 plugin in vite.config.js. A minimal setup looks like this.",
+          "code": "import adapter from '@sveltejs/adapter-static'; import { sveltekit } from '@sveltejs/kit/vite'; import { defineConfig } from 'vite'; export default defineConfig({ plugins: [sveltekit({ adapter: adapter() })] });"
+        },
+        {
+          "id": "example-usage",
+          "title": "Example Usage",
+          "text": "Enable prerendering for all routes in src/routes/+layout.js. The template also exports an entries function from src/routes/content/[...slug]/+page.server.js so the build includes every Markdown page, even pages without incoming links.",
+          "code": "export const prerender = true;"
+        },
+        {
+          "id": "additional-resources",
+          "title": "Additional Resources",
+          "text": "SvelteKit Documentation SvelteKit GitHub Repository Static Adapter Documentation Feel free to explore these resources to get a deeper understanding of how @sveltejs/adapter-static works and how you can leverage it in your projects.",
+          "code": ""
+        }
+      ],
+      "searchText": "Info Dev Dependencies Svelte Static Adapter Svelte Static Adapter @sveltejs/adapter-static is the SvelteKit adapter used to build this project as a static site. It writes prerendered HTML, assets, and client-side JavaScript into the build directory. Why @sveltejs/adapter-static? Static Site Generation: Generates static HTML files for your SvelteKit project. SEO Friendly: Pre-renders pages, making them SEO-friendly. Hosting Flexibility: Can be hosted on any static site hosting platform, such as GitHub Pages, Netlify, or Vercel. Usage in This Project In this project, @sveltejs/adapter-static is used to: Generate Static Files: Convert dynamic SvelteKit components into static HTML files for deployment. Pre-render Pages: Ensure all pages are pre-rendered to HTML for better performance and SEO. Installation To install @sveltejs/adapter-static, use the following command: pnpm add -D @sveltejs/adapter-static Configuration Pass the static adapter to the SvelteKit 3 plugin in vite.config.js. A minimal setup looks like this. import adapter from '@sveltejs/adapter-static'; import { sveltekit } from '@sveltejs/kit/vite'; import { defineConfig } from 'vite'; export default defineConfig({ plugins: [sveltekit({ adapter: adapter() })] }); Example Usage Enable prerendering for all routes in src/routes/+layout.js. The template also exports an entries function from src/routes/content/[...slug]/+page.server.js so the build includes every Markdown page, even pages without incoming links. export const prerender = true; Additional Resources SvelteKit Documentation SvelteKit GitHub Repository Static Adapter Documentation Feel free to explore these resources to get a deeper understanding of how @sveltejs/adapter-static works and how you can leverage it in your projects."
     },
     {
       "id": "info/dev-dependencies/skeleton-ui",
@@ -3152,7 +3876,51 @@ export const contentManifest = {
           "title": "Additional Resources"
         }
       ],
-      "searchText": "Info Dev Dependencies Skeleton UI Skeleton UI Skeleton UI is a Svelte and Tailwind CSS toolkit used in this project for theme tokens, utility classes, and consistent interface styling. Why Skeleton UI? Tailwind CSS 4 Support : Skeleton 4 ships as CSS that plugs into the Tailwind 4 pipeline. Theme Tokens : Theme packages expose design tokens for colors, typography, spacing, and surfaces. Utility Classes : Common UI primitives such as buttons, cards, and form controls are available as utilities. Usage in This Project In this project, Skeleton UI is used to: Theme Styling : The Wintry theme provides the base color palette and typography tokens. UI Utilities : Header controls, buttons, cards, and content surfaces use Skeleton style utilities where useful. Compatibility Layer : A small local CSS layer keeps the original template’s header controls visually stable after the Skeleton 4 upgrade. Installation To install Skeleton UI, use the following command: Configuration Skeleton 4 is imported directly from CSS. This project imports Skeleton after Tailwind, then adds the Wintry theme: This replaces the older Skeleton v2 setup and does not require a file for this project. Example Usage Here is an example of using Skeleton utility classes: Additional Resources Skeleton UI Documentation Skeleton UI GitHub Repository Feel free to explore these resources to get a deeper understanding of how Skeleton UI works and how you can leverage it in your projects."
+      "sections": [
+        {
+          "id": "skeleton-ui",
+          "title": "Skeleton UI",
+          "text": "Skeleton UI is a Svelte and Tailwind CSS toolkit used in this project for theme tokens, utility classes, and consistent interface styling.",
+          "code": ""
+        },
+        {
+          "id": "why-skeleton-ui",
+          "title": "Why Skeleton UI?",
+          "text": "Tailwind CSS 4 Support: Skeleton 4 ships as CSS that plugs into the Tailwind 4 pipeline. Theme Tokens: Theme packages expose design tokens for colors, typography, spacing, and surfaces. Utility Classes: Common UI primitives such as buttons, cards, and form controls are available as utilities.",
+          "code": ""
+        },
+        {
+          "id": "usage-in-this-project",
+          "title": "Usage in This Project",
+          "text": "In this project, Skeleton UI is used to: Theme Styling: The Wintry theme provides the base color palette and typography tokens. UI Utilities: Header controls, buttons, cards, and content surfaces use Skeleton-style utilities where useful. Compatibility Layer: A small local CSS layer keeps the original template’s header controls visually stable after the Skeleton 4 upgrade.",
+          "code": ""
+        },
+        {
+          "id": "installation",
+          "title": "Installation",
+          "text": "To install Skeleton UI, use the following command:",
+          "code": "pnpm add -D @skeletonlabs/skeleton"
+        },
+        {
+          "id": "configuration",
+          "title": "Configuration",
+          "text": "Skeleton 4 is imported directly from CSS. This project imports Skeleton after Tailwind, then adds the Wintry theme: This replaces the older Skeleton v2 @skeletonlabs/tw-plugin setup and does not require a tailwind.config.js file for this project.",
+          "code": "@import 'tailwindcss'; @import '@skeletonlabs/skeleton'; @import '@skeletonlabs/skeleton/themes/wintry';"
+        },
+        {
+          "id": "example-usage",
+          "title": "Example Usage",
+          "text": "Here is an example of using Skeleton utility classes:",
+          "code": "<button class=\"btn preset-filled-primary-500\">Click Me</button>"
+        },
+        {
+          "id": "additional-resources",
+          "title": "Additional Resources",
+          "text": "Skeleton UI Documentation Skeleton UI GitHub Repository Feel free to explore these resources to get a deeper understanding of how Skeleton UI works and how you can leverage it in your projects.",
+          "code": ""
+        }
+      ],
+      "searchText": "Info Dev Dependencies Skeleton UI Skeleton UI Skeleton UI is a Svelte and Tailwind CSS toolkit used in this project for theme tokens, utility classes, and consistent interface styling. Why Skeleton UI? Tailwind CSS 4 Support: Skeleton 4 ships as CSS that plugs into the Tailwind 4 pipeline. Theme Tokens: Theme packages expose design tokens for colors, typography, spacing, and surfaces. Utility Classes: Common UI primitives such as buttons, cards, and form controls are available as utilities. Usage in This Project In this project, Skeleton UI is used to: Theme Styling: The Wintry theme provides the base color palette and typography tokens. UI Utilities: Header controls, buttons, cards, and content surfaces use Skeleton-style utilities where useful. Compatibility Layer: A small local CSS layer keeps the original template’s header controls visually stable after the Skeleton 4 upgrade. Installation To install Skeleton UI, use the following command: pnpm add -D @skeletonlabs/skeleton Configuration Skeleton 4 is imported directly from CSS. This project imports Skeleton after Tailwind, then adds the Wintry theme: This replaces the older Skeleton v2 @skeletonlabs/tw-plugin setup and does not require a tailwind.config.js file for this project. @import 'tailwindcss'; @import '@skeletonlabs/skeleton'; @import '@skeletonlabs/skeleton/themes/wintry'; Example Usage Here is an example of using Skeleton utility classes: <button class=\"btn preset-filled-primary-500\">Click Me</button> Additional Resources Skeleton UI Documentation Skeleton UI GitHub Repository Feel free to explore these resources to get a deeper understanding of how Skeleton UI works and how you can leverage it in your projects."
     },
     {
       "id": "info/dev-dependencies/tailwindcss",
@@ -3201,7 +3969,45 @@ export const contentManifest = {
           "title": "Additional Resources"
         }
       ],
-      "searchText": "Info Dev Dependencies Tailwind CSS Tailwind CSS Tailwind CSS is the utility first CSS framework used to style this project. The current setup uses Tailwind CSS 4 with the official Vite plugin. Why Tailwind CSS? Utility First Approach : Tailwind CSS provides low level utility classes that let you build completely custom designs without having to write any custom CSS. CSS First Configuration : Tailwind 4 supports theme tokens and custom variants directly in CSS. Efficiency : Tailwind CSS helps in writing less code and achieving responsive design faster compared to traditional CSS. Usage in This Project In this project, Tailwind CSS is used to: Style Components : Tailwind utility classes are used throughout the Svelte components. Theme Integration : Skeleton 4 theme styles are imported alongside Tailwind CSS. Responsive Design : Breakpoint utilities drive the layout across mobile, tablet, and desktop views. Installation To install Tailwind CSS, use the following commands: Configuration Tailwind CSS is registered in : Tailwind is imported in : This setup replaces the older PostCSS plus workflow for this project. Additional Resources Tailwind CSS Documentation Tailwind CSS GitHub Repository Skeleton Labs Documentation Feel free to explore these resources to get a deeper understanding of how Tailwind CSS works and how you can leverage it in your projects."
+      "sections": [
+        {
+          "id": "tailwind-css",
+          "title": "Tailwind CSS",
+          "text": "Tailwind CSS is the utility-first CSS framework used to style this project. The current setup uses Tailwind CSS 4 with the official Vite plugin.",
+          "code": ""
+        },
+        {
+          "id": "why-tailwind-css",
+          "title": "Why Tailwind CSS?",
+          "text": "Utility-First Approach: Tailwind CSS provides low-level utility classes that let you build completely custom designs without having to write any custom CSS. CSS-First Configuration: Tailwind 4 supports theme tokens and custom variants directly in CSS. Efficiency: Tailwind CSS helps in writing less code and achieving responsive design faster compared to traditional CSS.",
+          "code": ""
+        },
+        {
+          "id": "usage-in-this-project",
+          "title": "Usage in This Project",
+          "text": "In this project, Tailwind CSS is used to: Style Components: Tailwind utility classes are used throughout the Svelte components. Theme Integration: Skeleton 4 theme styles are imported alongside Tailwind CSS. Responsive Design: Breakpoint utilities drive the layout across mobile, tablet, and desktop views.",
+          "code": ""
+        },
+        {
+          "id": "installation",
+          "title": "Installation",
+          "text": "To install Tailwind CSS, use the following commands:",
+          "code": "pnpm add -D tailwindcss @tailwindcss/vite"
+        },
+        {
+          "id": "configuration",
+          "title": "Configuration",
+          "text": "Tailwind CSS is registered in vite.config.js: Tailwind is imported in src/app.css: This setup replaces the older PostCSS plus tailwind.config.js workflow for this project.",
+          "code": "import tailwindcss from '@tailwindcss/vite'; import { sveltekit } from '@sveltejs/kit/vite'; import { defineConfig } from 'vite'; export default defineConfig({ plugins: [tailwindcss(), sveltekit()] }); @import 'tailwindcss'; @import '@skeletonlabs/skeleton'; @import '@skeletonlabs/skeleton/themes/wintry'; @custom-variant dark (&:where(.dark, .dark *)); @theme { --font-heading-token: ui-sans-serif, system-ui, sans-serif; }"
+        },
+        {
+          "id": "additional-resources",
+          "title": "Additional Resources",
+          "text": "Tailwind CSS Documentation Tailwind CSS GitHub Repository Skeleton Labs Documentation Feel free to explore these resources to get a deeper understanding of how Tailwind CSS works and how you can leverage it in your projects.",
+          "code": ""
+        }
+      ],
+      "searchText": "Info Dev Dependencies Tailwind CSS Tailwind CSS Tailwind CSS is the utility-first CSS framework used to style this project. The current setup uses Tailwind CSS 4 with the official Vite plugin. Why Tailwind CSS? Utility-First Approach: Tailwind CSS provides low-level utility classes that let you build completely custom designs without having to write any custom CSS. CSS-First Configuration: Tailwind 4 supports theme tokens and custom variants directly in CSS. Efficiency: Tailwind CSS helps in writing less code and achieving responsive design faster compared to traditional CSS. Usage in This Project In this project, Tailwind CSS is used to: Style Components: Tailwind utility classes are used throughout the Svelte components. Theme Integration: Skeleton 4 theme styles are imported alongside Tailwind CSS. Responsive Design: Breakpoint utilities drive the layout across mobile, tablet, and desktop views. Installation To install Tailwind CSS, use the following commands: pnpm add -D tailwindcss @tailwindcss/vite Configuration Tailwind CSS is registered in vite.config.js: Tailwind is imported in src/app.css: This setup replaces the older PostCSS plus tailwind.config.js workflow for this project. import tailwindcss from '@tailwindcss/vite'; import { sveltekit } from '@sveltejs/kit/vite'; import { defineConfig } from 'vite'; export default defineConfig({ plugins: [tailwindcss(), sveltekit()] }); @import 'tailwindcss'; @import '@skeletonlabs/skeleton'; @import '@skeletonlabs/skeleton/themes/wintry'; @custom-variant dark (&:where(.dark, .dark *)); @theme { --font-heading-token: ui-sans-serif, system-ui, sans-serif; } Additional Resources Tailwind CSS Documentation Tailwind CSS GitHub Repository Skeleton Labs Documentation Feel free to explore these resources to get a deeper understanding of how Tailwind CSS works and how you can leverage it in your projects."
     },
     {
       "id": "info/dev-dependencies/eslint",
@@ -3260,7 +4066,57 @@ export const contentManifest = {
           "title": "Additional Resources"
         }
       ],
-      "searchText": "Info Dev Dependencies ESLint ESLint ESLint is a static code analysis tool for identifying and fixing problems in JavaScript code. It is used in this project to maintain code quality and consistency by enforcing coding standards and best practices. Why ESLint? Code Quality : Helps maintain high code quality by identifying potential errors and enforcing coding standards. Consistency : Ensures code consistency across the project by enforcing a common set of rules. Customization : Highly customizable, allowing you to define your own linting rules or use predefined ones. Usage in This Project In this project, ESLint is used to: Lint JavaScript Code : Identify and fix problems in JavaScript and Svelte code. Enforce Coding Standards : Ensure that the code adheres to predefined coding standards and best practices. Installation To install ESLint, use the following command: Additionally, install the necessary plugins for Svelte and Prettier integration: Configuration The ESLint configuration is defined in using ESLint’s flat config format: Example Usage The project runs Prettier first, then ESLint: Run the linting process with: Integration with SvelteKit In SvelteKit, ESLint is configured to work with both JavaScript and Svelte files: Additional Resources ESLint Documentation ESLint GitHub Repository ESLint Plugin for Svelte Prettier Integration Feel free to explore these resources to get a deeper understanding of how ESLint works and how you can leverage it in your projects."
+      "sections": [
+        {
+          "id": "eslint",
+          "title": "ESLint",
+          "text": "ESLint is a static code analysis tool for identifying and fixing problems in JavaScript code. It is used in this project to maintain code quality and consistency by enforcing coding standards and best practices.",
+          "code": ""
+        },
+        {
+          "id": "why-eslint",
+          "title": "Why ESLint?",
+          "text": "Code Quality: Helps maintain high code quality by identifying potential errors and enforcing coding standards. Consistency: Ensures code consistency across the project by enforcing a common set of rules. Customization: Highly customizable, allowing you to define your own linting rules or use predefined ones.",
+          "code": ""
+        },
+        {
+          "id": "usage-in-this-project",
+          "title": "Usage in This Project",
+          "text": "In this project, ESLint is used to: Lint JavaScript Code: Identify and fix problems in JavaScript and Svelte code. Enforce Coding Standards: Ensure that the code adheres to predefined coding standards and best practices.",
+          "code": ""
+        },
+        {
+          "id": "installation",
+          "title": "Installation",
+          "text": "To install ESLint, use the following command: Additionally, install the necessary plugins for Svelte and Prettier integration:",
+          "code": "pnpm add -D eslint @eslint/js pnpm add -D eslint-plugin-svelte eslint-config-prettier @types/eslint"
+        },
+        {
+          "id": "configuration",
+          "title": "Configuration",
+          "text": "The ESLint configuration is defined in eslint.config.js using ESLint’s flat config format:",
+          "code": "import js from '@eslint/js'; import svelte from 'eslint-plugin-svelte'; import prettier from 'eslint-config-prettier'; export default [ js.configs.recommended, ...svelte.configs['flat/recommended'], prettier, ...svelte.configs['flat/prettier'], { languageOptions: { ecmaVersion: 2022, sourceType: 'module', globals: { console: 'readonly', document: 'readonly', localStorage: 'readonly', process: 'readonly', window: 'readonly' } } } ];"
+        },
+        {
+          "id": "example-usage",
+          "title": "Example Usage",
+          "text": "The project runs Prettier first, then ESLint: Run the linting process with:",
+          "code": "{ \"scripts\": { \"lint\": \"prettier --check . && eslint .\" } } pnpm lint"
+        },
+        {
+          "id": "integration-with-sveltekit",
+          "title": "Integration with SvelteKit",
+          "text": "In SvelteKit, ESLint is configured to work with both JavaScript and Svelte files:",
+          "code": "import js from '@eslint/js'; import svelte from 'eslint-plugin-svelte'; import prettier from 'eslint-config-prettier'; export default [ js.configs.recommended, ...svelte.configs['flat/recommended'], prettier, ...svelte.configs['flat/prettier'], { languageOptions: { ecmaVersion: 2022, sourceType: 'module' } } ];"
+        },
+        {
+          "id": "additional-resources",
+          "title": "Additional Resources",
+          "text": "ESLint Documentation ESLint GitHub Repository ESLint Plugin for Svelte Prettier Integration Feel free to explore these resources to get a deeper understanding of how ESLint works and how you can leverage it in your projects.",
+          "code": ""
+        }
+      ],
+      "searchText": "Info Dev Dependencies ESLint ESLint ESLint is a static code analysis tool for identifying and fixing problems in JavaScript code. It is used in this project to maintain code quality and consistency by enforcing coding standards and best practices. Why ESLint? Code Quality: Helps maintain high code quality by identifying potential errors and enforcing coding standards. Consistency: Ensures code consistency across the project by enforcing a common set of rules. Customization: Highly customizable, allowing you to define your own linting rules or use predefined ones. Usage in This Project In this project, ESLint is used to: Lint JavaScript Code: Identify and fix problems in JavaScript and Svelte code. Enforce Coding Standards: Ensure that the code adheres to predefined coding standards and best practices. Installation To install ESLint, use the following command: Additionally, install the necessary plugins for Svelte and Prettier integration: pnpm add -D eslint @eslint/js pnpm add -D eslint-plugin-svelte eslint-config-prettier @types/eslint Configuration The ESLint configuration is defined in eslint.config.js using ESLint’s flat config format: import js from '@eslint/js'; import svelte from 'eslint-plugin-svelte'; import prettier from 'eslint-config-prettier'; export default [ js.configs.recommended, ...svelte.configs['flat/recommended'], prettier, ...svelte.configs['flat/prettier'], { languageOptions: { ecmaVersion: 2022, sourceType: 'module', globals: { console: 'readonly', document: 'readonly', localStorage: 'readonly', process: 'readonly', window: 'readonly' } } } ]; Example Usage The project runs Prettier first, then ESLint: Run the linting process with: { \"scripts\": { \"lint\": \"prettier --check . && eslint .\" } } pnpm lint Integration with SvelteKit In SvelteKit, ESLint is configured to work with both JavaScript and Svelte files: import js from '@eslint/js'; import svelte from 'eslint-plugin-svelte'; import prettier from 'eslint-config-prettier'; export default [ js.configs.recommended, ...svelte.configs['flat/recommended'], prettier, ...svelte.configs['flat/prettier'], { languageOptions: { ecmaVersion: 2022, sourceType: 'module' } } ]; Additional Resources ESLint Documentation ESLint GitHub Repository ESLint Plugin for Svelte Prettier Integration Feel free to explore these resources to get a deeper understanding of how ESLint works and how you can leverage it in your projects."
     },
     {
       "id": "markdown/text/headings",
@@ -3314,7 +4170,51 @@ export const contentManifest = {
           "title": "H6 - Heading 6"
         }
       ],
-      "searchText": "Markdown Text Headings Headings Use different heading levels to structure your document. H1 Heading 1 H2 Heading 2 H3 Heading 3 H4 Heading 4 H5 Heading 5 H6 Heading 6"
+      "sections": [
+        {
+          "id": "headings",
+          "title": "Headings",
+          "text": "Use different heading levels to structure your document.",
+          "code": ""
+        },
+        {
+          "id": "h1---heading-1",
+          "title": "H1 - Heading 1",
+          "text": "",
+          "code": ""
+        },
+        {
+          "id": "h2---heading-2",
+          "title": "H2 - Heading 2",
+          "text": "",
+          "code": ""
+        },
+        {
+          "id": "h3---heading-3",
+          "title": "H3 - Heading 3",
+          "text": "",
+          "code": ""
+        },
+        {
+          "id": "h4---heading-4",
+          "title": "H4 - Heading 4",
+          "text": "",
+          "code": ""
+        },
+        {
+          "id": "h5---heading-5",
+          "title": "H5 - Heading 5",
+          "text": "",
+          "code": ""
+        },
+        {
+          "id": "h6---heading-6",
+          "title": "H6 - Heading 6",
+          "text": "",
+          "code": ""
+        }
+      ],
+      "searchText": "Markdown Text Headings Headings Use different heading levels to structure your document. H1 - Heading 1 H2 - Heading 2 H3 - Heading 3 H4 - Heading 4 H5 - Heading 5 H6 - Heading 6"
     },
     {
       "id": "markdown/text/paragraphs",
@@ -3336,6 +4236,14 @@ export const contentManifest = {
           "depth": 1,
           "id": "paragraphs",
           "title": "Paragraphs"
+        }
+      ],
+      "sections": [
+        {
+          "id": "paragraphs",
+          "title": "Paragraphs",
+          "text": "Write paragraphs to add blocks of text. Separate paragraphs with a blank line. This is a paragraph. Lorem ipsum dolor sit amet, consectetur adipiscing elit. This is another paragraph. Vivamus lacinia odio vitae vestibulum vestibulum.",
+          "code": ""
         }
       ],
       "searchText": "Markdown Text Paragraphs Paragraphs Write paragraphs to add blocks of text. Separate paragraphs with a blank line. This is a paragraph. Lorem ipsum dolor sit amet, consectetur adipiscing elit. This is another paragraph. Vivamus lacinia odio vitae vestibulum vestibulum."
@@ -3362,6 +4270,14 @@ export const contentManifest = {
           "title": "Emphasis"
         }
       ],
+      "sections": [
+        {
+          "id": "emphasis",
+          "title": "Emphasis",
+          "text": "Use emphasis to make text bold or italic. This text is italicized. This text is bold. This text is bold and italicized.",
+          "code": ""
+        }
+      ],
       "searchText": "Markdown Text Emphasis Emphasis Use emphasis to make text bold or italic. This text is italicized. This text is bold. This text is bold and italicized."
     },
     {
@@ -3384,6 +4300,14 @@ export const contentManifest = {
           "depth": 1,
           "id": "blockquotes",
           "title": "Blockquotes"
+        }
+      ],
+      "sections": [
+        {
+          "id": "blockquotes",
+          "title": "Blockquotes",
+          "text": "Use blockquotes to highlight important text or quotes. This is a blockquote. Lorem ipsum dolor sit amet, consectetur adipiscing elit.",
+          "code": ""
         }
       ],
       "searchText": "Markdown Text Blockquotes Blockquotes Use blockquotes to highlight important text or quotes. This is a blockquote. Lorem ipsum dolor sit amet, consectetur adipiscing elit."
@@ -3410,6 +4334,14 @@ export const contentManifest = {
           "title": "Images"
         }
       ],
+      "sections": [
+        {
+          "id": "images",
+          "title": "Images",
+          "text": "Embed images using the following syntax:",
+          "code": ""
+        }
+      ],
       "searchText": "Markdown Links and Images Images Images Embed images using the following syntax:"
     },
     {
@@ -3432,6 +4364,14 @@ export const contentManifest = {
           "depth": 1,
           "id": "links",
           "title": "Links"
+        }
+      ],
+      "sections": [
+        {
+          "id": "links",
+          "title": "Links",
+          "text": "Create links using the following syntax: Github Relative Link",
+          "code": ""
         }
       ],
       "searchText": "Markdown Links and Images Links Links Create links using the following syntax: Github Relative Link"
@@ -3458,7 +4398,15 @@ export const contentManifest = {
           "title": "Code Blocks"
         }
       ],
-      "searchText": "Markdown Code Code Blocks Code Blocks Create code blocks using triple backticks or indentation. def greet name : return f\"Hello, {name}!\""
+      "sections": [
+        {
+          "id": "code-blocks",
+          "title": "Code Blocks",
+          "text": "Create code blocks using triple backticks or indentation.",
+          "code": "function greet(name) { return `Hello, ${name}!`; } def greet(name): return f\"Hello, {name}!\" public class HelloWorld { public static void main(String[] args) { System.out.println(\"Hello Java!\"); } }"
+        }
+      ],
+      "searchText": "Markdown Code Code Blocks Code Blocks Create code blocks using triple backticks or indentation. function greet(name) { return `Hello, ${name}!`; } def greet(name): return f\"Hello, {name}!\" public class HelloWorld { public static void main(String[] args) { System.out.println(\"Hello Java!\"); } }"
     },
     {
       "id": "markdown/code/inline-code",
@@ -3482,7 +4430,15 @@ export const contentManifest = {
           "title": "Inline Code"
         }
       ],
-      "searchText": "Markdown Code Inline Code Inline Code Include inline code using backticks. This is ."
+      "sections": [
+        {
+          "id": "inline-code",
+          "title": "Inline Code",
+          "text": "Include inline code using backticks. This is inline code.",
+          "code": ""
+        }
+      ],
+      "searchText": "Markdown Code Inline Code Inline Code Include inline code using backticks. This is inline code."
     },
     {
       "id": "markdown/lists/nested-lists",
@@ -3506,7 +4462,15 @@ export const contentManifest = {
           "title": "Nested Lists"
         }
       ],
-      "searchText": "Markdown Lists Nested Lists Nested Lists Create nested lists by indenting list items. 1. First item Subitem 1 Subitem 2 2. Second item Subitem 1 Subitem 2"
+      "sections": [
+        {
+          "id": "nested-lists",
+          "title": "Nested Lists",
+          "text": "Create nested lists by indenting list items. First item Subitem 1 Subitem 2 Second item Subitem 1 Subitem 2",
+          "code": ""
+        }
+      ],
+      "searchText": "Markdown Lists Nested Lists Nested Lists Create nested lists by indenting list items. First item Subitem 1 Subitem 2 Second item Subitem 1 Subitem 2"
     },
     {
       "id": "markdown/lists/ordered-lists",
@@ -3530,7 +4494,15 @@ export const contentManifest = {
           "title": "Ordered Lists"
         }
       ],
-      "searchText": "Markdown Lists Ordered Lists Ordered Lists Create ordered lists using numbers. 1. First item 2. Second item 3. Third item"
+      "sections": [
+        {
+          "id": "ordered-lists",
+          "title": "Ordered Lists",
+          "text": "Create ordered lists using numbers. First item Second item Third item",
+          "code": ""
+        }
+      ],
+      "searchText": "Markdown Lists Ordered Lists Ordered Lists Create ordered lists using numbers. First item Second item Third item"
     },
     {
       "id": "markdown/lists/unordered-lists",
@@ -3554,7 +4526,15 @@ export const contentManifest = {
           "title": "Unordered Lists"
         }
       ],
-      "searchText": "Markdown Lists Unordered Lists Unordered Lists Create unordered lists using dashes, asterisks, or plus signs. First item Second item Third item First item Second item Third item + First item + Second item + Third item"
+      "sections": [
+        {
+          "id": "unordered-lists",
+          "title": "Unordered Lists",
+          "text": "Create unordered lists using dashes, asterisks, or plus signs. First item Second item Third item First item Second item Third item First item Second item Third item",
+          "code": ""
+        }
+      ],
+      "searchText": "Markdown Lists Unordered Lists Unordered Lists Create unordered lists using dashes, asterisks, or plus signs. First item Second item Third item First item Second item Third item First item Second item Third item"
     },
     {
       "id": "markdown/tables/basic-tables",
@@ -3578,7 +4558,15 @@ export const contentManifest = {
           "title": "Basic Tables"
         }
       ],
-      "searchText": "Markdown Tables Basic Tables Basic Tables Create tables using pipes and hyphens. | Header 1 | Header 2 | | | | | Row 1 | Data 1 | | Row 2 | Data 2 |"
+      "sections": [
+        {
+          "id": "basic-tables",
+          "title": "Basic Tables",
+          "text": "Create tables using pipes and hyphens. Header 1 Header 2 Row 1 Data 1 Row 2 Data 2",
+          "code": ""
+        }
+      ],
+      "searchText": "Markdown Tables Basic Tables Basic Tables Create tables using pipes and hyphens. Header 1 Header 2 Row 1 Data 1 Row 2 Data 2"
     },
     {
       "id": "markdown/tables/advanced-tables",
@@ -3602,7 +4590,15 @@ export const contentManifest = {
           "title": "Advanced Tables"
         }
       ],
-      "searchText": "Markdown Tables Advanced Tables Advanced Tables You can align text in tables. | Left Aligned | Center Aligned | Right Aligned | |: |: :| :| | Item 1 | Centered | Right | | Item 2 | Centered | Right |"
+      "sections": [
+        {
+          "id": "advanced-tables",
+          "title": "Advanced Tables",
+          "text": "You can align text in tables. Left Aligned Center Aligned Right Aligned Item 1 Centered Right Item 2 Centered Right",
+          "code": ""
+        }
+      ],
+      "searchText": "Markdown Tables Advanced Tables Advanced Tables You can align text in tables. Left Aligned Center Aligned Right Aligned Item 1 Centered Right Item 2 Centered Right"
     },
     {
       "id": "markdown/miscellaneous/horizontal-rules",
@@ -3624,6 +4620,14 @@ export const contentManifest = {
           "depth": 1,
           "id": "horizontal-rules",
           "title": "Horizontal Rules"
+        }
+      ],
+      "sections": [
+        {
+          "id": "horizontal-rules",
+          "title": "Horizontal Rules",
+          "text": "Create horizontal rules using three or more asterisks, dashes, or underscores.",
+          "code": ""
         }
       ],
       "searchText": "Markdown Miscellaneous Horizontal Rules Horizontal Rules Create horizontal rules using three or more asterisks, dashes, or underscores."
@@ -3648,6 +4652,14 @@ export const contentManifest = {
           "depth": 1,
           "id": "html",
           "title": "HTML"
+        }
+      ],
+      "sections": [
+        {
+          "id": "html",
+          "title": "HTML",
+          "text": "You can include HTML in Markdown. This is a paragraph in HTML. Header 1 Header 2 Row 1 Data 1",
+          "code": ""
         }
       ],
       "searchText": "Markdown Miscellaneous HTML HTML You can include HTML in Markdown. This is a paragraph in HTML. Header 1 Header 2 Row 1 Data 1"
@@ -3694,7 +4706,39 @@ export const contentManifest = {
           "title": "Creating Your First Page"
         }
       ],
-      "searchText": "Other SvelteKit Getting Started Getting Started Welcome to the SvelteKit guide! This guide will help you get started with building web applications using SvelteKit. Prerequisites Before you begin, make sure you have the following installed: Node.js 22.17 or newer pnpm Setting Up Your SvelteKit Project 1. Create a new SvelteKit project : 2. Install dependencies : 3. Start the development server : Project Structure Your SvelteKit project will have the following structure: : Contains the source code for your application. : Contains static assets like images and fonts. : Contains the pages, layouts, server load functions, and endpoints for your application. : Contains reusable components and shared code. Creating Your First Page 1. Create a new file : 2. Open your browser and navigate to . You should see \"Hello world!\". Congratulations! You have created your first SvelteKit page. Explore the documentation to learn more about building web applications with SvelteKit."
+      "sections": [
+        {
+          "id": "getting-started",
+          "title": "Getting Started",
+          "text": "Welcome to the SvelteKit guide! This guide will help you get started with building web applications using SvelteKit.",
+          "code": ""
+        },
+        {
+          "id": "prerequisites",
+          "title": "Prerequisites",
+          "text": "Before you begin, make sure you have the following installed: Node.js 22.17 or newer pnpm",
+          "code": ""
+        },
+        {
+          "id": "setting-up-your-sveltekit-project",
+          "title": "Setting Up Your SvelteKit Project",
+          "text": "Create a new SvelteKit project: Install dependencies: Start the development server:",
+          "code": "pnpm dlx sv create my-svelte-project cd my-svelte-project pnpm install pnpm dev -- --open"
+        },
+        {
+          "id": "project-structure",
+          "title": "Project Structure",
+          "text": "Your SvelteKit project will have the following structure: src/: Contains the source code for your application. static/: Contains static assets like images and fonts. src/routes/: Contains the pages, layouts, server load functions, and endpoints for your application. src/lib/: Contains reusable components and shared code.",
+          "code": ""
+        },
+        {
+          "id": "creating-your-first-page",
+          "title": "Creating Your First Page",
+          "text": "Create a new file src/routes/+page.svelte: Open your browser and navigate to http://localhost:5173. You should see \"Hello world!\". Congratulations! You have created your first SvelteKit page. Explore the documentation to learn more about building web applications with SvelteKit.",
+          "code": "<script> let name = 'world'; </script> <h1>Hello {name}!</h1> <style> h1 { color: purple; } </style>"
+        }
+      ],
+      "searchText": "Other SvelteKit Getting Started Getting Started Welcome to the SvelteKit guide! This guide will help you get started with building web applications using SvelteKit. Prerequisites Before you begin, make sure you have the following installed: Node.js 22.17 or newer pnpm Setting Up Your SvelteKit Project Create a new SvelteKit project: Install dependencies: Start the development server: pnpm dlx sv create my-svelte-project cd my-svelte-project pnpm install pnpm dev -- --open Project Structure Your SvelteKit project will have the following structure: src/: Contains the source code for your application. static/: Contains static assets like images and fonts. src/routes/: Contains the pages, layouts, server load functions, and endpoints for your application. src/lib/: Contains reusable components and shared code. Creating Your First Page Create a new file src/routes/+page.svelte: Open your browser and navigate to http://localhost:5173. You should see \"Hello world!\". Congratulations! You have created your first SvelteKit page. Explore the documentation to learn more about building web applications with SvelteKit. <script> let name = 'world'; </script> <h1>Hello {name}!</h1> <style> h1 { color: purple; } </style>"
     },
     {
       "id": "other/sveltekit/advanced-techniques",
@@ -3738,7 +4782,39 @@ export const contentManifest = {
           "title": "Using Stores"
         }
       ],
-      "searchText": "Other SvelteKit Advanced Techniques in SvelteKit Advanced Techniques in SvelteKit In this tutorial, we will explore some advanced techniques to enhance your SvelteKit applications. Server Side Rendering SSR SvelteKit supports server side rendering out of the box. This allows you to pre render pages on the server before sending them to the client. Enabling SSR To render pages on a Node.js server at request time, install and disable prerendering for those routes. In , pass the adapter to the SvelteKit plugin. Fetching Data You can fetch data from external APIs and use it in your components. Here's an example of fetching data in a function: Use the fetched data in your Svelte component: Using Stores Svelte stores provide a reactive way to manage state across your application. Here's an example of creating and using a writable store: The template maps to in the field of . Use that alias to import the store in a Svelte component. These techniques will help you build more dynamic and efficient SvelteKit applications."
+      "sections": [
+        {
+          "id": "advanced-techniques-in-sveltekit",
+          "title": "Advanced Techniques in SvelteKit",
+          "text": "In this tutorial, we will explore some advanced techniques to enhance your SvelteKit applications.",
+          "code": ""
+        },
+        {
+          "id": "server-side-rendering-ssr",
+          "title": "Server-Side Rendering (SSR)",
+          "text": "SvelteKit supports server-side rendering out of the box. This allows you to pre-render pages on the server before sending them to the client.",
+          "code": ""
+        },
+        {
+          "id": "enabling-ssr",
+          "title": "Enabling SSR",
+          "text": "To render pages on a Node.js server at request time, install @sveltejs/adapter-node and disable prerendering for those routes. In vite.config.js, pass the adapter to the SvelteKit plugin.",
+          "code": "pnpm add -D @sveltejs/adapter-node import adapter from '@sveltejs/adapter-node'; import { sveltekit } from '@sveltejs/kit/vite'; import { defineConfig } from 'vite'; export default defineConfig({ plugins: [sveltekit({ adapter: adapter() })] });"
+        },
+        {
+          "id": "fetching-data",
+          "title": "Fetching Data",
+          "text": "You can fetch data from external APIs and use it in your components. Here's an example of fetching data in a load function: Use the fetched data in your Svelte component:",
+          "code": "export async function load({ fetch }) { const response = await fetch('https://api.example.com/data'); const data = await response.json(); return { data }; } <script> let { data } = $props(); </script> <main> <h1>Data from API</h1> <pre>{JSON.stringify(data, null, 2)}</pre> </main>"
+        },
+        {
+          "id": "using-stores",
+          "title": "Using Stores",
+          "text": "Svelte stores provide a reactive way to manage state across your application. Here's an example of creating and using a writable store: The template maps #lib/* to ./src/lib/* in the imports field of package.json. Use that alias to import the store in a Svelte component. These techniques will help you build more dynamic and efficient SvelteKit applications.",
+          "code": "// src/lib/stores.js import { writable } from 'svelte/store'; export const count = writable(0); <script> import { count } from '#lib/stores.js'; function increment() { count.update((n) => n + 1); } </script> <button onclick={increment}>Clicked {$count} times</button>"
+        }
+      ],
+      "searchText": "Other SvelteKit Advanced Techniques in SvelteKit Advanced Techniques in SvelteKit In this tutorial, we will explore some advanced techniques to enhance your SvelteKit applications. Server-Side Rendering (SSR) SvelteKit supports server-side rendering out of the box. This allows you to pre-render pages on the server before sending them to the client. Enabling SSR To render pages on a Node.js server at request time, install @sveltejs/adapter-node and disable prerendering for those routes. In vite.config.js, pass the adapter to the SvelteKit plugin. pnpm add -D @sveltejs/adapter-node import adapter from '@sveltejs/adapter-node'; import { sveltekit } from '@sveltejs/kit/vite'; import { defineConfig } from 'vite'; export default defineConfig({ plugins: [sveltekit({ adapter: adapter() })] }); Fetching Data You can fetch data from external APIs and use it in your components. Here's an example of fetching data in a load function: Use the fetched data in your Svelte component: export async function load({ fetch }) { const response = await fetch('https://api.example.com/data'); const data = await response.json(); return { data }; } <script> let { data } = $props(); </script> <main> <h1>Data from API</h1> <pre>{JSON.stringify(data, null, 2)}</pre> </main> Using Stores Svelte stores provide a reactive way to manage state across your application. Here's an example of creating and using a writable store: The template maps #lib/* to ./src/lib/* in the imports field of package.json. Use that alias to import the store in a Svelte component. These techniques will help you build more dynamic and efficient SvelteKit applications. // src/lib/stores.js import { writable } from 'svelte/store'; export const count = writable(0); <script> import { count } from '#lib/stores.js'; function increment() { count.update((n) => n + 1); } </script> <button onclick={increment}>Clicked {$count} times</button>"
     },
     {
       "id": "other/sveltekit/styling-in-sveltekit",
@@ -3787,7 +4863,45 @@ export const contentManifest = {
           "title": "CSS Preprocessors"
         }
       ],
-      "searchText": "Other SvelteKit Styling in SvelteKit Styling in SvelteKit Styling is an important aspect of web development. In this guide, we will explore different ways to style your SvelteKit applications. CSS in Svelte You can write scoped CSS directly in Svelte components. Here’s an example: Scoped Styles CSS written in a Svelte component is scoped to that component by default. This means the styles won’t affect other components. Global Styles To define global styles, import a stylesheet from your root layout: Global CSS can then live in . CSS Frameworks SvelteKit supports popular CSS frameworks like Tailwind CSS and Bootstrap. Here’s how to set up Tailwind CSS 4 with Vite: 1. Install Tailwind CSS : 2. Configure Tailwind CSS in : 3. Import Tailwind CSS in your : 4. Include the CSS file in your project: Now you can use Tailwind CSS classes in your Svelte components: CSS Preprocessors SvelteKit supports CSS preprocessors like SCSS. Here’s how to set up SCSS: 1. Install SCSS : 2. Configure SCSS in . The mark static template already includes this preprocessor. 3. Use SCSS in your components: These styling methods provide flexibility and power to style your SvelteKit applications effectively."
+      "sections": [
+        {
+          "id": "styling-in-sveltekit",
+          "title": "Styling in SvelteKit",
+          "text": "Styling is an important aspect of web development. In this guide, we will explore different ways to style your SvelteKit applications.",
+          "code": ""
+        },
+        {
+          "id": "css-in-svelte",
+          "title": "CSS in Svelte",
+          "text": "You can write scoped CSS directly in Svelte components. Here’s an example:",
+          "code": "<script> let color = 'blue'; </script> <style> h1 { color: var(--color); } </style> <h1 style=\"--color: {color}\">Hello, styled world!</h1>"
+        },
+        {
+          "id": "scoped-styles",
+          "title": "Scoped Styles",
+          "text": "CSS written in a Svelte component is scoped to that component by default. This means the styles won’t affect other components.",
+          "code": ""
+        },
+        {
+          "id": "global-styles",
+          "title": "Global Styles",
+          "text": "To define global styles, import a stylesheet from your root layout: Global CSS can then live in src/app.css.",
+          "code": "<script> import '../app.css'; </script>"
+        },
+        {
+          "id": "css-frameworks",
+          "title": "CSS Frameworks",
+          "text": "SvelteKit supports popular CSS frameworks like Tailwind CSS and Bootstrap. Here’s how to set up Tailwind CSS 4 with Vite: Install Tailwind CSS: Configure Tailwind CSS in vite.config.js: Import Tailwind CSS in your src/app.css: Include the CSS file in your project: Now you can use Tailwind CSS classes in your Svelte components:",
+          "code": "pnpm add -D tailwindcss @tailwindcss/vite import tailwindcss from '@tailwindcss/vite'; import { sveltekit } from '@sveltejs/kit/vite'; import { defineConfig } from 'vite'; export default defineConfig({ plugins: [tailwindcss(), sveltekit()] }); @import 'tailwindcss'; <script> import '../app.css'; </script> <div class=\"mx-auto max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-md\"> <h1 class=\"text-xl font-bold\">Hello, Tailwind CSS!</h1> <p class=\"text-gray-500\">This is styled with Tailwind CSS.</p> </div>"
+        },
+        {
+          "id": "css-preprocessors",
+          "title": "CSS Preprocessors",
+          "text": "SvelteKit supports CSS preprocessors like SCSS. Here’s how to set up SCSS: Install SCSS: Configure SCSS in vite.config.js. The mark-static template already includes this preprocessor. Use SCSS in your components: These styling methods provide flexibility and power to style your SvelteKit applications effectively.",
+          "code": "pnpm add -D sass import { sveltekit } from '@sveltejs/kit/vite'; import { vitePreprocess } from '@sveltejs/vite-plugin-svelte'; import { defineConfig } from 'vite'; export default defineConfig({ plugins: [sveltekit({ preprocess: vitePreprocess() })] }); <style lang=\"scss\"> $primary-color: blue; h1 { color: $primary-color; } </style> <h1>Hello, SCSS!</h1>"
+        }
+      ],
+      "searchText": "Other SvelteKit Styling in SvelteKit Styling in SvelteKit Styling is an important aspect of web development. In this guide, we will explore different ways to style your SvelteKit applications. CSS in Svelte You can write scoped CSS directly in Svelte components. Here’s an example: <script> let color = 'blue'; </script> <style> h1 { color: var(--color); } </style> <h1 style=\"--color: {color}\">Hello, styled world!</h1> Scoped Styles CSS written in a Svelte component is scoped to that component by default. This means the styles won’t affect other components. Global Styles To define global styles, import a stylesheet from your root layout: Global CSS can then live in src/app.css. <script> import '../app.css'; </script> CSS Frameworks SvelteKit supports popular CSS frameworks like Tailwind CSS and Bootstrap. Here’s how to set up Tailwind CSS 4 with Vite: Install Tailwind CSS: Configure Tailwind CSS in vite.config.js: Import Tailwind CSS in your src/app.css: Include the CSS file in your project: Now you can use Tailwind CSS classes in your Svelte components: pnpm add -D tailwindcss @tailwindcss/vite import tailwindcss from '@tailwindcss/vite'; import { sveltekit } from '@sveltejs/kit/vite'; import { defineConfig } from 'vite'; export default defineConfig({ plugins: [tailwindcss(), sveltekit()] }); @import 'tailwindcss'; <script> import '../app.css'; </script> <div class=\"mx-auto max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-md\"> <h1 class=\"text-xl font-bold\">Hello, Tailwind CSS!</h1> <p class=\"text-gray-500\">This is styled with Tailwind CSS.</p> </div> CSS Preprocessors SvelteKit supports CSS preprocessors like SCSS. Here’s how to set up SCSS: Install SCSS: Configure SCSS in vite.config.js. The mark-static template already includes this preprocessor. Use SCSS in your components: These styling methods provide flexibility and power to style your SvelteKit applications effectively. pnpm add -D sass import { sveltekit } from '@sveltejs/kit/vite'; import { vitePreprocess } from '@sveltejs/vite-plugin-svelte'; import { defineConfig } from 'vite'; export default defineConfig({ plugins: [sveltekit({ preprocess: vitePreprocess() })] }); <style lang=\"scss\"> $primary-color: blue; h1 { color: $primary-color; } </style> <h1>Hello, SCSS!</h1>"
     },
     {
       "id": "other/sveltekit/deploying-sveltekit-applications",
@@ -3851,7 +4965,63 @@ export const contentManifest = {
           "title": "Additional Resources"
         }
       ],
-      "searchText": "Other SvelteKit Deploying SvelteKit Applications Deploying SvelteKit Applications This guide covers the deployment process for SvelteKit applications, including static hosting and server side deployment options. Static Site Deployment If you are using the , you can deploy your application to any static hosting service. Vercel 1. Login with the Vercel CLI : 2. Deploy : Netlify 1. Login to Netlify : 2. Deploy : GitHub Pages For a repository page, configure a base path and publish the static directory through GitHub Pages artifacts: 1. Set in , for example . 2. Build with . 3. Upload with . 4. Deploy with . Scaffolded projects include this workflow automatically. Server Side Deployment For server side deployment, you need a suitable adapter like . Node.js Server 1. Install Node adapter : 2. Configure SvelteKit : In , import the Node adapter and pass it to the SvelteKit plugin. Keep any other plugins and options your project uses. 3. Build and Start : Docker 1. Create a Dockerfile : 2. Build Docker Image : 3. Run Docker Container : Additional Resources Vercel Documentation Netlify Documentation SvelteKit Documentation Docker Documentation These steps should help you deploy your SvelteKit applications effectively."
+      "sections": [
+        {
+          "id": "deploying-sveltekit-applications",
+          "title": "Deploying SvelteKit Applications",
+          "text": "This guide covers the deployment process for SvelteKit applications, including static hosting and server-side deployment options.",
+          "code": ""
+        },
+        {
+          "id": "static-site-deployment",
+          "title": "Static Site Deployment",
+          "text": "If you are using the @sveltejs/adapter-static, you can deploy your application to any static hosting service.",
+          "code": ""
+        },
+        {
+          "id": "vercel",
+          "title": "Vercel",
+          "text": "Login with the Vercel CLI: Deploy:",
+          "code": "pnpm dlx vercel login pnpm dlx vercel"
+        },
+        {
+          "id": "netlify",
+          "title": "Netlify",
+          "text": "Login to Netlify: Deploy:",
+          "code": "pnpm dlx netlify-cli login pnpm dlx netlify-cli deploy --prod"
+        },
+        {
+          "id": "github-pages",
+          "title": "GitHub Pages",
+          "text": "For a repository page, configure a base path and publish the static build directory through GitHub Pages artifacts: Set site.basePath in markstatic.config.js, for example /my-repo. Build with pnpm build. Upload build with actions/upload-pages-artifact. Deploy with actions/deploy-pages. Scaffolded github-pages projects include this workflow automatically.",
+          "code": ""
+        },
+        {
+          "id": "server-side-deployment",
+          "title": "Server-Side Deployment",
+          "text": "For server-side deployment, you need a suitable adapter like @sveltejs/adapter-node.",
+          "code": ""
+        },
+        {
+          "id": "nodejs-server",
+          "title": "Node.js Server",
+          "text": "Install Node adapter: Configure SvelteKit: In vite.config.js, import the Node adapter and pass it to the SvelteKit plugin. Keep any other plugins and options your project uses. Build and Start:",
+          "code": "pnpm add -D @sveltejs/adapter-node import adapter from '@sveltejs/adapter-node'; import { sveltekit } from '@sveltejs/kit/vite'; import { defineConfig } from 'vite'; export default defineConfig({ plugins: [sveltekit({ adapter: adapter() })] }); pnpm build node build"
+        },
+        {
+          "id": "docker",
+          "title": "Docker",
+          "text": "Create a Dockerfile: Build Docker Image: Run Docker Container:",
+          "code": "FROM node:22-alpine WORKDIR /app RUN corepack enable COPY package.json pnpm-lock.yaml ./ RUN pnpm install --frozen-lockfile COPY . . RUN pnpm build EXPOSE 3000 CMD [\"node\", \"build\"] docker build -t sveltekit-app . docker run -p 3000:3000 sveltekit-app"
+        },
+        {
+          "id": "additional-resources",
+          "title": "Additional Resources",
+          "text": "Vercel Documentation Netlify Documentation SvelteKit Documentation Docker Documentation These steps should help you deploy your SvelteKit applications effectively.",
+          "code": ""
+        }
+      ],
+      "searchText": "Other SvelteKit Deploying SvelteKit Applications Deploying SvelteKit Applications This guide covers the deployment process for SvelteKit applications, including static hosting and server-side deployment options. Static Site Deployment If you are using the @sveltejs/adapter-static, you can deploy your application to any static hosting service. Vercel Login with the Vercel CLI: Deploy: pnpm dlx vercel login pnpm dlx vercel Netlify Login to Netlify: Deploy: pnpm dlx netlify-cli login pnpm dlx netlify-cli deploy --prod GitHub Pages For a repository page, configure a base path and publish the static build directory through GitHub Pages artifacts: Set site.basePath in markstatic.config.js, for example /my-repo. Build with pnpm build. Upload build with actions/upload-pages-artifact. Deploy with actions/deploy-pages. Scaffolded github-pages projects include this workflow automatically. Server-Side Deployment For server-side deployment, you need a suitable adapter like @sveltejs/adapter-node. Node.js Server Install Node adapter: Configure SvelteKit: In vite.config.js, import the Node adapter and pass it to the SvelteKit plugin. Keep any other plugins and options your project uses. Build and Start: pnpm add -D @sveltejs/adapter-node import adapter from '@sveltejs/adapter-node'; import { sveltekit } from '@sveltejs/kit/vite'; import { defineConfig } from 'vite'; export default defineConfig({ plugins: [sveltekit({ adapter: adapter() })] }); pnpm build node build Docker Create a Dockerfile: Build Docker Image: Run Docker Container: FROM node:22-alpine WORKDIR /app RUN corepack enable COPY package.json pnpm-lock.yaml ./ RUN pnpm install --frozen-lockfile COPY . . RUN pnpm build EXPOSE 3000 CMD [\"node\", \"build\"] docker build -t sveltekit-app . docker run -p 3000:3000 sveltekit-app Additional Resources Vercel Documentation Netlify Documentation SvelteKit Documentation Docker Documentation These steps should help you deploy your SvelteKit applications effectively."
     }
   ]
 };

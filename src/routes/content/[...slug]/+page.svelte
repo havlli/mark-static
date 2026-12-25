@@ -4,12 +4,24 @@
 	import { afterNavigate, beforeNavigate } from '$app/navigation';
 	import BaseAnchor from '#lib/shared/BaseAnchor.svelte';
 	import { siteName } from '#lib/site-config.js';
+	import '#lib/markdown/blocks.css';
+	import { enhanceTabs } from '#lib/markdown/tabs.js';
 	import ImageModal from './ImageModal.svelte';
 
 	const docs = getDocs();
 	const messages = $derived(docs().messages);
 
 	let { data } = $props();
+
+	let article;
+	let tabs;
+	$effect(() => {
+		// The HTML can change without remounting this page (including live edits).
+		if (!data.content) return;
+		tabs = enhanceTabs(article, messages.tabs);
+		return tabs.destroy;
+	});
+	afterNavigate(() => tabs?.reveal());
 
 	let imageModal;
 	let isImagePreviewOpen = $state(false);
@@ -92,7 +104,7 @@
 		{/each}
 	</nav>
 
-	<section class="page-content">
+	<section class="page-content" bind:this={article}>
 		<!-- eslint-disable-next-line svelte/no-at-html-tags -- Markdown HTML is sanitized in +page.server.js before rendering. -->
 		{@html data.content}
 	</section>
@@ -103,6 +115,11 @@
 
 	:global(.page-content *) {
 		@apply mb-4;
+	}
+
+	:global(.page-content .ms-heading-alias) {
+		display: block;
+		margin: 0;
 	}
 
 	:global(.page-content strong) {

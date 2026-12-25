@@ -3,9 +3,22 @@ import { existsSync } from 'node:fs';
 import { findPackageJSON } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { parseArgs } from 'node:util';
+import { inspect, parseArgs } from 'node:util';
 
 const components = { header: 'Header', sidebar: 'Sidebar', search: 'SearchModal' };
+
+// Snapshot the same JSON-compatible settings as the managed renderer.
+export function configSource(config, commonJS = false) {
+	const settings = JSON.parse(JSON.stringify(config));
+	const source = inspect(settings, {
+		depth: null,
+		compact: false,
+		maxArrayLength: null,
+		maxStringLength: null,
+		breakLength: Infinity
+	}).replace(/^ +/gm, (spaces) => '\t'.repeat(spaces.length / 2));
+	return (commonJS ? 'module.exports = ' : 'export default ') + source + ';\n';
+}
 
 export async function override(args) {
 	const { values, positionals } = parseArgs({
@@ -99,6 +112,15 @@ export async function loadProject(values, directory) {
 			site,
 			theme,
 			homepage,
+			strict: config.strict,
+			staticMdx: config.staticMdx,
+			fallbackTitles: config.fallbackTitles,
+			fallbackImageAlts: config.fallbackImageAlts,
+			fragmentAliases: config.fragmentAliases,
+			redirects: config.redirects,
+			externalLinks: config.externalLinks,
+			repositoryLinks: config.repositoryLinks,
+			imageRoot: config.imageRoot,
 			versions: config.versions,
 			locales: config.locales,
 			plugins: config.plugins
@@ -116,6 +138,7 @@ export async function copyApp(workspace) {
 		'static/favicon.png',
 		'static/.nojekyll',
 		'scripts/compile-docs.mjs',
+		'scripts/redirects.mjs',
 		'scripts/editions.mjs',
 		'scripts/plugins.mjs',
 		'scripts/generate-content.mjs',

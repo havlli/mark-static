@@ -28,6 +28,12 @@ This produces routes like:
 /content/guides/configuration
 ```
 
+## Static MDX pages
+
+Set `staticMdx: true` at the top level of `markstatic.config.js` to include `.mdx` pages. These pages use the Markdown renderer, frontmatter, draft filtering, link checks and search. The renderer never executes JavaScript expressions or loads JSX components. A trusted plugin can convert shared components to Markdown before rendering.
+
+The landing page order is `content.md`, `index.md`, `README.md`, then their `.mdx` equivalents in the same order. Give `guide.md` and `guide.mdx` distinct slugs if you publish both.
+
 ## Folder Landing Pages
 
 Use `index.md` or `README.md` when a folder should also be a page:
@@ -40,6 +46,10 @@ static/content/
 ```
 
 The folder route becomes `/content/guides`, and child pages stay below it.
+
+You can also put `guides.md` beside `guides/`. The file supplies the title, content and ordering for the folder. Relative links and images still resolve from the file's location.
+
+If both `guides.md` and `guides/index.md` exist, the index keeps `/content/guides`. The sibling file gets `/content/guides-overview`, or `/content/guides-overview-2` if that URL is taken. Use `guides.md` to link to the file and `guides/` to link to the folder.
 
 ## Page Folders With Assets
 
@@ -61,6 +71,66 @@ Inside `content.md`, local image references resolve relative to that folder:
 
 Use relative links like `[Options](../reference.md#options)` to target the rendered page. Builds check local links and anchors. Only referenced assets from published pages are copied from the content tree. Raw Markdown and draft-only files stay out of the output.
 
+If your images live in a separate website directory, set `imageRoot: '../website/static'` relative to the Markdown folder. A root-relative image like `![Screen](/images/screen.png)` can then use `website/static/images/screen.png`. Local content and site assets take priority. This fallback accepts PNG, JPEG, GIF, WebP and AVIF images. An image directory inside the Markdown folder, such as `.vuepress/public`, can also supply SVGs. Choose a trusted directory because SVGs are copied as supplied. An export copies the referenced images into `static/content` so it can build independently.
+
+## Importing existing documentation
+
+Page titles can come from frontmatter, a Markdown H1 or an HTML H1. An opening H2 also works when it is the only H2 in the article. A quoted attribution can come first. If a page repeats the homepage's HTML banner, its file or folder name keeps navigation and search results distinct.
+
+For a page without a title, add `fallbackTitles: { 'todo.md': 'TODO list' }` to your config. Use the exact source path relative to the Markdown root. The title appears in the browser tab, navigation, breadcrumbs and search. A title in the source takes priority.
+
+For missing image descriptions, set `fallbackImageAlts: { 'guide.md': { './flow.svg': 'Request flow' } }`. Match the URL as written in the source page. Each translation can supply its own text. The compiler keeps existing nonblank descriptions.
+
+You can use `### Example` under both `## Requests` and `## Replies`. Each heading gets its own link. Repeating `### Example` twice under `## Requests` produces a warning. Qualified API names such as `request.url` and `request.URL` count as distinct headings.
+
+Links such as `/docs/reference.md#options` can use repository paths. Both `/docs/req_config` and `/docs/req_config.html` find `req_config.md` and follow its published slug. Existing routes, folder landing pages and files take priority.
+
+A fragment can target a Markdown heading, an HTML ID on an anchor, heading, span, div or horizontal rule, or an `<a name="...">` anchor. An empty anchor next to a heading can repeat its ID. The compiler keeps that ID on the heading. When separate sections share an ID, the first keeps it and later headings get unique suffixes. Search and the table of contents use the same IDs as the article.
+
+Imported bookmarks such as `#vi-usefaketimers` for `vi.useFakeTimers` or `#silent` for `--silent` work without JavaScript. A page with a single H1 of `Vi` also accepts `#fn` for `vi.fn`. The compiler skips ambiguous aliases and preserves existing anchors and manual mappings.
+
+When a named API reference points to an old signature, the compiler uses the reference label and fragment to find the current heading. For a section that moved, add a `fragmentAliases` entry in your config. Use the old destination as the key. It works for links from any page.
+
+```js
+export default {
+	fragmentAliases: {
+		'guide.md#old-options': 'api.md#options',
+		'api.md#old-name': '#new-name',
+		'response.md': 'streams.md#response'
+	}
+};
+```
+
+Both file paths start at the Markdown root. A replacement like `#new-name` stays on the original target page. A key without a fragment matches a link to a missing file. Existing destinations take priority. The build checks each replacement it uses against the published pages and anchors.
+
+Set `site.repositoryUrl` to your GitHub repository URL to link to Markdown and JavaScript or TypeScript source files such as `../README.md` and `../examples/start.js`. The compiler assumes the Markdown directory sits at the repository root. Set `site.repositoryPath` to a path like `packages/client/docs` for nested documentation. The build also checks that linked `.js` and `.mjs` examples inside the Markdown directory exist. Readers follow these links to GitHub. The scripts stay out of the published site.
+
+For repository examples, add `repositoryLinks: { example: 'example/', 'example/demo.html': 'example/demo.html' }` at the top level of the config. The key is the link path relative to the Markdown root without leading or trailing slashes. The value starts at the GitHub repository root. A trailing slash opens a directory. This maps `/example` and `/example/demo.html` explicitly. The compiler never reads the remote files. Local pages and assets take priority.
+
+When a page moves off-site, map the exact missing destination to an HTTPS URL with `externalLinks: { 'CHANGELOG.md': 'https://github.com/acme/project/releases' }`. Keys start at the Markdown root and include any query and fragment. Existing local files take priority. The compiler checks the URL format without fetching it.
+
+For a separate documentation site, `externalLinks: { 'toolkit/*': 'https://redux.js.org/toolkit/' }` forwards missing links under `/toolkit` to the corresponding public pages. Use an HTTPS directory ending in `/`. Exact mappings win over prefixes, and the longest matching prefix wins. Queries and fragments carry over. Check remote links independently.
+
+Missing pages, assets and links to missing headings on other pages stop the build. Unresolved same-page fragments and repository source links without a GitHub URL produce warnings and keep the link text. Run `npx mark-static build --strict` or set `strict: true` in your config to fail on every warning. The `check` command always reports all issues.
+
+## Redirecting old URLs
+
+Add a `redirects` map when readers have saved links to a previous site. Give each old path a default destination and optionally map individual bookmarks.
+
+```js
+export default {
+	redirects: {
+		'/old-guide': 'guide/index.md',
+		'/old-guide#setup': 'install.md#quick-start',
+		'/reference.html': '/content/api'
+	}
+};
+```
+
+Write paths without the deployment base. Targets can be Markdown paths relative to the content root or published routes beginning with `/`. Each target must be a live local page, and its fragment must exist. The compiler checks every entry and rejects conflicts with published paths.
+
+Article links go directly to the new page. For visitors following external links, the build writes static redirect pages for both `/old-guide.html` and `/old-guide/index.html`. An explicit `.html` path gets a single file. JavaScript preserves the query and forwards an unmatched bookmark when the default destination has no fragment. Without JavaScript the redirect uses the default destination.
+
 ## Ordering and Slugs
 
 Numeric prefixes control sort order and are removed from URLs:
@@ -70,7 +140,7 @@ Numeric prefixes control sort order and are removed from URLs:
 02.Guides/index.md -> /content/guides
 ```
 
-Folder and file names can contain spaces, punctuation, dots, and mixed case. The generator normalizes names into URL-safe slugs and fails if two sibling entries resolve to the same route.
+Folder and file names can contain spaces, punctuation, dots, and mixed case. Automatic file and folder pairing requires matching names ignoring case and no explicit slug overrides. For other collisions, set a distinct `slug` in frontmatter.
 
 ## Frontmatter
 
@@ -97,3 +167,26 @@ Supported fields:
 - `slug`: route segment override.
 - `tags`: search metadata.
 - `draft`: exclude the page unless `INCLUDE_DRAFTS=true`.
+
+## Homepages defined in YAML
+
+An Rspress or VitePress homepage can have an empty Markdown body. The compiler uses these fields to create a searchable landing page when the body is empty.
+
+```yaml
+---
+pageType: home
+hero:
+  text: Project handbook
+  tagline: Get your first project running.
+  actions:
+    - text: Get started
+      link: /guide
+features:
+  - title: Local preview
+    details: Check changes before publishing.
+---
+```
+
+With `pageType: home`, an action such as `/guide` in `en/index.md` points to `en/guide.md`. For VitePress, use `layout: home` and write root-relative actions from the content root. The compiler checks local destinations and applies the deployment base path.
+
+Use `hero.name` for a separate heading and `hero.image.src` and `hero.image.alt` for a logo. The compiler treats labels and descriptions as plain text and skips actions without a label. If the file contains a Markdown body, that body takes priority.

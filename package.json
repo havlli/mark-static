@@ -52,6 +52,7 @@
 		"scripts/scaffold-history.json",
 		"scripts/run-site.mjs",
 		"scripts/compile-docs.mjs",
+		"scripts/redirects.mjs",
 		"scripts/editions.mjs",
 		"scripts/plugins.mjs",
 		"src",

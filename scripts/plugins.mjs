@@ -43,6 +43,30 @@ export async function loadPlugins(entries, root) {
 	return plugins;
 }
 
+// Let import adapters replace directives and component markup without
+// changing the examples that demonstrate those same constructs.
+function mapUnfenced(source, transform) {
+	const parts = [];
+	let start = 0;
+	let fence;
+	for (const match of source.matchAll(/^ {0,3}(`{3,}|~{3,})([^\r\n]*)(?:\r?\n|$)/gm)) {
+		if (!fence) {
+			if (match[1][0] === '`' && match[2].includes('`')) continue;
+			parts.push(transform(source.slice(start, match.index)));
+			start = match.index;
+			fence = match[1];
+		} else if (match[1].startsWith(fence) && !match[2].trim()) {
+			const end = match.index + match[0].length;
+			parts.push(source.slice(start, end));
+			start = end;
+			fence = undefined;
+		}
+	}
+	const rest = source.slice(start);
+	parts.push(fence ? rest : transform(rest));
+	return parts.join('');
+}
+
 export async function runPlugins(context, hook, input, file) {
 	const { version, locale } = context.edition;
 	for (const { use, options, plugin } of context.plugins) {
@@ -50,7 +74,7 @@ export async function runPlugins(context, hook, input, file) {
 		try {
 			const result = await plugin[hook](
 				hook === 'validatePage' ? globalThis.structuredClone(input) : input,
-				{ file, version, locale, options }
+				{ file, version, locale, options, mapUnfenced }
 			);
 			if (hook === 'transformMarkdown') {
 				if (typeof result !== 'string') throw new Error('Expected a Markdown string.');
