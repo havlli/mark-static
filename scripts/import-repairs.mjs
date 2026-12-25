@@ -203,3 +203,59 @@ export function applyRepairs(config, suggestions, ids, acceptExternalLinks) {
 		)
 	};
 }
+
+// Keep separate articles, fragments and queries independent. A reference
+// definition used several times in one article needs only one decision.
+export function individualLinks(resources) {
+	const links = new Map();
+	for (const { source, url, kind, severity, label, target, canRepair } of resources) {
+		if (!canRepair) continue;
+		const key = JSON.stringify([source, kind, url, target]);
+		if (!links.has(key)) {
+			links.set(key, {
+				id: hash('sha256', key).slice(0, 12),
+				source,
+				kind: kind === 'repository' ? 'link' : kind,
+				url,
+				label,
+				target,
+				severity,
+				occurrences: 0
+			});
+		}
+		links.get(key).occurrences++;
+	}
+	return [...links.values()].sort(
+		(a, b) => a.severity.localeCompare(b.severity) || b.occurrences - a.occurrences
+	);
+}
+
+export function applyLinkRepairs(config, links, selections) {
+	const available = new Map(links.map((link) => [link.id, link]));
+	const applied = [];
+	for (const selection of selections) {
+		const match = /^([a-f0-9]{12})=(.+)$/s.exec(selection);
+		if (!match)
+			throw new Error('Use --repair-link ID=destination. Run import --guide for link IDs.');
+		const [, id, to] = match;
+		const link = available.get(id);
+		if (!link)
+			throw new Error('Unknown, stale or duplicate link ID ' + id + '. Run import --guide again.');
+		available.delete(id);
+		const { source, kind, url: from, occurrences } = link;
+		(config.linkRepairs ??= []).push({ source, kind, from, to });
+		applied.push({
+			id,
+			setting: 'linkRepairs',
+			source,
+			kind,
+			from,
+			to,
+			occurrences,
+			evidence: /^https:\/\//i.test(to)
+				? 'User-selected HTTPS destination (unverified)'
+				: 'User-selected local destination'
+		});
+	}
+	return applied;
+}

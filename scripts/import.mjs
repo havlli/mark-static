@@ -21,7 +21,14 @@ import { suggestExternalLinks } from './external-link-suggestions.mjs';
 import { planGeneratedDocs } from './generated-docs.mjs';
 import { repairHeadings } from './heading-repairs.mjs';
 import { changelogLink } from './historical-references.mjs';
-import { applyRepairs, groupIssues, sourceAnchors, suggestRepairs } from './import-repairs.mjs';
+import {
+	applyLinkRepairs,
+	applyRepairs,
+	groupIssues,
+	individualLinks,
+	sourceAnchors,
+	suggestRepairs
+} from './import-repairs.mjs';
 import {
 	detectRepository,
 	matchRepository,
@@ -106,6 +113,7 @@ async function validateImport(options) {
 	const pages = new Map();
 	const fragments = [];
 	const images = [];
+	const unresolvedLinks = [];
 	const diagnostics = [];
 	const compiled = await compileDocs({
 		...options,
@@ -115,13 +123,14 @@ async function validateImport(options) {
 			options.onPage?.(page);
 		},
 		onMissing(resource) {
+			unresolvedLinks.push(resource);
 			if (resource.kind === 'repository') return;
 			if (resource.target) fragments.push(resource);
 			if (resource.key === 'href') missing.push(resource);
 			if (resource.key === 'src') images.push(resource);
 		}
 	});
-	return { ...compiled, missing, pages, fragments, images, diagnostics };
+	return { ...compiled, missing, pages, fragments, images, diagnostics, unresolvedLinks };
 }
 
 export async function planImport(
@@ -132,7 +141,8 @@ export async function planImport(
 	mirror,
 	repairIds = [],
 	repository,
-	reviewApi = apiReview()
+	reviewApi = apiReview(),
+	{ linkRepairs = [] } = {}
 ) {
 	const detected = detectRepository(content, repository);
 	const { config, frameworks, repositoryRoot, projectRoot, local, homepage, major, packages } =
@@ -252,31 +262,62 @@ export async function planImport(
 		config.fragmentAliases = Object.fromEntries(headingRepairs.map(({ from, to }) => [from, to]));
 		compiled = await validateImport(options);
 	}
-	const external = suggestExternalLinks(
-		content,
-		homepage,
-		hosted,
-		compiled.missing,
-		config.repositoryLinks,
-		compiled.fragments,
-		{
-			pages: compiled.pages,
-			frameworks,
-			homepageConflict: detected.homepageConflict,
-			major,
-			site: config.site,
-			releases: await changelogLink(repositoryRoot, config.site, compiled.missing).catch(
-				() => undefined
-			)
-		}
-	);
-	const externalLinkSuggestions = await reviewApi(external, notes);
-	const anchors = sourceAnchors(compiled);
+	async function reviewedLinks(compiled, messages) {
+		const external = suggestExternalLinks(
+			content,
+			homepage,
+			hosted,
+			compiled.missing,
+			config.repositoryLinks,
+			compiled.fragments,
+			{
+				pages: compiled.pages,
+				frameworks,
+				homepageConflict: detected.homepageConflict,
+				major,
+				site: config.site,
+				releases: await changelogLink(repositoryRoot, config.site, compiled.missing).catch(
+					() => undefined
+				)
+			}
+		);
+		return reviewApi(external, messages);
+	}
+	let externalLinkSuggestions = await reviewedLinks(compiled, notes);
+	let anchors = sourceAnchors(compiled);
 	const suggestions = suggestRepairs(content, compiled, externalLinkSuggestions, roots, anchors);
 	const repairs = applyRepairs(config, suggestions, repairIds, acceptExternalLinks);
 	if (repairs.appliedRepairs.length) {
 		repairs.beforeRepairs = { errors: compiled.errors.length, warnings: compiled.warnings.length };
 		compiled = await validateImport(options);
+	}
+	let unresolvedLinks = individualLinks(compiled.unresolvedLinks);
+	if (linkRepairs.length) {
+		repairs.beforeRepairs ??= {
+			errors: compiled.errors.length,
+			warnings: compiled.warnings.length
+		};
+		repairs.appliedRepairs.push(...applyLinkRepairs(config, unresolvedLinks, linkRepairs));
+		compiled = await validateImport(options);
+		unresolvedLinks = individualLinks(compiled.unresolvedLinks);
+		anchors = sourceAnchors(compiled);
+		// An individual override may have resolved the last occurrence of a
+		// broader suggestion. Keep only choices that still apply and can be replayed.
+		const pending = new Set(repairs.repairSuggestions.map(({ id }) => id));
+		const remaining = externalLinkSuggestions.length
+			? await reviewedLinks(compiled, new Set())
+			: [];
+		repairs.repairSuggestions = suggestRepairs(content, compiled, remaining, roots, anchors).filter(
+			({ id }) => pending.has(id)
+		);
+		const shown = new Map(
+			[...repairs.appliedRepairs, ...repairs.repairSuggestions]
+				.filter(({ setting }) => setting === 'externalLinks')
+				.map((item) => [item.from, item])
+		);
+		externalLinkSuggestions = externalLinkSuggestions
+			.filter(({ pattern }) => shown.has(pattern))
+			.map((item) => ({ ...item, occurrences: shown.get(item.pattern).occurrences }));
 	}
 	if (config.imageRoot)
 		notes.add(
@@ -312,6 +353,7 @@ export async function planImport(
 		generatedRepairs,
 		headingRepairs,
 		externalLinkSuggestions,
+		unresolvedLinks,
 		...repairs,
 		issueGroups: groupIssues(compiled.diagnostics, anchors),
 		notes: recoveryHint ? [recoveryHint, ...notes] : [...notes],
@@ -352,10 +394,16 @@ function printIssues(plan) {
 }
 
 function printRepairs(items, numbered) {
-	for (const [i, { id, setting, from, to, occurrences, source, evidence }] of items.entries()) {
+	for (const [
+		i,
+		{ id, setting, kind, from, to, occurrences, source, evidence }
+	] of items.entries()) {
 		const prefix = numbered ? i + 1 + '. ' : '';
 		const mapping = from ? from + ' → ' + to : to;
-		const affected = count(occurrences, setting === 'imageRoot' ? 'image' : 'link');
+		const affected = count(
+			occurrences,
+			setting === 'imageRoot' || kind === 'image' ? 'image' : 'link'
+		);
 		console.log(line(`  ${prefix}[${id}] ${setting}  ${mapping} (${affected})`));
 		console.log(line(`    ${evidence}. See ${source}.`));
 	}
@@ -416,10 +464,23 @@ function printReport(plan, source, guide, interactive) {
 		printRepairs(appliedRepairs.slice(0, 5));
 	}
 	printIssues(plan);
-	if (plan.externalLinkSuggestions.some((item) => !item.verified))
+	if (
+		plan.externalLinkSuggestions.some((item) => !item.verified) ||
+		plan.config.linkRepairs?.some(({ to }) => /^https:\/\//i.test(to))
+	)
 		console.log('Check unverified external URLs before publishing.');
+	if (plan.unresolvedLinks.length && !interactive) {
+		if (guide) {
+			console.log('\nIndividual links and images');
+			printLinks(plan.unresolvedLinks);
+			console.log(
+				'Use --repair-link ' + plan.unresolvedLinks[0].id + '=destination. Repeat for more links.'
+			);
+			console.log('Choose a Markdown path, a path with #anchor, an image path or an HTTPS URL.');
+		} else console.log('Use --guide to repair individual links and images.');
+	}
 	if (!repairSuggestions.length) {
-		if (guide && plan.issueGroups.length)
+		if (guide && plan.issueGroups.length && !plan.unresolvedLinks.length)
 			console.log('The remaining issues need manual review. Use --json for all diagnostics.');
 		return;
 	}
@@ -435,6 +496,17 @@ function printReport(plan, source, guide, interactive) {
 		);
 	if (repairSuggestions.some(({ setting }) => setting === 'externalLinks'))
 		console.log('Use --accept-external-links to include all suggested HTTPS mappings.');
+}
+
+function printLinks(links, start) {
+	for (const [i, { id, source, kind, severity, label, url, occurrences }] of links.entries()) {
+		const number = start === undefined ? '' : start + i + 1 + '. ';
+		const text = label ? ' “' + label + '”' : '';
+		const repeated = occurrences > 1 ? ' (' + occurrences + ' uses)' : '';
+		console.log(
+			line(`  ${number}[${id}] ${severity} · ${source} · ${kind}${text} → ${url}${repeated}`)
+		);
+	}
 }
 
 async function guideImport(plan, buildPlan, write, commonJS) {
@@ -484,6 +556,7 @@ export async function importDocs(args) {
 			json: { type: 'boolean' },
 			guide: { type: 'boolean' },
 			'accept-repair': { type: 'string', multiple: true, default: [] },
+			'repair-link': { type: 'string', multiple: true, default: [] },
 			'generated-docs': { type: 'string' },
 			repository: { type: 'string' },
 			'repository-path': { type: 'string' },
@@ -519,7 +592,7 @@ export async function importDocs(args) {
 		values['generated-docs'] === undefined
 			? undefined
 			: await resolveContent(path.resolve(values['generated-docs']));
-	const buildPlan = (ids) =>
+	const buildPlan = (ids, linkRepairs = values['repair-link']) =>
 		planImport(
 			root,
 			content,
@@ -528,7 +601,8 @@ export async function importDocs(args) {
 			mirror,
 			ids,
 			repository,
-			reviewApi
+			reviewApi,
+			{ linkRepairs }
 		);
 	const ids = values['accept-repair'];
 	let plan = await buildPlan(ids);
@@ -537,6 +611,7 @@ export async function importDocs(args) {
 		values.guide &&
 		!values.json &&
 		!values['accept-external-links'] &&
+		!values['repair-link'].length &&
 		!ids.length &&
 		process.stdin.isTTY &&
 		process.stdout.isTTY;

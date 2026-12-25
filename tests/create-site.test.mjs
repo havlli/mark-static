@@ -830,6 +830,115 @@ test('guided import refuses stale choices and withholds ambiguous or conflicting
 	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
 });
 
+test('individual import repairs are repeatable and scoped to the article and exact resource', async (t) => {
+	const source = [
+		'# Start',
+		'[First](missing.md) [Repeat](missing.md)',
+		'[Install](guide.md#old) [History](#retired) [Other](gone.png) ![Picture](gone.png)',
+		'[Legacy](../class/old.html#local)',
+		'[Theme](theme.md#theme) [Existing](guide.md)',
+		'```md\n[Sample](ignored.md)\n```'
+	].join('\n\n');
+	const { cwd, run, inspect } = await importFixture(t, {
+		'docs/index.md': source,
+		'docs/guide.md': '# Guide\n\n## Installation {#install}',
+		'docs/theme.md': '# Theme\n\n[Different](missing.md)',
+		'docs/images/example.png': 'image',
+		'docs/draft.md': '---\ndraft: true\n---\n# Hidden\n\n[Secret](secret.md)'
+	});
+	const plan = await inspect('--guide');
+	assert.equal(plan.unresolvedLinks.length, 7);
+	assert.equal(plan.config.linkRepairs, undefined);
+	const [first] = plan.unresolvedLinks;
+	assert.equal(first.occurrences, 2);
+	assert.equal(first.source, 'index.md');
+	assert.equal(first.label, 'First');
+	assert.equal(first.url, 'missing.md');
+	assert.equal(plan.unresolvedLinks.at(-1).severity, 'warning');
+	assert.equal(new Set(plan.unresolvedLinks.map((x) => x.id)).size, 7);
+	const { stdout } = await run('import', '--guide');
+	assert.match(stdout, new RegExp('--repair-link ' + first.id + '=destination'));
+	assert.doesNotMatch(stdout, /ignored.md|secret.md/);
+	const choose = (item, to) => ['--repair-link', item.id + '=' + to];
+	const partial = await inspect(...choose(first, 'guide.md'), '--dry-run');
+	assert.equal(partial.unresolvedLinks.length, 6);
+	assert.equal(partial.unresolvedLinks.find((x) => x.url === 'missing.md').source, 'theme.md');
+	assert.deepEqual(partial.config.linkRepairs, [
+		{ kind: 'link', source: 'index.md', from: 'missing.md', to: 'guide.md' }
+	]);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	const options = plan.unresolvedLinks.flatMap((item) => {
+		if (item.kind === 'image') return choose(item, 'images/example.png');
+		if (item.url === 'guide.md#old') return choose(item, '#install');
+		if (item.url === '#retired') return choose(item, 'theme.md#theme');
+		if (item.url.startsWith('../'))
+			return choose(item, 'https://docs.example.org/api?view=full#local');
+		return choose(item, item.source === 'theme.md' ? 'index.md' : 'guide.md');
+	});
+	const saved = await inspect('--write', ...options);
+	assert.deepEqual(saved.beforeRepairs, { errors: 7, warnings: 1 });
+	assert.equal(saved.appliedRepairs.length, 7);
+	assert.deepEqual(
+		[...saved.errors, ...saved.warnings, ...saved.unresolvedLinks, ...saved.issueGroups],
+		[]
+	);
+	assert.match((await run('check')).stdout, /Checked 3/);
+	assert.equal(await fs.readFile(path.join(cwd, 'docs/index.md'), 'utf8'), source);
+	await assert.rejects(run('import', '--write', ...options), /Refusing to overwrite/);
+});
+
+test('guided import can replace a malformed link containing an embedded URL', async (t) => {
+	const { inspect } = await importFixture(t, {
+		'docs/index.md': '# Users\n\n[Kronk]([https://](https://www.kronkai.com/)'
+	});
+	const [link] = (await inspect()).unresolvedLinks;
+	assert.equal(link.label, 'Kronk');
+	const plan = await inspect('--repair-link', link.id + '=https://www.kronkai.com/');
+	assert.equal(plan.config.linkRepairs[0].from, link.url);
+	assert.deepEqual(plan.errors, []);
+});
+
+test('manual link choices follow accepted suggestions and reject invalid or stale input before writing', async (t) => {
+	const { cwd, run, inspect } = await importFixture(t, {
+		'docs/index.md':
+			'# Start\n\n[Example](/api/start) [Official](https://docs.example.org/api/start) [Old](guide.md#old)',
+		'docs/guide.md': '# Guide\n\n## Updated',
+		'docs/hidden.md': '---\ndraft: true\n---\n# Secret'
+	});
+	const initial = await inspect();
+	const [suggestion] = initial.repairSuggestions;
+	const heading = initial.unresolvedLinks.find(({ kind }) => kind === 'heading');
+	const link = initial.unresolvedLinks.find(({ kind }) => kind === 'link');
+	assert.equal(heading.target, 'guide.md');
+	const chosen = ['--repair-link', heading.id + '=#updated'];
+	const accepted = await inspect('--accept-repair', suggestion.id, ...chosen);
+	assert.deepEqual(accepted.unresolvedLinks, []);
+	assert.equal(accepted.appliedRepairs.length, 2);
+	assert.equal(accepted.config.externalLinks['api/start'], 'https://docs.example.org/api/start');
+	const manual = await inspect('--repair-link', link.id + '=guide.md', ...chosen);
+	assert.deepEqual(
+		[...manual.errors, ...manual.externalLinkSuggestions, ...manual.repairSuggestions],
+		[]
+	);
+	assert.equal(manual.config.externalLinks, undefined);
+	for (const args of [
+		['--repair-link', 'oops'],
+		[...chosen, ...chosen],
+		['--accept-external-links', '--repair-link', link.id + '=guide.md'],
+		...[
+			'hidden.md',
+			'https://user:pass@example.org/',
+			'guide.md#wrong',
+			'../outside.md',
+			'javascript:alert(1)'
+		].map((to) => ['--repair-link', heading.id + '=' + to])
+	])
+		await assert.rejects(run('import', '--write', ...args), /repair-link|link ID|linkRepairs/);
+	await fs.writeFile(path.join(cwd, 'docs/guide.md'), '# Guide\n\n## Old');
+	await assert.rejects(run('import', '--write', ...chosen), /stale/);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+});
+
 test('guided import allows one reviewed image root and reports any images still missing', async (t) => {
 	const { cwd, run, inspect } = await importFixture(t, {
 		'docs/index.md': '# Start\n\n![A](/a.png) ![B](/b.png)',

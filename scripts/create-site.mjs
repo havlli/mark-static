@@ -170,7 +170,7 @@ function helpText() {
   mark-static import [directory] [--guide] [--accept-repair id] [--dry-run | --write]
                      [--repository directory] [--repository-path subdirectory]
                      [--static-mdx] [--generated-docs directory] [--verify-api https://host]
-                     [--accept-external-links] [--json]
+                     [--accept-external-links] [--repair-link id=destination] [--json]
   mark-static preview [directory] [--port number] [--host localhost] [--legacy]
   mark-static migrate [project] [--dry-run | --apply | --rollback]
   mark-static override <header|sidebar|search> [--list]
@@ -196,6 +196,7 @@ Commands:
                      Use --repository to recover examples, images and links from a local checkout.
                      Set --repository-path to the original docs directory relative to that checkout.
                      Repeat --accept-repair <id> to recheck selected fixes without prompting.
+                     Use --repair-link <id>=<destination> for an individual link or image.
                      Only --write creates markstatic.config.js. Existing files are protected.
                      Use --accept-external-links to include reviewed HTTPS mappings.
                      Use --verify-api https://host to check suggested TypeDoc pages and anchors.

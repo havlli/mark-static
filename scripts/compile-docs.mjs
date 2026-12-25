@@ -476,8 +476,9 @@ function repairDestination(context, kind, target, to, suffix) {
 }
 
 function repairable(context, asset) {
-	// Outside references can be replaced as literal text. Never look them up
-	// on disk. A skipped source or symlink inside the tree stays protected.
+	// Malformed links containing embedded URLs and outside references are
+	// literal text. Never interpret them as local filesystem paths.
+	if (asset.includes(':/')) return true;
 	if (asset.startsWith('../')) return isPublicPath(asset.replace(/^(?:\.\.\/)+/, ''));
 	return (
 		absent(context.contentRoot, asset) || !!publicEntry(context.contentRoot, asset)?.isDirectory()
