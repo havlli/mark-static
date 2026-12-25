@@ -318,8 +318,16 @@ async function readChildDescriptors(context, absolutePath, landing) {
 			file.sourceSegment.toLowerCase() !== folder.segment.toLowerCase()
 		) {
 			const parent = toPosixPath(path.relative(context.contentRoot, absolutePath)) || absolutePath;
-			const names = group.map((item) => `"${item.segment}"`).join(' and ');
-			throw new Error(`Duplicate slug "${slug}" below ${parent}: ${names}`);
+			const names = group.map((item) => JSON.stringify(item.segment)).join(' and ');
+			const overrides = group
+				.filter((item) => item.frontmatter.slug)
+				.map((item) =>
+					JSON.stringify(toPosixPath(path.relative(context.contentRoot, item.contentPath)))
+				);
+			const hint = overrides.length
+				? '. Change the frontmatter slug in ' + overrides.join(' or ') + '.'
+				: '';
+			throw new Error(`Duplicate slug "${slug}" below ${parent}: ${names}${hint}`);
 		}
 		if (!folder.hasContent) {
 			// Keep the file's metadata and relative asset base for the folder.

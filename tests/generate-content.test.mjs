@@ -201,10 +201,37 @@ test('requires an unambiguous file and directory pair without explicit slug over
 	t.after(() => fs.rm(contentDir, { recursive: true, force: true }));
 	await writeMarkdownFile(contentDir, ['guide', 'start.md'], '# Start');
 	await writeMarkdownFile(contentDir, ['guide.md'], '---\nslug: guide\n---\n# Explicit');
-	await assert.rejects(createContentManifest({ contentDir }), /Duplicate slug "guide"/);
+	await assert.rejects(
+		createContentManifest({ contentDir }),
+		/Duplicate slug "guide".*Change the frontmatter slug in "guide\.md"/
+	);
 	await writeMarkdownFile(contentDir, ['guide.md'], '# Guide');
 	await writeMarkdownFile(contentDir, ['01.guide.md'], '# Also Guide');
 	await assert.rejects(createContentManifest({ contentDir }), /Duplicate slug "guide"/);
+});
+
+test('conflicting explicit slugs identify the source files, including folder landings', async (t) => {
+	const contentDir = await createFixture();
+	t.after(() => fs.rm(contentDir, { recursive: true, force: true }));
+	await writeMarkdownFile(
+		contentDir,
+		['posts', 'launch.md'],
+		'---\nslug: release-notes\n---\n# Launch'
+	);
+	await writeMarkdownFile(
+		contentDir,
+		['posts', 'news', 'README.md'],
+		'---\nslug: Release Notes\n---\n# News'
+	);
+	await writeMarkdownFile(contentDir, ['posts', 'Release_Notes', 'image.png'], 'image');
+	await assert.rejects(createContentManifest({ contentDir }), (error) => {
+		assert.match(error.message, /Duplicate slug "release-notes" below posts/);
+		assert.match(error.message, /Change the frontmatter slug/);
+		assert.match(error.message, /"posts\/launch\.md"/);
+		assert.match(error.message, /"posts\/news\/README\.md"/);
+		assert.doesNotMatch(error.message, /Release_Notes/);
+		return true;
+	});
 });
 
 test('supports an index, Hugo section or README at the root and inside folders', async (t) => {
