@@ -19,6 +19,28 @@ The preview uses a temporary application directory. The source files stay where 
 
 The dev server reuses parsed Markdown and rendered pages between edits. It updates navigation and search, checks links and refreshes the preview. Use `npx mark-static check` to validate your content before building.
 
+## Preview with unresolved links
+
+Run `npx mark-static preview ./docs` or `npx mark-static dev ./docs` to browse the source while you repair links. Missing pages, headings and files have a warning marker. Missing images show their alt text or file path.
+
+Open **Unresolved links and images** above the article. Select a target to jump to its first occurrence, or select a source file to open another affected page. The preview counts repeated references and groups them by target. Fix a link or restore a file to see the report update.
+
+Run `npx mark-static check ./docs` for all diagnostics and `npx mark-static import ./docs --guide` to review suggested repairs. Production builds still fail on missing local pages, assets and cross-page headings. Add `--strict` to fail on warnings as well. After a successful build, run `npx mark-static preview` without a directory to serve the built site.
+
+## Recover missing examples and images
+
+Import the original documentation directory when possible. If you have edited a copy, supply a trusted local checkout of the same release to recover companion files. Your Markdown stays in the copy.
+
+```bash
+npx mark-static import ./docs --repository ../upstream --guide
+npx mark-static import ./docs --repository ../upstream --write
+npx mark-static check
+```
+
+The importer looks for an unchanged published page at the same relative path in the checkout. For a nested or ambiguous layout, add `--repository-path docs/en/docs` to identify the original directory. Omit the first directory to use the checkout's own documentation.
+
+Use `--json` to review `repositoryRecovery`, the proposed image and example directories, and any GitHub links. The saved settings refer to local files. Keep the checkout available when you build or export a standalone site while the files are present.
+
 ## Upgrade a standalone site
 
 From the root of an existing pnpm scaffold, inspect the migration plan and preview the packaged renderer.

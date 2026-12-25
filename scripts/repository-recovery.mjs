@@ -1,0 +1,178 @@
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import path from 'node:path';
+import { isPublicPath, publicEntry } from './content-paths.mjs';
+import { defaultDirectory, detectImport, docsDirectories, relativeDir } from './detect-import.mjs';
+
+function directory(root, name) {
+	if (name === '.') return root;
+	if (publicEntry(root, name)?.isDirectory()) return path.join(root, name);
+}
+
+export function repositoryOptions(value, subdir) {
+	if (value === undefined) {
+		if (subdir !== undefined) throw new Error('--repository-path requires --repository.');
+		return;
+	}
+	if (!value.trim() || !lstatSync(path.resolve(value), { throwIfNoEntry: false })?.isDirectory())
+		throw new Error('--repository must point to a local checkout directory without symlinks.');
+	const root = realpathSync(value);
+	if (subdir !== undefined && !directory(root, subdir))
+		throw new Error(
+			'--repository-path must name a directory inside the checkout without symlinks.'
+		);
+	return { root, subdir };
+}
+
+export function repositoryDocs({ root, subdir }) {
+	const name = subdir ?? relativeDir(root, defaultDirectory(root));
+	const docs = directory(root, name);
+	if (docs) return docs;
+	const books = ['src', 'guide/src'].filter(
+		(dir) =>
+			publicEntry(root, path.posix.join(path.posix.dirname(dir), 'book.toml'))?.isFile() &&
+			directory(root, dir)
+	);
+	if (books.length === 1) return directory(root, books[0]);
+	throw new Error('Cannot identify the documentation directory. Specify --repository-path.');
+}
+
+// Only compare published pages under known documentation directories. A common
+// filename alone is insufficient and a copied folder may contain local edits.
+function matchingSource(content, candidate, pages) {
+	for (const source of pages) {
+		// Shared project instructions and licenses often appear verbatim in
+		// both source and documentation trees.
+		if (
+			/^(?:agents|claude|license|code_of_conduct|contributing|security)\.md$/i.test(
+				path.basename(source)
+			)
+		)
+			continue;
+		const file = publicEntry(candidate, source);
+		if (!file?.isFile() || !file.size || file.size > 1024 * 1024) continue;
+		if (publicEntry(content, source)?.size !== file.size) continue;
+		const bytes = readFileSync(path.join(content, source));
+		if (bytes.toString().trim() && bytes.equals(readFileSync(path.join(candidate, source))))
+			return source;
+	}
+}
+
+export async function matchRepository(content, { root, subdir }, publishedSources) {
+	const local = relativeDir(root, content);
+	if ((local === '.' || isPublicPath(local)) && (subdir === undefined || local === subdir))
+		return { root, source: content };
+	const candidates =
+		subdir === undefined
+			? new Set([...docsDirectories, path.basename(content), 'src', 'guide/src'])
+			: [subdir];
+	const pages = await publishedSources();
+	const matches = [];
+	for (const name of candidates) {
+		const source = directory(root, name);
+		if (!source) continue;
+		const matchedSource = matchingSource(content, source, pages);
+		if (matchedSource) matches.push({ root, source, matchedSource });
+	}
+	if (matches.length > 1)
+		throw new Error(
+			'Multiple checkout directories match. Choose --repository-path from ' +
+				matches.map(({ source }) => relativeDir(root, source)).join(', ') +
+				'.'
+		);
+	if (!matches.length)
+		throw new Error(
+			'No matching published Markdown page in the checkout. Check --repository-path and use the same release.'
+		);
+	return matches[0];
+}
+
+// Derive possible mounts from the checkout layout, never from a path in a
+// directive. The import pass drops unused mounts before saving the config.
+function companionRoots(source, { config, projectRoot, frameworks }) {
+	if (!projectRoot || projectRoot === source) return;
+	for (const name of ['examples', 'listings', 'docs_src']) {
+		const dir = directory(projectRoot, name);
+		if (!dir) continue;
+		let prefix = relativeDir(source, dir);
+		if (!prefix.startsWith('../')) continue;
+		if (name === 'docs_src') {
+			// MkDocs snippets use the directory containing mkdocs.yml as
+			// their base, including in nested language-specific projects.
+			const parent = path.dirname(source);
+			if (path.basename(source) !== 'docs' || !frameworks.includes('MkDocs')) continue;
+			prefix = relativeDir(parent, dir);
+			if (lstatSync(path.join(source, prefix), { throwIfNoEntry: false })) continue;
+		}
+		(config.includeRoots ??= {})[prefix] = relativeDir(source, dir);
+	}
+}
+
+export function detectRepository(content, repository) {
+	const source = repository?.source ?? content;
+	const detected = detectImport(source, repository?.root);
+	const { config, projectRoot, packages } = detected;
+	if (repository && projectRoot !== repository.root)
+		throw new Error(
+			'The documentation belongs to a nested checkout. Use that checkout as --repository.'
+		);
+	companionRoots(source, detected);
+	if (content !== source) {
+		const copy = detectImport(content, content);
+		for (const [name, version] of copy.packages)
+			if (packages.has(name) && packages.get(name) !== version)
+				throw new Error('Use a checkout from the same release of ' + name + ' as the Markdown.');
+		for (const [key, dir] of Object.entries(config.includeRoots ?? {})) {
+			// A local snippet directory takes precedence over a companion.
+			if (isPublicPath(key) && lstatSync(path.join(content, key), { throwIfNoEntry: false }))
+				delete config.includeRoots[key];
+			else config.includeRoots[key] = relativeDir(content, path.resolve(source, dir));
+		}
+		detected.local = copy.local;
+	}
+	return { ...detected, source, matchedSource: repository?.matchedSource };
+}
+
+export function recoveryReport(root, content, detected, compiled) {
+	const { source, projectRoot, matchedSource, config } = detected;
+	if (!projectRoot) return;
+	const { assets, companionFiles, pages } = compiled;
+	const url = config.site.repositoryUrl;
+	let links = 0;
+	if (url) {
+		for (const { resources } of pages.values()) {
+			for (const { key, url: original, attribs } of resources) {
+				if (key === 'href' && !/^https?:/i.test(original) && attribs.href?.startsWith(url + '/'))
+					links++;
+			}
+		}
+	}
+	return {
+		directory: relativeDir(root, projectRoot),
+		path: relativeDir(projectRoot, source),
+		matchedSource,
+		images: [...assets.values()].filter((file) => !file.startsWith(content + path.sep)).length,
+		examples: companionFiles.size,
+		links
+	};
+}
+
+export function repositoryHint({ diagnostics, missing, images }) {
+	const reasons = new Set();
+	if (diagnostics.some(({ kind }) => kind === 'repository')) reasons.add('source links');
+	if (
+		diagnostics.some(
+			({ kind, target, message }) =>
+				kind === 'include' && (target || message.includes('include outside the Markdown directory'))
+		)
+	)
+		reasons.add('code examples');
+	if (images.some(({ absolute }) => absolute)) reasons.add('site images');
+	if (missing.some(({ file }) => /^(?:examples?|demo)(?:\/|$)|^changelog\.md$/i.test(file)))
+		reasons.add('companion links');
+	if (reasons.size)
+		return (
+			'If you copied this folder, you may be able to recover ' +
+			[...reasons].join(', ') +
+			'. Run import on the original documentation directory or add --repository <local-checkout> to this import.'
+		);
+}

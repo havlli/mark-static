@@ -51,6 +51,28 @@ npx mark-static build --strict
 
 Use `--static-mdx` during both review and writing to include MDX files as static Markdown. JSX components and framework-specific templates may need a trusted transform. For an existing config, run the read-only report and merge the settings you want by hand. Use `--json` for all diagnostics and `--dry-run` to explicitly request the default read-only behavior.
 
+### Recover files from a local checkout
+
+When possible, import the original docs directory. The importer can find companion code, site images and source links in the surrounding checkout. If you have already edited a separate copy, keep that folder as the first argument and point `--repository` at a trusted local checkout of the same release.
+
+```bash
+npx mark-static import ./docs --repository ../upstream --guide
+npx mark-static import ./docs --repository ../upstream --write
+npx mark-static check
+```
+
+The copy remains the source for every article. The importer compares published pages with common documentation directories in the checkout. It requires a page with the same relative path and identical contents, up to 1 MiB. If several directories match or the original is nested, add `--repository-path` with the original directory relative to the checkout.
+
+```bash
+npx mark-static import ./docs --repository ../upstream --repository-path docs/en/docs --json
+```
+
+Omit the first directory to use the checkout's documentation directly. This also works for an mdBook with a `book.toml` beside `src/`. A different folder layout can be selected with `--repository-path`.
+
+The report lists the matched page and counts distinct companion images and example files plus repository link occurrences. Inspect `repositoryRecovery` and `config` with `--json`. Review the selected `includeRoots`, `imageRoot` and GitHub destinations before publishing. The importer checks conventional `docs_src`, `examples` and `listings` directories, including nested MkDocs projects. It can also use an Angular site's declared `src/assets` for root-relative images. External image roots supply raster images only.
+
+No checkout is downloaded. The saved settings use relative paths, so keep the checkout available for builds and CI. To work independently, run `npx mark-static eject ../docs-app` while the companion files are available. The export copies referenced examples and images.
+
 ### Work through import issues
 
 ```bash

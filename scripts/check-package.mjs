@@ -62,6 +62,7 @@ const requiredPackageFiles = [
 	'scripts/plugins.mjs',
 	'scripts/project.mjs',
 	'scripts/detect-import.mjs',
+	'scripts/repository-recovery.mjs',
 	'scripts/external-link-suggestions.mjs',
 	'scripts/heading-repairs.mjs',
 	'scripts/generated-docs.mjs',

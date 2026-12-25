@@ -10,12 +10,26 @@ import {
 	publicEntry,
 	resolveImageRoot
 } from './compile-docs.mjs';
-import { commonJSConfig, defaultDirectory, detectImport, relativeDir } from './detect-import.mjs';
+import {
+	angularAssets,
+	commonJSConfig,
+	defaultDirectory,
+	detectImport,
+	relativeDir
+} from './detect-import.mjs';
 import { suggestExternalLinks } from './external-link-suggestions.mjs';
 import { planGeneratedDocs } from './generated-docs.mjs';
 import { repairHeadings } from './heading-repairs.mjs';
 import { changelogLink } from './historical-references.mjs';
 import { applyRepairs, groupIssues, sourceAnchors, suggestRepairs } from './import-repairs.mjs';
+import {
+	detectRepository,
+	matchRepository,
+	recoveryReport,
+	repositoryDocs,
+	repositoryHint,
+	repositoryOptions
+} from './repository-recovery.mjs';
 import { configSource, resolveContent } from './project.mjs';
 import { isRedirectPath } from './redirects.mjs';
 
@@ -25,18 +39,26 @@ function count(amount, noun) {
 	return amount + ' ' + noun + (amount === 1 ? '' : 's');
 }
 
-function imageRoots(content, local, images) {
+function imageRoots(content, local, images, source, projectRoot) {
 	if (!images.size) return [];
-	const candidates = [
-		...local,
-		'.vuepress/public',
-		'.vitepress/public',
-		'../website/static',
-		'../static',
-		'../public'
-	];
-	if (content.endsWith(path.join('src', 'content', 'docs'))) candidates.push('../../../public');
-	const matches = candidates.filter((name) => {
+	const inside = [...local, '.vuepress/public', '.vitepress/public'];
+	const candidates = new Set(inside);
+	function add(base, dir) {
+		const target = path.resolve(base, dir);
+		if (!projectRoot || !relativeDir(projectRoot, target).startsWith('../'))
+			candidates.add(relativeDir(content, target));
+	}
+	if (source !== content) {
+		for (const dir of ['.', 'public', 'static', '.vuepress/public', '.vitepress/public'])
+			add(source, dir);
+	}
+	for (const dir of ['../website/static', '../static', '../public']) add(source, dir);
+	if (projectRoot) {
+		for (const dir of ['website/static', 'static', 'public']) add(projectRoot, dir);
+		if ([...images].every((file) => file.startsWith('assets/')) && angularAssets(projectRoot))
+			add(projectRoot, 'src');
+	} else if (source.endsWith(path.join('src', 'content', 'docs'))) add(source, '../../../public');
+	const matches = [...candidates].filter((name) => {
 		let root;
 		try {
 			root = resolveImageRoot(content, name);
@@ -46,22 +68,21 @@ function imageRoots(content, local, images) {
 		return [...images].some((file) => imageSource(content, root, file));
 	});
 	// Keep local assets ahead of sibling sites, just like unconfigured builds.
-	const inside = matches.filter((dir) => local.includes(dir));
-	return inside.length ? inside : matches;
+	const preferred = matches.filter((dir) => local.includes(dir));
+	if (preferred.length) return preferred;
+	const bundled = matches.filter((dir) => inside.includes(dir));
+	return bundled.length ? bundled : matches;
 }
 
 // Only suggest paths confirmed in this checkout. Never turn arbitrary missing
 // pages into external URLs, and never publish scripts or directory contents.
 function repositoryLink(root, repositoryPath, { file, absolute, url }) {
-	if (!root || !repositoryPath || !isPublicPath(file) || /\.mdx?$/i.test(file)) return;
-	if (absolute) {
-		const entry = publicEntry(root, file);
-		if (entry?.isDirectory()) return file + '/';
-		if (entry?.isFile() && /\.(?:html?|[cm]?[jt]sx?)$/i.test(file)) return file;
-	} else if (url.endsWith('/')) {
-		const dir = path.posix.join(repositoryPath, file);
-		if (publicEntry(root, dir)?.isDirectory()) return dir + '/';
-	}
+	if (!isPublicPath(file) || /\.mdx?$/i.test(file)) return;
+	const target = absolute ? file : path.posix.join(repositoryPath, file);
+	const entry = publicEntry(root, target);
+	if (entry?.isDirectory() && (absolute || url.split(/[?#]/, 1)[0].endsWith('/')))
+		return target + '/';
+	if (entry?.isFile() && /\.(?:html?|[cm]?[jt]sx?)$/i.test(file)) return target;
 }
 
 function addRedirects(redirects, source, redirectFrom, notes) {
@@ -96,7 +117,6 @@ async function validateImport(options) {
 			if (resource.target) fragments.push(resource);
 			if (resource.key === 'href') missing.push(resource);
 			if (resource.key === 'src') images.push(resource);
-			options.onMissing?.(resource);
 		}
 	});
 	return { ...compiled, missing, pages, fragments, images, diagnostics };
@@ -108,10 +128,12 @@ export async function planImport(
 	staticMdx = false,
 	acceptExternalLinks = false,
 	mirror,
-	repairIds = []
+	repairIds = [],
+	repository
 ) {
-	const { config, frameworks, repositoryRoot, local, homepage, major, packages } =
-		detectImport(content);
+	const detected = detectRepository(content, repository);
+	const { config, frameworks, repositoryRoot, projectRoot, local, homepage, major, packages } =
+		detected;
 	if (mirror) {
 		for (const [name, version] of detectImport(mirror).packages) {
 			if (packages.has(name) && packages.get(name) !== version)
@@ -150,15 +172,23 @@ export async function planImport(
 			for (const { key, url } of resources) {
 				if (key === 'href' && /^https:\/\//i.test(url)) hosted.add(url);
 			}
-		},
-		onMissing(resource) {
-			const { key, file } = resource;
-			if (key === 'href') {
-				const mapped = repositoryLink(repositoryRoot, config.site.repositoryPath, resource);
-				if (mapped) links.set(file, mapped);
-			}
 		}
 	});
+	// Absolute and relative references can share one config key. Require
+	// exactly one confirmed destination across all spellings.
+	if (repositoryRoot && config.site.repositoryPath) {
+		for (const [file, references] of Map.groupBy(compiled.missing, (item) => item.file)) {
+			const targets = new Set(
+				references.map((item) => repositoryLink(repositoryRoot, config.site.repositoryPath, item))
+			);
+			targets.delete(undefined);
+			if (targets.size > 1)
+				notes.add(
+					'Conflicting repository destinations for ' + file + '. Review these links manually.'
+				);
+			else if (targets.size === 1) links.set(file, targets.values().next().value);
+		}
+	}
 	const mdxFiles = compiled.stats.mdxFiles ?? 0;
 	if (config.includeRoots) {
 		for (const prefix of Object.keys(config.includeRoots))
@@ -178,7 +208,7 @@ export async function planImport(
 	const images = new Set(
 		compiled.images.filter(({ absolute }) => absolute).map(({ asset }) => asset)
 	);
-	const roots = imageRoots(content, local, images);
+	const roots = imageRoots(content, local, images, detected.source, projectRoot);
 	if (roots.length === 1) config.imageRoot = roots[0];
 	if (titles.size) config.fallbackTitles = Object.fromEntries(titles);
 	if (links.size) config.repositoryLinks = Object.fromEntries(links);
@@ -266,8 +296,10 @@ export async function planImport(
 			'Use --generated-docs <directory> to fill template markers from matching generated Markdown.'
 		);
 	const { manifest, errors, warnings } = compiled;
+	const recoveryHint = !repository && repositoryHint(compiled);
 	return {
 		config,
+		repositoryRecovery: recoveryReport(root, content, detected, compiled),
 		frameworks,
 		pages: manifest.pages.length,
 		mdxFiles,
@@ -276,7 +308,7 @@ export async function planImport(
 		externalLinkSuggestions,
 		...repairs,
 		issueGroups: groupIssues(compiled.diagnostics, anchors),
-		notes: [...notes],
+		notes: recoveryHint ? [recoveryHint, ...notes] : [...notes],
 		errors,
 		warnings
 	};
@@ -307,6 +339,10 @@ function printIssues(plan) {
 	}
 	if (issueGroups.length > 8)
 		console.log('Use --json to see all ' + count(issueGroups.length, 'issue group') + '.');
+	if (errors.length)
+		console.log(
+			'Pass the Markdown folder to mark-static preview to browse it with unresolved links. Use --no-config for unfamiliar projects.'
+		);
 }
 
 function printRepairs(items, numbered) {
@@ -324,6 +360,29 @@ function printReport(plan, source, guide, interactive) {
 		line(`Found ${count(plan.pages, 'documentation page')} in ${plan.config.content.dir}.`)
 	);
 	if (plan.frameworks.length) console.log('Detected ' + plan.frameworks.join(', ') + '.');
+	if (plan.repositoryRecovery) {
+		const { directory, path, matchedSource, examples, images, links } = plan.repositoryRecovery;
+		console.log(
+			line(
+				'Using ' +
+					directory +
+					' with documentation at ' +
+					path +
+					(matchedSource ? ' (matched ' + matchedSource + ')' : '') +
+					'.'
+			)
+		);
+		if (examples || images || links)
+			console.log(
+				'Recovered ' +
+					count(examples, 'example file') +
+					', ' +
+					count(images, 'image') +
+					' and ' +
+					count(links, 'repository link') +
+					'.'
+			);
+	}
 	if (!guide && source.length <= 3000) console.log('\n' + source);
 	else
 		console.log(
@@ -420,6 +479,8 @@ export async function importDocs(args) {
 			guide: { type: 'boolean' },
 			'accept-repair': { type: 'string', multiple: true, default: [] },
 			'generated-docs': { type: 'string' },
+			repository: { type: 'string' },
+			'repository-path': { type: 'string' },
 			'accept-external-links': { type: 'boolean' },
 			'static-mdx': { type: 'boolean' }
 		}
@@ -427,15 +488,39 @@ export async function importDocs(args) {
 	if (positionals.length > 1) throw new Error('Expected one Markdown directory.');
 	if (values.write && values['dry-run']) throw new Error('Choose --write or --dry-run.');
 	const root = process.cwd();
+	const checkout = repositoryOptions(values.repository, values['repository-path']);
 	const content = await resolveContent(
-		positionals[0] ? path.resolve(positionals[0]) : defaultDirectory(root)
+		positionals[0]
+			? path.resolve(positionals[0])
+			: checkout
+				? repositoryDocs(checkout)
+				: defaultDirectory(root)
 	);
+	const repository =
+		checkout &&
+		(await matchRepository(content, checkout, async () => {
+			const { pages } = await validateImport({
+				rootDir: root,
+				contentDir: content,
+				config: { staticMdx: values['static-mdx'] },
+				includeDrafts: false
+			});
+			return [...pages.keys()];
+		}));
 	const mirror =
 		values['generated-docs'] === undefined
 			? undefined
 			: await resolveContent(path.resolve(values['generated-docs']));
 	const buildPlan = (ids) =>
-		planImport(root, content, values['static-mdx'], values['accept-external-links'], mirror, ids);
+		planImport(
+			root,
+			content,
+			values['static-mdx'],
+			values['accept-external-links'],
+			mirror,
+			ids,
+			repository
+		);
 	const ids = values['accept-repair'];
 	let plan = await buildPlan(ids);
 	const commonJS = commonJSConfig(root);

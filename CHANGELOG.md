@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Recover companion examples, images and source links from a local checkout with `import --repository`. Keep edits in a copied Markdown folder and use `--repository-path` to identify nested documentation.
 - Generate an overview for missing or empty documentation homepages. Choose an introductory article per edition, respect explicit ordering and support `homepage.startPage` for the default edition.
 - Preview a Markdown folder with `mark-static preview ./docs` or `dev`. Jump to unresolved links and image placeholders from a live report. Production validation and the built-site preview stay unchanged.
 - Group import issues by cause and destination. Use `--guide` to choose heading aliases, HTTPS mappings and image directories, or repeat `--accept-repair` with reviewed IDs to recheck selected changes before saving.

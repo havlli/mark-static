@@ -91,6 +91,8 @@ test('prints help without scaffolding a project', async () => {
 	assert.match(stdout, /mark-static setup/);
 	assert.match(stdout, /mark-static eject/);
 	assert.match(stdout, /mark-static import/);
+	assert.match(stdout, /mark-static preview \[directory\]/);
+	assert.match(stdout, /unresolved links and images marked/);
 	assert.match(stdout, /--guide/);
 	assert.match(stdout, /--accept-repair/);
 	assert.match(stdout, /--install, --no-install/);
@@ -512,6 +514,178 @@ test('import keeps unresolved targets visible, avoids ambiguous suggestions and 
 	assert.equal(await fs.readFile(path.join(cwd, 'other/config.js'), 'utf8'), 'keep');
 });
 
+test('repository recovery keeps edited Markdown and exports only referenced companion files', async (t) => {
+	const page = [
+		'# Guide',
+		'![Chart](/images/plot.png) [Examples](/examples/) [Source](../README.md)',
+		'',
+		'{* docs_src/app.py *}',
+		'',
+		'{{#include ../examples/sample.js}}'
+	].join('\n');
+	const { cwd, run, inspect } = await importFixture(t, {
+		'copy/index.md': page,
+		'copy/guide.md': '# My edits',
+		'copy/CLAUDE.md': '@AGENTS.md',
+		'upstream/docs/index.md': page,
+		'upstream/src/CLAUDE.md': '@AGENTS.md',
+		'upstream/docs/guide.md': '# Original',
+		'upstream/docs/extra.md': '# Upstream only',
+		'upstream/.git/config': '[remote "origin"]\nurl = git@github.com:acme/manual.git',
+		'upstream/README.md': '# Project',
+		'upstream/markstatic.config.js': 'throw new Error("never execute")',
+		'upstream/docs_src/app.py': 'print("hello")',
+		'upstream/docs_src/private.py': 'unreferenced',
+		'upstream/examples/sample.js': 'throw new Error("example only")',
+		'upstream/website/static/images/plot.png': 'picture',
+		'upstream/website/static/images/other.png': 'unused'
+	});
+	const before = await inspect('copy');
+	assert.match(before.notes.join(' '), /source links.*code examples.*site images.*--repository/);
+	const args = ['copy', '--repository', 'upstream'];
+	const { stdout } = await run('import', ...args, '--guide', '--dry-run');
+	assert.match(stdout, /Recovered 2 example files, 1 image and 2 repository links/);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	const plan = await inspect(...args, '--write');
+	assert.deepEqual(plan.repositoryRecovery, {
+		directory: 'upstream',
+		path: 'docs',
+		matchedSource: 'index.md',
+		images: 1,
+		examples: 2,
+		links: 2
+	});
+	assert.deepEqual([...plan.errors, ...plan.warnings], []);
+	assert.equal(plan.pages, 3);
+	assert.equal(plan.config.content.dir, 'copy');
+	assert.equal(plan.config.site.repositoryPath, 'docs');
+	assert.equal(plan.config.imageRoot, '../upstream/website/static');
+	assert.deepEqual(plan.config.includeRoots, {
+		docs_src: '../upstream/docs_src',
+		'../examples': '../upstream/examples'
+	});
+	assert.deepEqual(plan.config.repositoryLinks, { examples: 'examples/' });
+	assert.equal(await fs.readFile(path.join(cwd, 'copy/index.md'), 'utf8'), page);
+	assert.equal(await exists(path.join(cwd, 'copy/images')), false);
+	await run('check');
+	await run('eject', 'exported');
+	const exported = path.join(cwd, 'exported');
+	assert.equal(
+		await fs.readFile(path.join(exported, 'static/content/guide.md'), 'utf8'),
+		'# My edits'
+	);
+	assert.equal(
+		await fs.readFile(path.join(exported, 'static/content/images/plot.png'), 'utf8'),
+		'picture'
+	);
+	const files = await fs.readdir(exported, { recursive: true });
+	assert.ok(!files.some((file) => /other\.png|private\.py|extra\.md/.test(file)));
+	await fs.rename(path.join(cwd, 'upstream'), path.join(cwd, 'removed'));
+	await runCli(['check'], { cwd: exported });
+});
+
+test('repository matching rejects ambiguous, stale and unsafe checkout sources before writing', async (t) => {
+	const { cwd, inspect } = await importFixture(t, {
+		'copy/intro.md': '# Guide',
+		'copy/private.md': '---\ndraft: true\n---\n# Hidden',
+		'upstream/docs/intro.md': '# Guide',
+		'upstream/website/docs/intro.md': '# Guide',
+		'upstream/other/private.md': '---\ndraft: true\n---\n# Hidden',
+		'upstream/other/intro.md': '# Unrelated',
+		'upstream/package.json': '{"name":"manual","version":"1.0.0"}'
+	});
+	const args = ['copy', '--repository', 'upstream'];
+	await assert.rejects(inspect(...args, '--write'), /Multiple checkout directories match/);
+	const plan = await inspect(...args, '--repository-path', 'website/docs');
+	assert.equal(plan.repositoryRecovery.path, 'website/docs');
+	await assert.rejects(
+		inspect(...args, '--repository-path', 'other', '--write'),
+		/No matching published/
+	);
+	await fs.symlink(path.join(cwd, 'copy'), path.join(cwd, 'upstream/linked'), 'junction');
+	for (const dir of ['../copy', 'linked', '/tmp', '.git', 'docs/../docs'])
+		await assert.rejects(
+			inspect(...args, '--repository-path', dir, '--write'),
+			/inside the checkout/
+		);
+	await assert.rejects(inspect('copy', '--repository-path', 'docs'), /requires --repository/);
+	await assert.rejects(
+		inspect('copy', '--repository', 'https://github.com/acme/manual'),
+		/local checkout/
+	);
+	await fs.writeFile(path.join(cwd, 'copy/package.json'), '{"name":"manual","version":"2.0.0"}');
+	await assert.rejects(inspect(...args, '--repository-path', 'docs', '--write'), /same release/);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+});
+
+test('nested MkDocs recovers declared snippets without a GitHub origin and respects checkout boundaries', async (t) => {
+	const article = '# Start\n\n{* ../../docs_src/demo.py *}\n\n![Logo](/assets/logo.png)';
+	const { inspect, run } = await importFixture(t, {
+		'.git/config': '[remote "origin"]\nurl = https://github.com/wrong/parent',
+		'project/docs/en/mkdocs.yml': 'site_name: Example',
+		'project/docs/en/docs/index.md': article,
+		'project/docs_src/demo.py': 'print("demo")',
+		'project/src/assets/logo.png': 'asset',
+		'project/angular.json': JSON.stringify({
+			projects: {
+				manual: { sourceRoot: 'src', architect: { build: { options: { assets: ['src/assets'] } } } }
+			}
+		}),
+		'copy/index.md': article
+	});
+	const args = ['--repository', 'project', '--repository-path', 'docs/en/docs'];
+	const local = await inspect(...args);
+	assert.equal(local.config.content.dir, 'project/docs/en/docs');
+	assert.equal(local.config.site.repositoryUrl, undefined);
+	assert.deepEqual(local.config.includeRoots, { '../../docs_src': '../../../docs_src' });
+	assert.equal(local.config.imageRoot, '../../../src');
+	const detached = await inspect('copy', ...args, '--write');
+	assert.deepEqual(detached.config.includeRoots, { '../../docs_src': '../project/docs_src' });
+	assert.equal(detached.repositoryRecovery.images, 1);
+	assert.equal(detached.repositoryRecovery.examples, 1);
+	assert.deepEqual([...detached.errors, ...detached.warnings], []);
+	await run('check');
+});
+
+test('checkout recovery keeps conflicting relative and absolute source links unresolved', async (t) => {
+	const page = '# Code\n\n[Root](/example.js) [Local](example.js) [Demo](demo.js#L1)';
+	const { inspect } = await importFixture(t, {
+		'copy/index.md': page,
+		'source/docs/index.md': page,
+		'source/package.json': '{"repository":"acme/manual"}',
+		'source/example.js': 'root',
+		'source/docs/example.js': 'local',
+		'source/docs/demo.js': 'example'
+	});
+	const plan = await inspect('copy', '--repository', 'source');
+	assert.deepEqual(plan.config.repositoryLinks, { 'demo.js': 'docs/demo.js' });
+	assert.equal(plan.repositoryRecovery.links, 1);
+	assert.match(plan.notes.join(' '), /Conflicting repository destinations for example.js/);
+	assert.equal(plan.errors.length, 2);
+});
+
+test('checkout recovery preserves local examples and skips unsafe and unused companions', async (t) => {
+	const page =
+		'# Start\n\n{* docs_src/demo.py *}\n\n![Logo](/logo.png) ![Hidden](/bad.png) ![SVG](/file.svg)';
+	const { cwd, inspect } = await importFixture(t, {
+		'copy/index.md': page,
+		'copy/docs_src/demo.py': 'print("local")',
+		'source/docs/index.md': page,
+		'source/docs_src/demo.py': 'print("upstream")',
+		'source/examples/other.js': 'unused',
+		'source/public/logo.png': 'picture',
+		'source/public/file.svg': '<script>unsafe</script>',
+		'private/other.png': 'unrelated'
+	});
+	await fs.symlink(path.join(cwd, 'private/other.png'), path.join(cwd, 'source/public/bad.png'));
+	const plan = await inspect('copy', '--repository', 'source');
+	assert.equal(plan.config.includeRoots, undefined);
+	assert.equal(plan.repositoryRecovery.examples, 0);
+	assert.equal(plan.repositoryRecovery.images, 1);
+	assert.equal(plan.errors.length, 2);
+	assert.match(plan.errors.join(' '), /bad\.png.*file\.svg/);
+});
+
 test('guided import groups resolved destinations by severity and counts the final diagnostics', async (t) => {
 	const { run, inspect } = await importFixture(t, {
 		'docs/index.md': '# Start\n\n[One](gone.md) [Two](gone.md) [A](/api/start) [B](/api/end)',
@@ -559,6 +733,7 @@ test('guided import groups resolved destinations by severity and counts the fina
 	}
 	const { stdout } = await run('import', '--guide');
 	assert.match(stdout, /3 errors across 2 files → gone.md/);
+	assert.match(stdout, /mark-static preview.*unresolved links/);
 	assert.match(stdout, /Use --json to see all .* issue groups/);
 	assert.doesNotMatch(stdout, /Choose repair numbers|export default/);
 });

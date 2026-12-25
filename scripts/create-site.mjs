@@ -168,6 +168,7 @@ function helpText() {
   mark-static build [directory] [--out-dir build] [--base /docs] [--strict]
   mark-static check [directory]
   mark-static import [directory] [--guide] [--accept-repair id] [--dry-run | --write]
+                     [--repository directory] [--repository-path subdirectory]
                      [--static-mdx] [--generated-docs directory] [--accept-external-links] [--json]
   mark-static preview [directory] [--port number] [--host localhost] [--legacy]
   mark-static migrate [project] [--dry-run | --apply | --rollback]
@@ -191,6 +192,8 @@ Commands:
   import             Inspect Markdown and suggest a config without running project code.
                      Review automatic heading and API repairs in fragmentAliases.
                      Use --guide to review grouped issues and choose repairs in a terminal.
+                     Use --repository to recover examples, images and links from a local checkout.
+                     Set --repository-path to the original docs directory relative to that checkout.
                      Repeat --accept-repair <id> to recheck selected fixes without prompting.
                      Only --write creates markstatic.config.js. Existing files are protected.
                      Use --accept-external-links to include reviewed HTTPS mappings.

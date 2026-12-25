@@ -36,12 +36,22 @@ function read(file) {
 	return '';
 }
 
-function packageInfo(root) {
+function metadata(root, file) {
 	try {
-		return JSON.parse(read(path.join(root, 'package.json'))) ?? {};
+		return JSON.parse(read(path.join(root, file))) ?? {};
 	} catch {
 		return {};
 	}
+}
+
+const packageInfo = (root) => metadata(root, 'package.json');
+
+export function angularAssets(root) {
+	const { projects } = metadata(root, 'angular.json');
+	return Object.values(projects ?? {}).some((project) => {
+		const assets = project?.architect?.build?.options?.assets;
+		return project?.sourceRoot === 'src' && Array.isArray(assets) && assets.includes('src/assets');
+	});
 }
 
 export function commonJSConfig(root) {
@@ -52,16 +62,19 @@ export function commonJSConfig(root) {
 	return false;
 }
 
+export const docsDirectories = [
+	'docs',
+	'documentation',
+	'website/docs',
+	'src/content/docs',
+	'packages/docs',
+	'static/content'
+];
+
 export function defaultDirectory(root) {
 	const docs = path.join(root, 'docs');
 	if (stat(docs)) return docs;
-	const found = [
-		'documentation',
-		'website/docs',
-		'src/content/docs',
-		'packages/docs',
-		'static/content'
-	].filter((name) => directory(root, name));
+	const found = docsDirectories.slice(1).filter((name) => directory(root, name));
 	if (found.length > 1)
 		throw new Error(
 			'Multiple documentation directories found. Pass one explicitly: ' + found.join(', ')
@@ -122,21 +135,21 @@ function frameworksAt(root, pkg, frameworks) {
 	}
 }
 
-export function detectImport(content) {
+export function detectImport(content, boundary) {
 	const frameworks = new Set();
 	const homepages = new Set();
 	const majors = new Set();
 	const packages = new Map();
 	const parent = path.dirname(content);
-	if (directory(parent, 'website')) {
+	if (content !== boundary && !stat(path.join(content, '.git')) && directory(parent, 'website')) {
 		const website = path.join(parent, 'website');
 		frameworksAt(website, packageInfo(website), frameworks);
 	}
-	let repository, name;
+	let repository, name, checkout;
 	// Bound lookups for nested packages. A checkout boundary always wins.
 	for (
 		let root = content, depth = 0;
-		depth <= 6 && root !== path.dirname(root);
+		(boundary !== undefined || depth <= 6) && root !== path.dirname(root);
 		depth++, root = path.dirname(root)
 	) {
 		const pkg = packageInfo(root);
@@ -163,10 +176,12 @@ export function detectImport(content) {
 		}
 		const git = stat(path.join(root, '.git'));
 		if (git) {
+			if (git.isDirectory() || git.isFile()) checkout = root;
 			const remote = git.isDirectory() && origin(root);
 			if (remote) repository = { root, url: remote };
 			break;
 		}
+		if (root === boundary) break;
 	}
 	const site = {};
 	if (repository) {
@@ -184,14 +199,15 @@ export function detectImport(content) {
 	if (local.length === 1) config.imageRoot = local[0];
 	// A package archive with repository.directory may be only a subtree.
 	const repositoryRoot = repository?.prefix ? undefined : repository?.root;
+	const projectRoot = checkout ?? boundary ?? repositoryRoot;
 	// Recognize conventional example directories beside a known docs tree.
 	// Markdown paths must never discover new filesystem roots.
 	const includes = {};
-	if (!stat(path.join(content, '.git'))) {
+	if (content !== projectRoot && !stat(path.join(content, '.git'))) {
 		if (
 			path.basename(content) === 'docs' &&
 			!stat(path.join(content, 'docs_src')) &&
-			(repositoryRoot === parent ||
+			(projectRoot === parent ||
 				['mkdocs.yml', 'mkdocs.yaml'].some((name) => stat(path.join(parent, name))?.isFile())) &&
 			directory(parent, 'docs_src')
 		)
@@ -202,12 +218,21 @@ export function detectImport(content) {
 				if (directory(parent, name)) includes['../' + name] = '../' + name;
 			}
 			const project = path.dirname(parent);
-			if (project === repositoryRoot && directory(project, 'examples'))
+			if (project === projectRoot && directory(project, 'examples'))
 				includes['../../examples'] = '../../examples';
 		}
 	}
 	if (Object.keys(includes).length) config.includeRoots = includes;
 	const homepage = homepages.size === 1 ? [...homepages][0] : undefined;
 	const major = homepage && majors.size === 1 ? [...majors][0] : undefined;
-	return { config, frameworks: [...frameworks], repositoryRoot, local, homepage, major, packages };
+	return {
+		config,
+		frameworks: [...frameworks],
+		repositoryRoot,
+		projectRoot,
+		local,
+		homepage,
+		major,
+		packages
+	};
 }
