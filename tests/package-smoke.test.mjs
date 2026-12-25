@@ -129,7 +129,10 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			path.join(cwd, 'markstatic.config.js'),
 			"export default { site: { name: 'Manual' }, locales: ['en', 'de'] };"
 		);
-		await fs.writeFile(path.join(content, 'api.md'), '# API\n\nThe reference.');
+		await fs.writeFile(
+			path.join(content, 'api.md'),
+			'# API\n\nThe reference.\n\n| Example |\n| --- |\n| Prefix(\\`http://example.org\\`) |'
+		);
 		await fs.writeFile(
 			path.join(content, 'intro.md'),
 			'---\nslug: begin\ndescription: "Read <b>this</b> first."\n---\n# Getting Started'
@@ -139,8 +142,13 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			'---\ntitle: Handbuch\n---\n<script setup>throw Error("UNSAFE")</script>\n\n<Home />'
 		);
 		await fs.writeFile(path.join(content, 'de/start.md'), '# Erste Schritte\n\nStarten Sie hier.');
+		await runNode([cli, 'check'], { cwd });
 		await runNode([cli, 'build', '--base', '/book', '--strict'], { cwd });
 		const read = (file) => fs.readFile(path.join(cwd, 'build', file), 'utf8');
+		assert.match(
+			await read('content/api.html'),
+			/Prefix\(`<a href="http:\/\/example.org"[^>]*>http:\/\/example.org<\/a>`\)/
+		);
 		const root = await read('index.html');
 		assert.match(root, /<title>Manual<\/title>/);
 		assert.match(root, /class="ms-start" href="\/book\/content\/begin"/);

@@ -121,6 +121,15 @@ function reference(src, prefix, tokenize, refs) {
 class DocsTokenizer extends Tokenizer {
 	refs = new Map();
 
+	url(src) {
+		const token = super.url(src);
+		if (!token) return;
+		// GFM can swallow a closing escaped backtick into a bare URL. Let
+		// Marked handle its own trailing punctuation and the separate escape.
+		const end = token.raw.indexOf('\\`');
+		return end < 0 ? token : super.url(token.raw.slice(0, end));
+	}
+
 	link(src) {
 		return (
 			super.link(src) ??

@@ -101,6 +101,29 @@ test('rewrites local resource URLs and strips unsafe HTML attributes', async () 
 	assert.match(html, /loading="lazy"/);
 });
 
+test('keeps escaped backticks outside bare URLs in table examples and prose', async () => {
+	const html = await renderMarkdownContent(
+		[
+			'| Rule | Example |',
+			'| --- | --- |',
+			'| Prefix | Prefix(\\`referrer\\`, \\`http://example.com\\`) |',
+			'',
+			'See \\`https://example.org/a_(b)?q=1#part\\`, then \\`www.example.org\\`.',
+			'',
+			'`https://code.example.org` [Literal](https://example.org/%5C%60)'
+		].join('\n'),
+		testPage
+	);
+	assert.match(
+		html,
+		/Prefix\(`referrer`, `<a href="http:\/\/example.com"[^>]*>http:\/\/example.com<\/a>`\)/
+	);
+	assert.match(html, /href="https:\/\/example.org\/a_\(b\)\?q=1#part"[^>]*>[^<]+<\/a>`,/);
+	assert.match(html, /`<a href="http:\/\/www.example.org"[^>]*>www.example.org<\/a>`\./);
+	assert.match(html, /<code>https:\/\/code.example.org<\/code>/);
+	assert.match(html, /href="https:\/\/example.org\/%5C%60"/);
+});
+
 test('renders labeled code groups with highlighting, fallback labels and literal delimiters', async () => {
 	const html = await renderMarkdownContent(
 		[
