@@ -71,6 +71,112 @@ test('reports broken anchors, links to drafts, missing files and private assets'
 	assert.doesNotMatch(JSON.stringify(manifest), /Invisible/);
 });
 
+test('live preview marks unresolved resources without changing validation, assets or search', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Manual {#ms-unresolved-1}',
+			'[**Missing**](lost.md) [PDF](missing.pdf) [Other](guide.md#gone) [Here](#gone) [Again](#gone)',
+			'<a id="bookmark" name="legacy" href="draft.md" target="_blank">Draft</a>',
+			'<img src="absent.png" alt="&lt;img src=x onerror=alert(1)&gt;" width="10">',
+			'<a href="missing&quot;&gt;&lt;script&gt;bad&lt;/script&gt;">Unsafe</a>',
+			'[![Nested](missing.png)](guide.md) ![](fallback.png) ![](empty.png)',
+			'[Hugo]({{< relref "guide#old" >}}) [Source](example.js) [Alias](#invalid)',
+			'[Guide](guide.md#guide) [Jump](#legacy) ![Visible](ok.png) [Web](https://example.org)',
+			'[Mapped](remote.md) [Fixed](#previous) [Word](#ms-unresolved-1-)'
+		].join('\n\n'),
+		'guide.md': '# Guide',
+		'draft.md': '---\ndraft: true\n---\n# Hidden text',
+		'example.js': 'secret()',
+		'ok.png': 'image'
+	});
+	options.config = {
+		fallbackImageAlts: { 'index.md': { 'fallback.png': 'Diagram' } },
+		externalLinks: { 'remote.md': 'https://example.org/page' },
+		fragmentAliases: {
+			'index.md#invalid': 'draft.md#secret',
+			'index.md#previous': 'guide.md#guide'
+		}
+	};
+	const normal = await compileDocs(options);
+	const preview = await compileDocs({ ...options, preview: true });
+	for (const key of ['errors', 'warnings', 'linkWarnings', 'assets', 'manifest'])
+		assert.deepEqual(preview[key], normal[key]);
+	assert.equal(normal.unresolved.size, 0);
+	assert.doesNotMatch(normal.html.get('/'), /data-ms-unresolved/);
+	assert.equal(preview.unresolved.size, 1);
+	const { source, issues } = preview.unresolved.get('/');
+	assert.equal(source, 'index.md');
+	assert.equal(issues.filter((issue) => issue.url === '#gone').length, 2);
+	assert.equal(issues.filter((issue) => issue.severity === 'error').length, normal.errors.length);
+	assert.equal(issues[0].id, 'ms-unresolved-1-');
+	assert.equal(issues.at(-1).url, '#ms-unresolved-1-');
+	assert.deepEqual([...preview.assets.keys()], ['ok.png']);
+	const page = preview.html.get('/');
+	const nodes = parseDocument(page).children;
+	const markers = findAll((node) => node.attribs['data-ms-unresolved'], nodes);
+	assert.deepEqual(
+		markers.map((node) => node.attribs.id),
+		issues.map((issue) => issue.id)
+	);
+	assert.equal(new Set(markers.map((node) => node.attribs.id)).size, markers.length);
+	assert.equal(markers[0].children[0].name, 'strong');
+	assert.match(page, /name="legacy"[^>]+id="bookmark"/);
+	assert.doesNotMatch(page, /<script|<img src=x|Hidden text|secret\(|draft.md#secret/);
+	assert.equal(findAll((tag) => tag.name === 'img', nodes).length, 1);
+	assert.match(page, /src="\/manual\/content\/ok.png"/);
+	assert.deepEqual(
+		findAll((node) => node.attribs.href, nodes).map((node) => node.attribs.href),
+		[
+			'/manual/content/guide',
+			'/manual/content/guide',
+			'/manual/content/guide#guide',
+			'#legacy',
+			'https://example.org',
+			'https://example.org/page',
+			'/manual/content/guide#guide'
+		]
+	);
+	const images = markers.filter((tag) => tag.attribs['data-ms-unresolved'] === 'image');
+	assert.equal(images.length, 4);
+	assert.match(innerText(images[0]), /<img src=x onerror=alert\(1\)>/);
+	assert.match(innerText(images[2]), /Missing image.*Diagram/);
+	assert.match(innerText(images[3]), /Missing image.*empty.png/);
+	assert.doesNotMatch(
+		JSON.stringify(preview.manifest.searchIndex),
+		/target not found|Missing image/
+	);
+});
+
+test('live preview reuses marked pages and follows additions, renames and deletions', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Home\n\n[Setup](topic.md#setup) ![Logo](logo.png)',
+		'other.md': '# Other'
+	});
+	const compile = createDocsCompiler({ ...options, preview: true });
+	const topic = path.join(options.rootDir, 'docs/topic.md');
+	const image = path.join(options.rootDir, 'docs/logo.png');
+	const start = await compile();
+	assert.equal(start.unresolved.get('/').issues.length, 2);
+	assert.equal((await compile()).stats.rendered, 0);
+	await fs.writeFile(topic, '# Topic');
+	const partial = await compile([topic]);
+	assert.match(partial.html.get('/'), /heading link target not found/);
+	assert.doesNotMatch(partial.html.get('/'), /href=/);
+	await fs.writeFile(topic, '# Topic\n\n## Setup');
+	await fs.writeFile(image, 'logo');
+	const fixed = await compile([topic, image]);
+	assert.equal(fixed.unresolved.size, 0);
+	assert.equal(fixed.stats.parsed, 1);
+	assert.equal(fixed.stats.rendered, 2);
+	assert.deepEqual(fixed.html, (await compileDocs(options)).html);
+	await fs.unlink(topic);
+	await fs.unlink(image);
+	const removed = await compile([topic, image]);
+	assert.deepEqual(removed.html, start.html);
+	assert.deepEqual(removed.unresolved, start.unresolved);
+	assert.equal(removed.assets.size, 0);
+});
+
 test('keeps content checks separate from broken navigation', async (t) => {
 	const options = await fixture(t, {
 		'README.md':

@@ -3,6 +3,7 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { afterNavigate, beforeNavigate } from '$app/navigation';
 	import BaseAnchor from '#lib/shared/BaseAnchor.svelte';
+	import PreviewIssues from '#lib/shared/PreviewIssues.svelte';
 	import { siteName } from '#lib/site-config.js';
 	import '#lib/markdown/blocks.css';
 	import { enhanceTabs } from '#lib/markdown/tabs.js';
@@ -103,6 +104,10 @@
 			{/if}
 		{/each}
 	</nav>
+
+	{#if import.meta.env.DEV && data.preview}
+		<PreviewIssues report={data.preview} />
+	{/if}
 
 	<section class="page-content" bind:this={article}>
 		<!-- eslint-disable-next-line svelte/no-at-html-tags -- Markdown HTML is sanitized in +page.server.js before rendering. -->

@@ -14,7 +14,17 @@ npx mark-static dev ./docs
 
 Open the local URL printed by the CLI. Edit a Markdown file to reload the preview. The CLI runs the packaged SvelteKit application in a temporary directory. It leaves the source folder and project files untouched. Stop the preview with Ctrl+C.
 
+You can also run `npx mark-static preview ./docs` for the same live preview. Without a directory, `npx mark-static preview` serves the last production build.
+
 During development, the compiler caches Markdown and rendered pages in memory. An edit updates navigation and search, checks links against the new headings and routes, and reuses unchanged HTML. Changing a slug also updates pages linking to it. Only new or changed content assets need copying. Restarting the server or running a production build starts fresh.
+
+### Preview with unresolved links
+
+Start browsing before you finish the import. Missing local pages, files and headings keep their labels with a warning marker. Missing images show their alt text or file path. The preview skips requests to missing targets. Working links, images and search remain available.
+
+Open **Unresolved links and images** above the article to see the affected source file, build errors and warnings. Select a target to jump to its first occurrence, or follow a source filename to another affected page. Counts include repeated references. The report lists up to 20 targets on this page and 10 other pages with the most issues. It disappears when you resolve the last reference.
+
+Run `npx mark-static check ./docs` for the complete validation report or `npx mark-static import ./docs --guide` to review suggested repairs. The markers only appear during live preview. Missing pages, files, images and cross-page headings still stop a production build. Use `build --strict` to fail on warnings too.
 
 ## Import existing documentation
 

@@ -2,7 +2,7 @@ import { Marked, Renderer, Tokenizer } from 'marked';
 import { markedHighlight } from 'marked-highlight';
 import hljs from 'highlight.js';
 import { parseDocument } from 'htmlparser2';
-import { findAll, innerText, nextElementSibling, prepend } from 'domutils';
+import { appendChild, findAll, innerText, nextElementSibling, prepend } from 'domutils';
 import { render } from 'dom-serializer';
 import sanitizeHtml from 'sanitize-html';
 import GithubSlugger, { slug } from 'github-slugger';
@@ -327,6 +327,32 @@ function indexSections(document) {
 }
 
 const aliasMarker = parseDocument('<span class="ms-heading-alias"></span>').children[0];
+const previewNote = parseDocument('<span class="sr-only"> </span>').children[0];
+
+function markUnresolved(node, original, { reason, href, id }) {
+	const { name, alt } = node.attribs;
+	const image = node.name === 'img';
+	const description = reason + ': ' + original;
+	if (href) node.attribs.href = href;
+	else {
+		// Preserve named destinations and formatted children. Discard src,
+		// href and the original element's other navigation/image attributes.
+		node.name = name ? 'a' : 'span';
+		node.attribs = {};
+		if (name) node.attribs.name = name;
+		node.attribs.tabindex = '-1';
+	}
+	node.attribs.id = id;
+	node.attribs['data-ms-unresolved'] = image ? 'image' : 'link';
+	node.attribs.title = description;
+	// Put user text into DOM nodes so the serializer escapes it exactly once.
+	const note = previewNote.cloneNode(true);
+	if (image || !node.children.length) {
+		delete note.attribs.class;
+		note.children[0].data = image ? 'Missing image — ' + (alt?.trim() || original) : original;
+	} else note.children[0].data = ' (' + description + ')';
+	appendChild(node, note);
+}
 
 // Other generators turn punctuation into separators (vi.fn → vi-fn) and
 // strip leading dashes from CLI options. Only alias a unique, visible heading.
@@ -413,7 +439,9 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes) {
 				const { key, attribs, url: original } = resources[i];
 				if (key === 'src' && !attribs.alt?.trim() && fallbackAlts?.has(original))
 					attribs.alt = fallbackAlts.get(original);
-				if (url === null) {
+				if (url?.reason) {
+					markUnresolved(links[i], original, url);
+				} else if (url === null) {
 					// Keep the text and any anchor destination without a dead hyperlink.
 					delete attribs.href;
 					if (!attribs.name) links[i].name = 'span';

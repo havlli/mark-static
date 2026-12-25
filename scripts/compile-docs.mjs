@@ -290,7 +290,9 @@ function resolveAlias(context, page, target, key, suffix) {
 		sourceOf(page),
 		key
 	);
-	return null;
+	return context.preview
+		? { reason: 'Invalid fragment alias', severity: 'error', href: null }
+		: null;
 }
 
 export function repositoryDirectory(contentRoot, setting) {
@@ -402,10 +404,16 @@ function resolveResource(context, page, url, key, label, shortcode) {
 	const route = absolute
 		? '/' + file
 		: path.posix.resolve(landing ? page.route : path.posix.dirname(page.route), pathname);
-	const issue = (kind, message, target) =>
-		context.report('error', kind, `${source}: ${message}: ${url}`, source, target, hash);
-	const warn = (kind, message, target) =>
-		context.report('linkWarning', kind, `${source}: ${message}: ${url}`, source, target, hash);
+	// Validation is identical in both modes. Only a live preview replaces a
+	// broken destination with a marker. Keep intentional page fallbacks usable.
+	function issue(kind, reason, target, fallback = null) {
+		context.report('error', kind, `${source}: ${reason}: ${url}`, source, target, hash);
+		return context.preview ? { reason, severity: 'error', href: null } : fallback;
+	}
+	function warn(kind, reason, target, href = null) {
+		context.report('linkWarning', kind, `${source}: ${reason}: ${url}`, source, target, hash);
+		return context.preview ? { reason, severity: 'warning', href } : href;
+	}
 
 	if (key === 'href') {
 		let target = raw ? sources.get(file) : page;
@@ -469,15 +477,22 @@ function resolveResource(context, page, url, key, label, shortcode) {
 					label,
 					headings: prepared.headings
 				});
-			if (!id && !raw) {
-				warn('heading', 'heading link target not found, removed link', sourceOf(target));
-				return null;
-			}
-			if (!id && shortcode) {
-				warn('heading', 'Hugo reference section not found, linked to the page', sourceOf(target));
-				return destination + suffix.split('#')[0];
-			}
-			if (!id) issue('heading', 'heading link target not found', sourceOf(target));
+			if (!id && !raw)
+				return warn('heading', 'heading link target not found, removed link', sourceOf(target));
+			if (!id && shortcode)
+				return warn(
+					'heading',
+					'Hugo reference section not found, linked to the page',
+					sourceOf(target),
+					destination + suffix.split('#')[0]
+				);
+			if (!id)
+				return issue(
+					'heading',
+					'heading link target not found',
+					sourceOf(target),
+					destination + suffix
+				);
 			return destination + suffix;
 		}
 		if (/\.mdx?$/i.test(asset) && !asset.startsWith('../') && !isPublicFile(contentRoot, asset)) {
@@ -510,12 +525,11 @@ function resolveResource(context, page, url, key, label, shortcode) {
 		const mapped = context.repositoryLinks.get(file);
 		if (mapped && !/\.mdx?$/i.test(file)) {
 			if (context.repository) return repositoryLink(context.repository, mapped, suffix);
-			issue(
+			return issue(
 				'repository',
 				'repositoryLinks requires a GitHub site.repositoryUrl',
 				'site.repositoryUrl'
 			);
-			return null;
 		}
 		// Prefer a real local destination over a bare reference label written as (label).
 		const reference = context.documentsByRoute.get(page.route).references[url.toLowerCase()];
@@ -531,12 +545,11 @@ function resolveResource(context, page, url, key, label, shortcode) {
 		const outside =
 			!absolute && file.startsWith('../') && /\.(?:md|markdown|[cm]?[jt]sx?)$/i.test(file);
 		if (example && !context.repositoryPath) {
-			warn(
+			return warn(
 				'repository',
 				'JavaScript source, removed link (set site.repositoryPath)',
 				'site.repositoryPath'
 			);
-			return null;
 		}
 		if (example || outside) {
 			const repoFile = context.repositoryPath
@@ -545,25 +558,21 @@ function resolveResource(context, page, url, key, label, shortcode) {
 			if (isPublicPath(repoFile)) {
 				if (context.repository) return repositoryLink(context.repository, repoFile, suffix);
 				const reason = example ? 'JavaScript source' : 'outside the documentation folder';
-				warn(
+				return warn(
 					'repository',
 					reason + ', removed link (set site.repositoryUrl)',
 					'site.repositoryUrl'
 				);
-				return null;
 			}
 		}
 	}
 
 	if (!isDraftPath(context, asset))
 		context.onMissing?.({ key, file, asset, absolute, url, source, hash, label });
-	if (shortcode && absolute && !isDraftPath(context, asset)) {
-		warn('link', 'Hugo reference outside the imported site, removed link', file);
-		return null;
-	}
-	if (key === 'src') issue('image', 'Image target not found', asset);
-	else issue('link', 'link target not found', file);
-	return url;
+	if (shortcode && absolute && !isDraftPath(context, asset))
+		return warn('link', 'Hugo reference outside the imported site, removed link', file);
+	if (key === 'src') return issue('image', 'Image target not found', asset, url);
+	return issue('link', 'link target not found', file, url);
 }
 
 // A dev server owns one cache. Invalidate the parent listing for additions
@@ -690,6 +699,7 @@ export async function compileDocs(options, cache) {
 	}
 	const context = {
 		...indexPages(manifest.pages, draftPaths, documentsByRoute),
+		preview: options.preview,
 		draftPaths,
 		basePath: options.basePath || '',
 		contentRoot,
@@ -715,7 +725,9 @@ export async function compileDocs(options, cache) {
 		for (const file of files) context.redirects.set('/' + file, targets);
 	}
 	const html = new Map();
+	const unresolved = new Map();
 	const includePrefixes = new Set();
+	const companionFiles = new Set();
 	const missingRoots = new Map();
 	const imageAlts = fallbackImageAlts(options.config?.fallbackImageAlts);
 	for (const page of manifest.pages) {
@@ -739,8 +751,10 @@ export async function compileDocs(options, cache) {
 				if (!missingRoots.has(prefix)) missingRoots.set(prefix, new Set());
 				for (const file of paths) missingRoots.get(prefix).add(file);
 			}
-			for (const { prefix } of result.includes.files.values())
+			for (const { prefix, absolute, included } of result.includes.files.values()) {
 				if (prefix) includePrefixes.add(prefix);
+				if (prefix && included) companionFiles.add(absolute);
+			}
 			for (const issue of result.includes.errors) report('error', 'include', issue, source);
 			for (const issue of result.includes.warnings) report('linkWarning', 'include', issue, source);
 		}
@@ -791,10 +805,24 @@ export async function compileDocs(options, cache) {
 			}
 		}
 		const alts = imageAlts.get(source);
-		const urls = result.resources.map(({ url, key, attribs, label, shortcode }) => {
+		const urls = result.resources.map(({ url, key, attribs, label, shortcode }, i) => {
 			if (key === 'src' && !attribs.alt?.trim() && !alts?.has(url))
 				report('warning', 'alt', `${source}: image is missing alt text: ${url}`, source);
-			return resolveResource(context, page, url, key, label, shortcode);
+			const resolved = resolveResource(context, page, url, key, label, shortcode);
+			if (!resolved?.reason) return resolved;
+			if (!unresolved.has(page.route)) unresolved.set(page.route, { source, issues: [] });
+			const { reason, severity, href } = resolved;
+			// Jump to a marker without claiming any real anchor or validating
+			// another broken link against a preview-only ID.
+			let id = attribs.id;
+			if (!id) {
+				id = 'ms-unresolved-' + (i + 1);
+				while (result.anchors.has(id) || result.aliases.has(id)) id += '-';
+			}
+			unresolved.get(page.route).issues.push({ url, reason, severity, id });
+			// Preserve the cached rendering when the same resource is still missing.
+			const previous = result.urls?.[i];
+			return previous?.reason === reason && previous.href === href ? previous : { ...resolved, id };
 		});
 		if (!result.urls || urls.some((url, i) => url !== result.urls[i])) {
 			// Cache HTML and link metadata, not a DOM for every page. Recreate
@@ -829,7 +857,9 @@ export async function compileDocs(options, cache) {
 	warnings.push(...linkWarnings);
 	return {
 		manifest,
+		unresolved,
 		includePrefixes,
+		companionFiles,
 		html,
 		redirects,
 		assets: context.assets,

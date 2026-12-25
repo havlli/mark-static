@@ -9,6 +9,8 @@ const packageRoot = path.resolve(import.meta.dirname, '..');
 const marker = '.mark-static-build';
 const importHint =
 	'Run mark-static import --guide on this directory to review issues and suggested repairs.';
+const previewHint =
+	'Run mark-static dev on the same directory to preview the docs while fixing these issues.';
 
 async function checkOutput(output, content) {
 	const stat = await fs.lstat(output).catch((error) => {
@@ -117,7 +119,8 @@ export async function runSite(command, args) {
 	}
 	const project = await loadProject(values, positionals[0]);
 	const { content, root, config } = project;
-	if (project.detected && command !== 'preview') {
+	const serveBuild = command === 'preview' && !values.legacy && !positionals.length;
+	if (project.detected && !serveBuild) {
 		const hints = [...project.detected.frameworks, config.site.repositoryUrl];
 		if (config.imageRoot) hints.push('imageRoot ' + config.imageRoot);
 		if (config.includeRoots)
@@ -145,7 +148,10 @@ export async function runSite(command, args) {
 			config,
 			includeDrafts: values['include-drafts']
 		});
-		if (project.detected && (errors.length || warnings.length)) console.error(importHint);
+		if (errors.length || warnings.length) {
+			console.error(previewHint);
+			if (project.detected) console.error(importHint);
+		}
 		assertValid([...errors, ...warnings]);
 		console.log(`Checked ${manifest.pages.length} documentation pages.`);
 		return;
@@ -157,7 +163,7 @@ export async function runSite(command, args) {
 		throw new Error('Expected a valid --port number.');
 	const base = normalizeBase(values.base ?? process.env.BASE_PATH ?? config.site.basePath);
 
-	if (command === 'preview' && !values.legacy) {
+	if (serveBuild) {
 		const { preview } = await import('vite');
 		const server = await preview({
 			configFile: false,
@@ -200,6 +206,7 @@ export async function runSite(command, args) {
 			});
 		}
 	} catch (error) {
+		if (build && /documentation issue/.test(error.message)) console.error(previewHint);
 		if (project.detected && /documentation issue|No Markdown content pages/.test(error.message))
 			console.error(importHint);
 		throw error;

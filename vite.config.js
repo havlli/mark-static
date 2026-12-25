@@ -20,6 +20,7 @@ export default defineConfig(({ command, isPreview }) => {
 				contentDir: process.env.MARK_STATIC_SOURCE ?? siteConfig.content?.dir ?? 'static/content',
 				excludeDir: process.env.MARK_STATIC_OUTPUT,
 				basePath: base,
+				preview: command === 'serve' && !isPreview,
 				build: command === 'build'
 			}),
 			tailwindcss(),

@@ -118,6 +118,9 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		nodeModulesLinkType
 	);
 	const cli = path.join(packageDir, 'scripts/create-site.mjs');
+	await t.test('previews unresolved links live and keeps the previous build separate', async () => {
+		await exerciseSourcePreview(cli, fixture);
+	});
 	await t.test('renders an existing Markdown folder without a scaffold', async () => {
 		await exerciseManagedSite(cli, fixture);
 	});
@@ -477,8 +480,11 @@ async function exerciseManagedSite(cli, fixture) {
 	for (const file of await fs.readdir(output, { recursive: true })) {
 		assert.doesNotMatch(file, /(\.md$|private\.png|draft\.html)/);
 		if (file.endsWith('.js')) assert.doesNotMatch(await read(file), /uniqueSearchOption/);
-		if (/\.(html|js|json)$/.test(file))
-			assert.doesNotMatch(await read(file), /HIDDEN_DRAFT_MARKER|PRIVATE_IMAGE_MARKER/);
+		if (/\.(html|js|json|css)$/.test(file))
+			assert.doesNotMatch(
+				await read(file),
+				/HIDDEN_DRAFT_MARKER|PRIVATE_IMAGE_MARKER|data-ms-unresolved|Unresolved links and images/
+			);
 	}
 	const reference = path.join(docs, 'reference.md');
 	await fs.writeFile(reference, '# Reference\n\n## Renamed');
@@ -495,6 +501,7 @@ async function exerciseManagedSite(cli, fixture) {
 	assert.match(stderr, /Warning: reference.md:.*README.md/);
 	const imported = await read('content/reference.html');
 	assert.match(imported, /<span>Stale<\/span> <span>Outside<\/span>/);
+	assert.doesNotMatch(imported, /Unresolved links and images|data-ms-unresolved/);
 	assert.doesNotMatch(imported, /href="(#old|\.\.\/README.md)"/);
 	await fs.writeFile(reference, files['reference.md']);
 	assert.deepEqual((await fs.readdir(cwd)).sort(), ['docs', 'site']);
@@ -575,8 +582,8 @@ async function exerciseManagedSite(cli, fixture) {
 	assert.equal(await exists(path.join(output, 'content/reference.html')), false);
 }
 
-async function exerciseDevServer(cli, cwd, reference, header) {
-	const child = spawn(process.execPath, [cli, 'dev', '--port', '0', '--host', '127.0.0.1'], {
+async function withServer(cli, cwd, args, verify) {
+	const child = spawn(process.execPath, [cli, ...args, '--port', '0', '--host', '127.0.0.1'], {
 		cwd,
 		env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' }
 	});
@@ -584,9 +591,6 @@ async function exerciseDevServer(cli, cwd, reference, header) {
 	child.stdout.on('data', (chunk) => (logs += chunk));
 	child.stderr.on('data', (chunk) => (logs += chunk));
 	const exit = once(child, 'exit');
-	const original = await fs.readFile(reference, 'utf8');
-	const component = await fs.readFile(header, 'utf8');
-	const diagram = path.join(cwd, 'docs/guides/diagram.png');
 	try {
 		const deadline = Date.now() + 60000;
 		while (!logs.includes('http://127.0.0.1:') && child.exitCode === null && Date.now() < deadline)
@@ -595,32 +599,127 @@ async function exerciseDevServer(cli, cwd, reference, header) {
 		assert.ok(base, logs);
 		const request = (route) =>
 			globalThis.fetch(base + route, { signal: globalThis.AbortSignal.timeout(20000) });
-		const home = await (await request('/')).text();
-		assert.match(home, /<h1 id="manual">Manual/);
-		assert.match(home, /Portal for Our Manual/);
-		assert.match(home, /data-ms-theme="mono"/);
-		assert.match(await (await request('/old-home/?query=1')).text(), /rel="canonical" href="\/"/);
-		assert.equal((await request('/content/draft.md')).status, 404);
-		assert.equal((await request('/content/reference.md')).status, 404);
-		assert.equal(await (await request('/content/guides/diagram.png')).text(), 'diagram');
-		await fs.appendFile(reference, '\n\nReloaded document');
 		async function waitFor(route, expected) {
 			for (let attempt = 0; attempt < 50; attempt++) {
 				await delay(200);
-				if ((await (await request(route)).text()).includes(expected)) return;
+				const html = await (await request(route)).text();
+				if (html.includes(expected)) return html;
 			}
 			assert.fail(`Missing ${expected} at ${route}\n${logs}`);
 		}
-		await waitFor('/content/reference', 'Reloaded document');
-		await fs.writeFile(diagram, 'new image');
-		await waitFor('/content/guides/diagram.png', 'new image');
-		await fs.writeFile(header, component.replace('Portal for', 'Edited header for'));
-		await waitFor('/', 'Edited header for Our Manual');
+
+		await verify(request, waitFor, () => logs);
 	} finally {
 		child.kill('SIGTERM');
 		await exit;
+	}
+}
+
+async function exerciseDevServer(cli, cwd, reference, header) {
+	const original = await fs.readFile(reference, 'utf8');
+	const component = await fs.readFile(header, 'utf8');
+	const diagram = path.join(cwd, 'docs/guides/diagram.png');
+
+	try {
+		await withServer(cli, cwd, ['dev'], async (request, waitFor) => {
+			const home = await (await request('/')).text();
+			assert.match(home, /<h1 id="manual">Manual/);
+			assert.match(home, /Portal for Our Manual/);
+			assert.match(home, /data-ms-theme="mono"/);
+			assert.match(await (await request('/old-home/?query=1')).text(), /rel="canonical" href="\/"/);
+			assert.equal((await request('/content/draft.md')).status, 404);
+			assert.equal((await request('/content/reference.md')).status, 404);
+			assert.equal(await (await request('/content/guides/diagram.png')).text(), 'diagram');
+			await fs.appendFile(reference, '\n\nReloaded document');
+			await waitFor('/content/reference', 'Reloaded document');
+			await fs.writeFile(diagram, 'new image');
+			await waitFor('/content/guides/diagram.png', 'new image');
+			await fs.writeFile(header, component.replace('Portal for', 'Edited header for'));
+			await waitFor('/', 'Edited header for Our Manual');
+			await fs.writeFile(reference, '# Reference');
+			const broken = await waitFor('/content/guides/getting-started', 'data-ms-unresolved="link"');
+			assert.match(broken, /heading link target not found/);
+			assert.doesNotMatch(broken, /href="\/content\/reference#options"/);
+			await fs.writeFile(reference, original);
+			const restored = await waitFor(
+				'/content/guides/getting-started',
+				'href="/content/reference#options"'
+			);
+			assert.doesNotMatch(restored, /data-ms-unresolved="|Unresolved links and images/);
+		});
+	} finally {
 		await fs.writeFile(reference, original);
 		await fs.writeFile(header, component);
 		await fs.writeFile(diagram, 'diagram');
 	}
+}
+
+async function exerciseSourcePreview(cli, fixture) {
+	const cwd = path.join(fixture, 'source preview');
+	const folder = path.join(cwd, 'handbook');
+	await fs.mkdir(folder, { recursive: true });
+	await fs.mkdir(path.join(cwd, 'build'));
+	await fs.writeFile(path.join(cwd, 'build/index.html'), 'Last good build');
+	await fs.writeFile(path.join(cwd, 'markstatic.config.js'), 'throw Error("must skip config")');
+	const home =
+		'# Home\n\n[One](missing.md) [Two](missing.md) ![Diagram](absent.png) [More](more.md)';
+	await fs.writeFile(path.join(folder, 'index.md'), home);
+	const more = path.join(folder, 'more.md');
+	await fs.writeFile(more, '# More\n\n[Old](#gone) [Back](index.md)');
+	await withServer(
+		cli,
+		cwd,
+		['preview', 'handbook', '--no-config'],
+		async (request, waitFor, logs) => {
+			const page = await (await request('/')).text();
+			assert.match(page, /Unresolved links and images/);
+			assert.match(page, /3 on this page · 4 in total/);
+			assert.match(page, /href="#ms-unresolved-1"/);
+			assert.match(page, /id="ms-unresolved-1"/);
+			assert.match(page, /× 2/);
+			assert.match(page, /Missing image.*Diagram/);
+			assert.doesNotMatch(page, /href="missing.md"|src="absent.png"|source preview\/handbook/);
+			assert.match(page, /mark-static import --guide/);
+			assert.match(logs(), /Live preview · 3 errors · 1 warning/);
+			const other = await (await request('/content/more')).text();
+			assert.match(other, /1 on this page · 4 in total/);
+			assert.match(other, /heading link target not found/);
+			assert.doesNotMatch(other, /href="#gone"|absent.png/);
+			await fs.writeFile(path.join(folder, 'missing.md'), '# Found');
+			await fs.writeFile(path.join(folder, 'absent.png'), 'diagram');
+			await fs.writeFile(more, '# More\n\n[Old](#gone) [Back](index.md)\n\n## Gone');
+			const fixed = await waitFor('/content/more', 'href="#gone"');
+			assert.doesNotMatch(fixed, /Unresolved links and images/);
+			const updated = await (await request('/')).text();
+			assert.doesNotMatch(updated, /Unresolved links and images|data-ms-unresolved="/);
+			assert.match(updated, /href="\/content\/missing"/);
+			assert.match(updated, /src="\/content\/absent.png"/);
+			assert.equal(await (await request('/content/absent.png')).text(), 'diagram');
+			assert.match(logs(), /All link and include issues resolved/);
+			const links = Array.from({ length: 24 }, (_, i) => `[Item](lost-${i}.md)`);
+			await fs.writeFile(more, '# More\n\n' + links.join(' '));
+			const large = await waitFor('/content/more', '24 on this page');
+			assert.match(large, /Showing 20 of 24 targets/);
+			assert.equal(large.match(/data-ms-unresolved="link"/g)?.length, 24);
+			assert.match(logs(), /19 more/);
+			assert.doesNotMatch(logs(), /lost-23\.md/);
+			const index = path.join(folder, 'index.md');
+			await fs.writeFile(index, '---\ntitle: Demo\n---\n<Home />');
+			const overview = await waitFor('/', 'class="ms-start"');
+			assert.match(overview, /24 in total/);
+			await fs.writeFile(more, '# Quick Start\n\nUpdated guide');
+			const next = await waitFor('/', 'class="ms-start" href="/content/more"');
+			assert.doesNotMatch(next, /Unresolved links and images/);
+			await fs.writeFile(index, home);
+			const restored = await waitFor('/', 'id="home"');
+			assert.doesNotMatch(restored, /class="ms-start"/);
+		}
+	);
+	assert.equal(await fs.readFile(path.join(folder, 'index.md'), 'utf8'), home);
+	// A bare preview always serves the existing output, even with bad sources.
+	await fs.mkdir(path.join(cwd, 'docs'));
+	await fs.writeFile(path.join(cwd, 'docs/index.md'), '# Edited\n\n[Bad](lost.md)');
+	await withServer(cli, cwd, ['preview', '--no-config'], async (request) => {
+		assert.equal(await (await request('/')).text(), 'Last good build');
+	});
 }

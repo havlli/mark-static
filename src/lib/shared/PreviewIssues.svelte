@@ -1,0 +1,97 @@
+<script>
+	import BaseAnchor from './BaseAnchor.svelte';
+
+	let { report } = $props();
+</script>
+
+<!-- Include the marker styles only on pages that show the live report. -->
+<svelte:head>
+	<style>
+		.ms-preview-issues {
+			overflow-wrap: anywhere;
+		}
+
+		.ms-preview-issues summary:focus-visible {
+			outline: 2px solid var(--ms-focus-ring);
+			outline-offset: 3px;
+		}
+
+		.page-content [data-ms-unresolved] {
+			color: var(--ms-text);
+			background: color-mix(in srgb, #f59e0b 16%, var(--ms-surface));
+			border-bottom: 2px dotted #d98b0a;
+			overflow-wrap: anywhere;
+		}
+
+		.page-content [data-ms-unresolved]:target {
+			outline: 2px solid var(--ms-focus-ring);
+			outline-offset: 3px;
+			scroll-margin-top: 6rem;
+		}
+
+		.page-content [data-ms-unresolved='link']::after {
+			content: ' ⚠';
+		}
+
+		.page-content [data-ms-unresolved='image'] {
+			display: inline-block;
+			border: 1px dashed #d98b0a;
+			border-radius: var(--ms-radius-md);
+			padding: 0.4em 0.75em;
+			margin: 0;
+			max-width: 100%;
+		}
+	</style>
+</svelte:head>
+
+<details
+	lang="en"
+	dir="ltr"
+	class="ms-preview-issues my-4 rounded-lg border border-amber-500/60 bg-amber-500/10 px-4 py-3 text-left text-sm"
+>
+	<summary class="cursor-pointer font-semibold">
+		Unresolved links and images
+		<span class="font-normal"> · {report.count} on this page · {report.total} in total</span>
+	</summary>
+	{#if report.count}
+		<p class="mt-3 font-semibold"><bdi>{report.source}</bdi></p>
+		<ul class="mt-1 space-y-1">
+			{#each report.targets as issue (issue.id)}
+				<li>
+					<span class="font-semibold">
+						{issue.severity === 'error' ? 'Build error' : 'Warning'}
+					</span>
+					·
+					<a href={'#' + encodeURIComponent(issue.id)} class="underline underline-offset-2">
+						<code><bdi>{issue.url}</bdi></code>
+					</a>
+					{#if issue.count > 1}<span>× {issue.count}</span>{/if}
+					<span class="block">{issue.reason}</span>
+				</li>
+			{/each}
+		</ul>
+		{#if report.targetCount > report.targets.length}
+			<p>Showing {report.targets.length} of {report.targetCount} targets.</p>
+		{/if}
+	{/if}
+	{#if report.otherCount}
+		<p class="mt-3 font-semibold">Other affected pages ({report.otherCount})</p>
+		<ul class="mt-1">
+			{#each report.others as page (page.route)}
+				<li>
+					<BaseAnchor target={page.route} classes="underline underline-offset-2">
+						<bdi>{page.source}</bdi>
+					</BaseAnchor>
+					· {page.count}
+				</li>
+			{/each}
+		</ul>
+		{#if report.otherCount > report.others.length}
+			<p>Showing the {report.others.length} pages with the most issues.</p>
+		{/if}
+	{/if}
+	<p class="mt-3">
+		Run <code>mark-static check</code> on this folder for the full list or
+		<code>mark-static import --guide</code> to review suggested repairs.
+	</p>
+</details>

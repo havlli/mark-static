@@ -62,6 +62,21 @@ async function stageSearch(rootDir, manifest, previous) {
 	return files;
 }
 
+function previewReport(errors, warnings) {
+	const issues = [...errors, ...warnings];
+	if (!issues.length) return '';
+	const count = (items, kind) => items.length + ' ' + kind + (items.length === 1 ? '' : 's');
+	const lines = [
+		`Live preview · ${count(errors, 'error')} · ${count(warnings, 'warning')}`,
+		...issues.slice(0, 5).map((text) => text.replace(/[\p{Cc}\p{Bidi_Control}]/gu, ' '))
+	];
+	if (issues.length > 5) lines.push(`… and ${issues.length - 5} more.`);
+	lines.push(
+		'Run mark-static check on this folder for all issues or mark-static import --guide to review repairs.'
+	);
+	return lines.join('\n');
+}
+
 export default function dataGenerator(options) {
 	const { rootDir, contentDir, config } = options;
 	const { site, theme, homepage, content } = config;
@@ -72,15 +87,21 @@ export default function dataGenerator(options) {
 	let searchFiles = new Set();
 	let modules;
 	let buildWarnings;
+	let lastReport = '';
 	let legacyPages = new Map();
 	async function refresh(changed = []) {
-		const { manifest, html, assets, redirects, errors, warnings, linkWarnings } =
+		const { manifest, html, assets, redirects, errors, warnings, linkWarnings, unresolved } =
 			await compile(changed);
 		if (options.build) {
 			assertValid(config.strict ? [...errors, ...warnings] : errors);
 			buildWarnings = linkWarnings;
-		} else {
-			for (const issue of [...errors, ...linkWarnings]) console.warn(issue);
+		} else if (options.preview) {
+			const report = previewReport(errors, linkWarnings);
+			if (report !== lastReport) {
+				if (report) console.warn(report);
+				else console.log('Live preview · All link and include issues resolved.');
+				lastReport = report;
+			}
 		}
 
 		const reset = await stageAssets(rootDir, contentRoot, assets, previous, changed);
@@ -107,7 +128,11 @@ export default function dataGenerator(options) {
 		modules = new Map([
 			['virtual:mark-static/config', 'export default ' + publicConfig + ';'],
 			[contentId, manifestModule(manifest)],
-			[pagesId, `export default new Map(${JSON.stringify([...html])});`]
+			[
+				pagesId,
+				`export default new Map(${JSON.stringify([...html])});
+export const unresolved = new Map(${JSON.stringify([...unresolved])});`
+			]
 		]);
 	}
 
