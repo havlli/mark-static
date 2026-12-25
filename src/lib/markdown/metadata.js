@@ -1,11 +1,23 @@
 import { innerText } from 'domutils';
 import matter from 'gray-matter';
 import { parseDocument } from 'htmlparser2';
-import { Marked } from 'marked';
+import { Marked, Tokenizer } from 'marked';
 import sanitizeHtml from 'sanitize-html';
 import { docsBlock } from './blocks.js';
 
 const markdownLexer = new Marked({ extensions: [docsBlock] });
+
+// Metadata and rendered headings need the same inline URL boundaries.
+export class MarkdownTokenizer extends Tokenizer {
+	url(src) {
+		const token = super.url(src);
+		if (!token) return;
+		// GFM can swallow a closing escaped backtick into a bare URL. Let
+		// Marked handle its own trailing punctuation and the separate escape.
+		const end = token.raw.indexOf('\\`');
+		return end < 0 ? token : super.url(token.raw.slice(0, end));
+	}
+}
 
 function quoteLabel(line, field, raw) {
 	const code = /^(`[^`]+`)(?:[ \t]+#.*)?$/.exec(raw.trimEnd());
@@ -241,7 +253,7 @@ export function extractMetadata(markdown, includes) {
 	const lexer = includes
 		? new Marked({ extensions: [docsBlock, includes.extension()] })
 		: markdownLexer;
-	const tokens = lexer.lexer(markdown);
+	const tokens = lexer.lexer(markdown, { ...lexer.defaults, tokenizer: new MarkdownTokenizer() });
 	const headings = includes ? flattenIncludes(tokens) : tokens;
 	return {
 		references: tokens.links,

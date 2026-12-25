@@ -407,6 +407,18 @@ test('keeps content checks separate from broken navigation', async (t) => {
 	assert.match(html.get('/'), /id="more-1"/);
 });
 
+test('keeps escaped URL delimiters identical in headings, navigation and search', async (t) => {
+	const options = await fixture(t, {
+		'guide.md': '# Visit \\`https://example.org\\`'
+	});
+	const { manifest, errors } = await compileDocs(options);
+	assert.deepEqual(errors, []);
+	const title = 'Visit `https://example.org`';
+	assert.equal(manifest.pages[0].headings[0].title, title);
+	assert.equal(manifest.navigation[0].title, title);
+	assert.equal(manifest.searchIndex[0].title, title);
+});
+
 test('uses HTML titles without repeating a shared banner in navigation and search', async (t) => {
 	const banner = '<h1 align="center">Tools &amp; <strong>Docs</strong></h1>';
 	const options = await fixture(t, {

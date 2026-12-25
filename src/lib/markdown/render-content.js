@@ -1,4 +1,4 @@
-import { Marked, Renderer, Tokenizer } from 'marked';
+import { Marked, Renderer } from 'marked';
 import { markedHighlight } from 'marked-highlight';
 import hljs from 'highlight.js';
 import { parseDocument } from 'htmlparser2';
@@ -6,7 +6,7 @@ import { appendChild, findAll, innerText, nextElementSibling, prepend } from 'do
 import { render } from 'dom-serializer';
 import sanitizeHtml from 'sanitize-html';
 import GithubSlugger, { slug } from 'github-slugger';
-import { headingTitle, parseMarkdown, splitHeading } from './metadata.js';
+import { headingTitle, MarkdownTokenizer, parseMarkdown, splitHeading } from './metadata.js';
 import { docsBlock, renderQuote } from './blocks.js';
 
 export function isExternalUrl(url) {
@@ -118,17 +118,8 @@ function reference(src, prefix, tokenize, refs) {
 	return token;
 }
 
-class DocsTokenizer extends Tokenizer {
+class DocsTokenizer extends MarkdownTokenizer {
 	refs = new Map();
-
-	url(src) {
-		const token = super.url(src);
-		if (!token) return;
-		// GFM can swallow a closing escaped backtick into a bare URL. Let
-		// Marked handle its own trailing punctuation and the separate escape.
-		const end = token.raw.indexOf('\\`');
-		return end < 0 ? token : super.url(token.raw.slice(0, end));
-	}
 
 	link(src) {
 		return (
