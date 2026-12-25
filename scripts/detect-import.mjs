@@ -1,5 +1,6 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { URL } from 'node:url';
 import { isPublicPath } from './compile-docs.mjs';
 
 export const relativeDir = (root, dir) => path.relative(root, dir).split(path.sep).join('/') || '.';
@@ -123,6 +124,7 @@ function frameworksAt(root, pkg, frameworks) {
 
 export function detectImport(content) {
 	const frameworks = new Set();
+	const homepages = new Set();
 	const parent = path.dirname(content);
 	if (directory(parent, 'website')) {
 		const website = path.join(parent, 'website');
@@ -137,6 +139,12 @@ export function detectImport(content) {
 	) {
 		const pkg = packageInfo(root);
 		frameworksAt(root, pkg, frameworks);
+		// A site-relative path can be mounted on a homepage at the domain
+		// root. A package page in a registry or repository is not a site root.
+		if (typeof pkg.homepage === 'string' && /^https:\/\/[\w.-]+\/?$/i.test(pkg.homepage)) {
+			const homepage = URL.parse(pkg.homepage);
+			if (homepage?.hostname.includes('.')) homepages.add(homepage.origin);
+		}
 		if (typeof pkg.name === 'string' && /^(?:@[\w.-]+\/)?[\w.-]+$/.test(pkg.name))
 			name ??= pkg.name;
 		const url = github(pkg.repository?.url ?? pkg.repository, true);
@@ -167,5 +175,6 @@ export function detectImport(content) {
 	if (local.length === 1) config.imageRoot = local[0];
 	// A package archive with repository.directory may be only a subtree.
 	const repositoryRoot = repository?.prefix ? undefined : repository?.root;
-	return { config, frameworks: [...frameworks], repositoryRoot, local };
+	const homepage = homepages.size === 1 ? [...homepages][0] : undefined;
+	return { config, frameworks: [...frameworks], repositoryRoot, local, homepage };
 }

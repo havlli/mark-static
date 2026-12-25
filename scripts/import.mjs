@@ -10,6 +10,7 @@ import {
 	resolveImageRoot
 } from './compile-docs.mjs';
 import { commonJSConfig, defaultDirectory, detectImport, relativeDir } from './detect-import.mjs';
+import { suggestExternalLinks } from './external-link-suggestions.mjs';
 import { configSource, resolveContent } from './project.mjs';
 import { isRedirectPath } from './redirects.mjs';
 
@@ -83,14 +84,29 @@ function addRedirects(redirects, source, redirectFrom, notes) {
 	}
 }
 
-export async function planImport(root, content, staticMdx = false) {
-	const { config, frameworks, repositoryRoot, local } = detectImport(content);
+// Keep only the unresolved links from the latest pass. A redirect or a
+// repository mapping discovered on the first pass may already fix a link.
+async function validateImport(options) {
+	const missing = [];
+	const compiled = await compileDocs({
+		...options,
+		onMissing(resource) {
+			if (resource.key === 'href') missing.push(resource);
+			options.onMissing?.(resource);
+		}
+	});
+	return { ...compiled, missing };
+}
+
+export async function planImport(root, content, staticMdx = false, acceptExternalLinks = false) {
+	const { config, frameworks, repositoryRoot, local, homepage } = detectImport(content);
 	// Only freeze a root into the generated config when published images use it.
 	delete config.imageRoot;
 	config.content = { dir: relativeDir(root, content) };
 	const notes = new Set();
 	if (staticMdx) config.staticMdx = true;
 	const images = new Set();
+	const hosted = new Set();
 	const titles = new Map(),
 		aliases = new Map(),
 		links = new Map(),
@@ -104,11 +120,14 @@ export async function planImport(root, content, staticMdx = false) {
 	};
 	// Collect evidence from the renderer, so code fences, drafts, removed HTML
 	// and links that already resolve cannot generate configuration.
-	let compiled = await compileDocs({
+	let compiled = await validateImport({
 		...options,
-		onPage({ source, untitled, title, redirectFrom }) {
+		onPage({ source, untitled, title, redirectFrom, resources }) {
 			if (untitled && title.trim()) titles.set(source, title[0].toUpperCase() + title.slice(1));
 			addRedirects(redirects, source, redirectFrom, notes);
+			for (const { key, url } of resources) {
+				if (key === 'href' && /^https:\/\//i.test(url)) hosted.add(url);
+			}
 		},
 		onMissing(resource) {
 			const { target, hash, headings, key, file, absolute, asset } = resource;
@@ -152,13 +171,26 @@ export async function planImport(root, content, staticMdx = false) {
 	// plan usable if an upstream redirect would overwrite a generated path.
 	if (titles.size || aliases.size || links.size || legacy.length || roots.length === 1) {
 		try {
-			compiled = await compileDocs(options);
+			compiled = await validateImport(options);
 		} catch (error) {
 			if (!config.redirects || !error.message.startsWith('Redirect conflicts')) throw error;
 			notes.add(error.message + '. Omitted redirect_from mappings. Review redirects manually.');
 			delete config.redirects;
-			compiled = await compileDocs(options);
+			compiled = await validateImport(options);
 		}
+	}
+	const externalLinkSuggestions = suggestExternalLinks(
+		content,
+		homepage,
+		hosted,
+		compiled.missing,
+		config.repositoryLinks
+	);
+	if (acceptExternalLinks && externalLinkSuggestions.length) {
+		config.externalLinks = Object.fromEntries(
+			externalLinkSuggestions.map(({ pattern, url }) => [pattern, url])
+		);
+		compiled = await compileDocs(options);
 	}
 	const { manifest, errors, warnings } = compiled;
 	if (errors.some((message) => message.includes('Image target not found')))
@@ -174,6 +206,7 @@ export async function planImport(root, content, staticMdx = false) {
 		frameworks,
 		pages: manifest.pages.length,
 		mdxFiles,
+		externalLinkSuggestions,
 		notes: [...notes],
 		errors,
 		warnings
@@ -188,6 +221,7 @@ export async function importDocs(args) {
 			write: { type: 'boolean' },
 			'dry-run': { type: 'boolean' },
 			json: { type: 'boolean' },
+			'accept-external-links': { type: 'boolean' },
 			'static-mdx': { type: 'boolean' }
 		}
 	});
@@ -197,7 +231,12 @@ export async function importDocs(args) {
 	const content = await resolveContent(
 		positionals[0] ? path.resolve(positionals[0]) : defaultDirectory(root)
 	);
-	const plan = await planImport(root, content, values['static-mdx']);
+	const plan = await planImport(
+		root,
+		content,
+		values['static-mdx'],
+		values['accept-external-links']
+	);
 	const source = configSource(plan.config, commonJSConfig(root));
 	if (values.write) {
 		await fs.writeFile(filename, source, { flag: 'wx' }).catch((error) => {
@@ -215,6 +254,26 @@ export async function importDocs(args) {
 	console.log(`Found ${count(plan.pages, 'documentation page')} in ${plan.config.content.dir}.`);
 	if (plan.frameworks.length) console.log('Detected ' + plan.frameworks.join(', ') + '.');
 	console.log('\n' + source);
+	if (plan.externalLinkSuggestions.length) {
+		console.log(
+			plan.config.externalLinks
+				? 'Included external links (remote pages have not been checked)'
+				: 'External link suggestions (remote pages have not been checked)'
+		);
+		for (const { pattern, url, occurrences, evidence } of plan.externalLinkSuggestions) {
+			console.log(`  ${pattern} → ${url} (${count(occurrences, 'link')})`);
+			console.log('    ' + evidence);
+		}
+		if (!plan.config.externalLinks) {
+			console.log(
+				values.write
+					? 'Review these suggestions and add the mappings you want to externalLinks in ' +
+							filename +
+							'.'
+					: 'Review these mappings. Add --accept-external-links to include them in the config.'
+			);
+		}
+	}
 	for (const note of plan.notes) console.log(note);
 	console.log(
 		`Validation found ${count(plan.errors.length, 'error')} and ${count(plan.warnings.length, 'warning')} with these settings.`

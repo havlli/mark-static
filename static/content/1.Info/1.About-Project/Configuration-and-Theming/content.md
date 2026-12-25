@@ -14,6 +14,8 @@ Without a config, the managed CLI looks for `docs/` first. It can also find a si
 
 Run `npx mark-static import ./docs` for a read-only report. It checks proposed settings against published pages without running project configuration or plugins. Review the suggested titles, heading aliases, repository examples, image locations and redirects from `redirect_from` frontmatter. Add `--json` for the full list of errors and warnings. Use `--static-mdx` to include MDX as Markdown.
 
+The report also suggests `externalLinks` for missing pages that match HTTPS links in published content. Multiple site-relative paths under a missing directory can point to the site listed in the package's `homepage` field. Review the destinations and affected link counts. The importer never contacts the remote sites. Run `npx mark-static import ./docs --accept-external-links` to preview all suggested mappings and recheck the remaining issues. For individual mappings, add the entries you want to `externalLinks` by hand.
+
 After review, run `npx mark-static import ./docs --write` with the same options to create `markstatic.config.js` in the current directory. The command preserves existing files. Run `npx mark-static check` to identify any remaining issues. Once a config exists, it replaces automatic detection.
 
 ## Project settings

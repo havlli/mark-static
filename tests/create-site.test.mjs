@@ -117,6 +117,7 @@ test('published package contains the scaffold CLI template payload', async () =>
 	assert.equal(files.has('scripts/deploy.mjs'), true);
 	assert.equal(files.has('scripts/import.mjs'), true);
 	assert.equal(files.has('scripts/detect-import.mjs'), true);
+	assert.equal(files.has('scripts/external-link-suggestions.mjs'), true);
 	assert.equal(files.has('scripts/standalone.mjs'), true);
 	assert.equal(files.has('scripts/check-generated.mjs'), true);
 	assert.equal(files.has('scripts/generate-content.mjs'), true);
@@ -503,6 +504,134 @@ test('import keeps unresolved targets visible, avoids ambiguous suggestions and 
 	assert.match(plan.warnings.join(' '), /site.repositoryUrl/);
 	await assert.rejects(run('import', '--write'), /Refusing to overwrite/);
 	assert.equal(await fs.readFile(path.join(cwd, 'other/config.js'), 'utf8'), 'keep');
+});
+
+test('import previews companion sites, rechecks accepted mappings and never forwards by default', async (t) => {
+	const { cwd, run, inspect } = await importFixture(t, {
+		'package.json': '{"homepage":"https://docs.example.org/","type":"module"}',
+		'docs/index.md': [
+			'# Start',
+			'[Tools](/tools) [Install](/tools/install?lang=de#setup) [API](/tools/api/)',
+			'[More](/tools/api/#options) [Local](/tools/old) [Broken](other.md)'
+		].join('\n\n'),
+		'docs/current.md': '---\nredirect_from: /tools/old\n---\n# Current'
+	});
+	const plan = await inspect();
+	assert.equal(plan.config.externalLinks, undefined);
+	assert.equal(plan.errors.length, 5);
+	assert.equal(plan.externalLinkSuggestions.length, 1);
+	const [suggestion] = plan.externalLinkSuggestions;
+	assert.equal(suggestion.pattern, 'tools/*');
+	assert.equal(suggestion.url, 'https://docs.example.org/tools/');
+	assert.equal(suggestion.occurrences, 4);
+	assert.match(suggestion.evidence, /package\.json/);
+	assert.deepEqual(suggestion.example, { source: 'index.md', file: 'tools' });
+	const { stdout } = await run('import');
+	assert.match(stdout, /tools\/\* → https:\/\/docs.example.org\/tools\/ \(4 links\)/);
+	assert.match(stdout, /--accept-external-links/);
+	const accepted = await inspect('--accept-external-links', '--dry-run');
+	assert.deepEqual(accepted.config.externalLinks, { 'tools/*': 'https://docs.example.org/tools/' });
+	assert.deepEqual(accepted.errors, ['index.md: link target not found: other.md']);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	const saved = await inspect('--write');
+	assert.equal(saved.config.externalLinks, undefined);
+	assert.deepEqual(saved.errors, plan.errors);
+	assert.doesNotMatch(await fs.readFile(path.join(cwd, saved.written), 'utf8'), /externalLinks/);
+	await assert.rejects(run('check'), /tools\/install/);
+	await assert.rejects(
+		run('import', '--accept-external-links', '--write'),
+		/Refusing to overwrite/
+	);
+});
+
+test('import infers an HTTPS directory from distinct published paths and keeps isolated matches exact', async (t) => {
+	const { cwd, inspect, run } = await importFixture(t, {
+		'package.json': '{"type":"commonjs","homepage":"https://project.example.org"}',
+		'docs/index.md': [
+			'# Index',
+			'[Old](https://project.example.org/manual/api/model.html#old)',
+			'[Other](https://project.example.org/manual/api/query.html)',
+			'[Tour](https://standalone.example.org/v1/tour/index.html)',
+			'[Hosted intro](https://example.org/books/intro/) [Intro](books/intro/)',
+			'[API](api/model.html#one) [Tour](tour/index.html)'
+		].join('\n\n'),
+		'docs/guide/start.md': [
+			'# Start',
+			'[Model](../api/model.html#two) [Query](../api/query.html) [New](../api/update.html)',
+			'[Tour](../tour/index.html)'
+		].join('\n\n')
+	});
+	const saved = await inspect('--accept-external-links', '--write');
+	assert.deepEqual(saved.config.externalLinks, {
+		'api/*': 'https://project.example.org/manual/api/',
+		'tour/index.html': 'https://standalone.example.org/v1/tour/index.html',
+		'books/intro': 'https://example.org/books/intro/'
+	});
+	assert.deepEqual(
+		saved.externalLinkSuggestions.map((s) => s.occurrences),
+		[4, 2, 1]
+	);
+	assert.match(saved.externalLinkSuggestions[0].evidence, /2 matching HTTPS paths/);
+	assert.deepEqual([...saved.errors, ...saved.warnings], []);
+	assert.match(await fs.readFile(path.join(cwd, saved.written), 'utf8'), /^module.exports/);
+	assert.match((await run('check')).stdout, /Checked 2/);
+});
+
+test('import declines ambiguous, unsafe or local groups and ignores unpublished link evidence', async (t) => {
+	const { cwd, inspect } = await importFixture(t, {
+		'package.json': '{"homepage":"https://docs.example.org","repository":"team/repo"}',
+		'docs/index.md': [
+			'# Start',
+			'[One](/ambiguous/one) [Two](/ambiguous/two)',
+			'[A](https://a.example.org/ambiguous/one) [B](https://b.example.org/ambiguous/two)',
+			'[Local](local/intro.md#missing) [One](/local/one) [Two](/local/two)',
+			'[Same](/same/page#a) [Again](/same/page#b)',
+			'[Raw](/raw/one.md) [Other](/raw/two.mdx)',
+			'[One](/unsafe/one) [Two](/unsafe/two) [Hidden](/unsafe/.private)',
+			'[One](/escape/one) [Two](/escape/two) [Traversal](/other/%2e%2e/escape/three)',
+			'[Link](/assets/one) [File](/assets/other.pdf) ![Image](/assets/two)',
+			'[One](/linked/one) [Two](/linked/two)',
+			'[Script](/examples/script.js) [One](/examples/one) [Two](/examples/two)',
+			'[Missing](api/model.html) [Other](api/query.html)',
+			'[Known](https://good.example.org/api/model.html)',
+			'[Insecure](http://good.example.org/api/query.html)',
+			'[Credentials](https://secret@good.example.org/api/query.html)',
+			'![Not a page](https://good.example.org/api/query.html)',
+			'```md\n[Sample](https://good.example.org/api/query.html)\n```'
+		].join('\n\n'),
+		'docs/local/intro.md': '# Introduction',
+		'docs/draft.md':
+			'---\ndraft: true\n---\n# Draft\n\n[Link](https://good.example.org/api/query.html)',
+		'examples/script.js': 'throw new Error("never execute")',
+		'elsewhere/index.md': '# Unrelated'
+	});
+	await fs.symlink(path.join(cwd, 'elsewhere'), path.join(cwd, 'docs/linked'), 'junction');
+	const plan = await inspect('--accept-external-links');
+	assert.deepEqual(plan.externalLinkSuggestions, []);
+	assert.equal(plan.config.externalLinks, undefined);
+	assert.deepEqual(plan.config.repositoryLinks, { 'examples/script.js': 'examples/script.js' });
+	assert.doesNotMatch(JSON.stringify(plan), /secret/);
+	assert.match(plan.errors.join(' '), /heading link target not found/);
+});
+
+test('import requires an unambiguous HTTPS site root for homepage suggestions', async (t) => {
+	const { cwd, inspect } = await importFixture(t, {
+		'docs/index.md': '# Start\n\n[One](/tools/one) [Two](/tools/two)'
+	});
+	for (const homepage of [
+		'http://example.org',
+		'https://secret@example.org',
+		'https://github.com/team/repo'
+	]) {
+		await fs.writeFile(path.join(cwd, 'package.json'), JSON.stringify({ homepage }));
+		assert.deepEqual((await inspect()).externalLinkSuggestions, []);
+	}
+	await fs.writeFile(path.join(cwd, 'package.json'), '{"homepage":"https://project.example.org"}');
+	await fs.writeFile(
+		path.join(cwd, 'docs/package.json'),
+		'{"homepage":"https://other.example.org"}'
+	);
+	assert.deepEqual((await inspect()).externalLinkSuggestions, []);
 });
 
 test('explicit folders resolve competing layouts and MDX stays opt-in', async (t) => {

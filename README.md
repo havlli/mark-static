@@ -41,6 +41,22 @@ npx mark-static build --strict
 
 Use `--static-mdx` during both review and writing to include MDX files as static Markdown. JSX components and framework-specific templates may need a trusted transform. For an existing config, run the read-only report and merge the settings you want by hand. Use `--json` for all diagnostics and `--dry-run` to explicitly request the default read-only behavior.
 
+### Review external links
+
+Suppose `api/model.html` and `api/query.html` are missing locally, and your published Markdown links to both pages under `https://example.org/manual/api/`. The importer suggests `'api/*': 'https://example.org/manual/api/'` in `externalLinks`. If only one page is missing and it matches a hosted page, the importer suggests an exact mapping.
+
+For site-relative links such as `/tools/install` and `/tools/usage`, the importer can also use an HTTPS `homepage` at the domain root in `package.json`. It skips existing local directories and conflicting destinations.
+
+The report lists each candidate, its evidence and the number of affected links. The JSON field `externalLinkSuggestions` also includes an example source file. Check the destinations yourself. The importer stays offline, and `--write` alone leaves these suggestions out of the config.
+
+```bash
+npx mark-static import ./docs
+npx mark-static import ./docs --accept-external-links --dry-run
+npx mark-static import ./docs --accept-external-links --write
+```
+
+`--accept-external-links` includes all suggestions and rechecks the remaining issues. To use only some suggestions, copy those entries into `externalLinks` by hand. Wildcards also cover future missing links under the same prefix.
+
 ## Build a static site
 
 ```bash

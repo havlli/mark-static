@@ -429,7 +429,7 @@ function resolveResource(context, page, url, key) {
 	}
 
 	if (!context.draftPaths.has(asset.replace(/\.html$/i, '')))
-		context.onMissing?.({ key, file, asset, absolute, url });
+		context.onMissing?.({ key, file, asset, absolute, url, source });
 	issue(key === 'src' ? 'Image target not found' : 'link target not found');
 	return url;
 }
@@ -551,7 +551,14 @@ export async function compileDocs(options, cache) {
 			page.route
 		);
 		const untitled = !page.frontmatter.title && !markdownTitle && !htmlTitle && !fallbackTitle;
-		options.onPage?.({ source, untitled, title: page.title, redirectFrom });
+		const result = prepared.get(source);
+		options.onPage?.({
+			source,
+			untitled,
+			title: page.title,
+			redirectFrom,
+			resources: result.resources
+		});
 		if (untitled) {
 			warnings.push(
 				`${source}: missing page title. Add a frontmatter title, an H1 heading or a fallbackTitles entry.`
@@ -559,7 +566,6 @@ export async function compileDocs(options, cache) {
 		}
 		// Starting a section resets its descendants. Siblings still share a
 		// namespace even when there are deeper subheadings between them.
-		const result = prepared.get(source);
 		for (const group of result.headingGroups) {
 			const siblings = [];
 			for (const { depth, title } of group) {
