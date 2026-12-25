@@ -143,7 +143,7 @@ function glossaryLink(terms, label) {
 	if (matches.size === 1) return matches.values().next().value;
 }
 
-function resourcePath(source, url, contentRoot, key) {
+function resourcePath(source, url, contentRoot, key, repairs) {
 	const [, raw, suffix] = url.match(/^([^?#]*)(.*)$/s);
 	const pathname = decode(raw);
 	const absolute = pathname.startsWith('/');
@@ -158,8 +158,20 @@ function resourcePath(source, url, contentRoot, key) {
 		file.includes('/') &&
 		(prefix === 'content' || prefix === 'docs' || prefix === path.basename(contentRoot));
 	let asset = rooted ? file.slice(prefix.length + 1) : file;
-	if (key === 'src' && /\.(?:avif|gif|jpe?g|png|svg|webp)$/i.test(file))
-		asset = directoryRelative(source, pathname, file) ?? asset;
+	if (key === 'src' && /\.(?:avif|gif|jpe?g|png|svg|webp)$/i.test(file)) {
+		if (!isLandingFile(source)) asset = directoryRelative(source, pathname, file) ?? asset;
+		else if (
+			raw.startsWith('../') &&
+			!repairs?.has(JSON.stringify([source, 'image', url])) &&
+			(file.startsWith('../') || absent(contentRoot, file))
+		) {
+			// A copied landing may still point above its new folder. Retry
+			// the entire image path beside it, without probing parent folders.
+			const tail = referenceTail(raw);
+			const local = tail && path.posix.join(path.posix.dirname(source), tail);
+			if (local && isPublicFile(contentRoot, local)) asset = local;
+		}
+	}
 	return { raw, suffix, pathname, absolute, file, asset };
 }
 
@@ -540,7 +552,8 @@ function resolveLocalResource(context, page, url, key, label, shortcode) {
 		source,
 		url,
 		contentRoot,
-		key
+		key,
+		context.linkRepairs
 	);
 	const hash = decode(url.split('#').slice(1).join('#'));
 	let prefixMatches;

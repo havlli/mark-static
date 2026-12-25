@@ -1386,6 +1386,68 @@ test('retries directory-relative links and images only inside the Markdown tree'
 	assert.match(errors.join(), /README\.md: link target not found/);
 });
 
+test('landing images retry the full public path beside the source and track changes', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Home\n\n<img src="../../logo.png?v=2#top" alt="Logo">',
+		'logo.png': 'local',
+		'../logo.png': 'outside',
+		'guide/README.md': '# Guide\n\n![Setup](../img/quick%20start.svg) ![Logo](../logo.png)',
+		'guide/logo.png': 'other',
+		'guide/img/quick start.svg': '<svg/>'
+	});
+	const compile = createDocsCompiler({ ...options, preview: true });
+	const first = await compile();
+	assert.deepEqual([...first.errors, ...first.warnings], []);
+	assert.equal(first.unresolved.size, 0);
+	const logo = path.join(options.rootDir, 'docs/logo.png');
+	assert.equal(first.assets.get('logo.png'), logo);
+	assert.match(first.html.get('/'), /src="\/manual\/content\/logo.png\?v=2#top"/);
+	const topic = first.html.get('/content/guide');
+	assert.match(topic, /src="\/manual\/content\/guide\/img\/quick%20start.svg"/);
+	assert.match(topic, /src="\/manual\/content\/logo.png"/);
+	assert.deepEqual([...first.assets.keys()].sort(), ['guide/img/quick start.svg', 'logo.png']);
+	await fs.unlink(logo);
+	const changed = await compile([logo]);
+	assert.equal(changed.unresolved.get('/').issues[0].url, '../../logo.png?v=2#top');
+	assert.match(changed.html.get('/content/guide'), /src="\/manual\/content\/guide\/logo.png"/);
+	await fs.writeFile(logo, 'restored');
+	const restored = await compile([logo]);
+	assert.deepEqual(restored.html, first.html);
+	assert.deepEqual(restored.assets, first.assets);
+});
+
+test('landing image recovery keeps reviewed repairs and never searches by basename or follows links', async (t) => {
+	const options = await fixture(t, {
+		'README.md': [
+			'# Manual',
+			'![Reviewed](../../logo.png) [Download](../../logo.png) ![Moved](../old/logo.png)',
+			'![Hidden](../.secret.png) ![File](../sample.txt) ![Symlink](../link.png)',
+			'![Folder](../../jump/logo.png) ![Escape](../../old/../logo.png)',
+			'![Encoded](%2e%2e/logo.png) ![Separator](../img%2Flogo.png) ![External](../outside.png)'
+		].join('\n\n'),
+		'logo.png': 'local',
+		'img/logo.png': 'reviewed',
+		'.secret.png': 'private',
+		'sample.txt': 'private',
+		'../outside.png': 'outside',
+		'guide/index.md': '# Guide\n\n![Blocked](../link.png)',
+		'guide/link.png': 'shadow'
+	});
+	const docs = path.join(options.rootDir, 'docs');
+	await fs.symlink('../outside.png', path.join(docs, 'link.png'));
+	await fs.symlink('img', path.join(docs, 'jump'));
+	options.config = {
+		linkRepairs: [
+			{ source: 'README.md', kind: 'image', from: '../../logo.png', to: 'img/logo.png' }
+		]
+	};
+	const { html, assets, errors } = await compileDocs(options);
+	assert.match(html.get('/'), /src="\/manual\/content\/img\/logo.png" alt="Reviewed"/);
+	assert.deepEqual([...assets.keys()], ['img/logo.png']);
+	assert.equal(errors.length, 11);
+	assert.ok(errors.includes('guide/index.md: Image target not found: ../link.png'));
+});
+
 test('repositoryLinks maps only explicit link destinations, keeping local pages and assets first', async (t) => {
 	const options = await fixture(t, {
 		'index.md':

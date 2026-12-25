@@ -2368,6 +2368,34 @@ test('import repairs headings on the canonical target of a cross-directory link'
 	assert.equal(await fs.readFile(path.join(cwd, 'docs/guide/start.md'), 'utf8'), source);
 });
 
+test('import, check and export recover local landing links and images without saved repairs', async (t) => {
+	const home = '# Home\n\n<img src="../../logo.png" alt="Logo">';
+	const topic =
+		'# Start\n\n[Introduction](index.md)\n\n[CI][checks]\n\n[checks]: ci/index.md#setup';
+	const { cwd, inspect, run } = await importFixture(t, {
+		'docs/README.md': home,
+		'docs/usage.md': topic,
+		'docs/ci/README.md': '# Setup',
+		'docs/logo.png': 'local',
+		'docs/unused.png': 'private',
+		'docs/draft/index.md': '---\ndraft: true\n---\n# Draft\n\n![Draft](../../draft.png)',
+		'docs/draft/draft.png': 'draft'
+	});
+	const plan = await inspect('--write');
+	assert.deepEqual([...plan.errors, ...plan.warnings, ...plan.unresolvedLinks], []);
+	assert.deepEqual(plan.appliedRepairs, []);
+	assert.equal(plan.config.linkRepairs, undefined);
+	assert.equal(plan.config.imageRoot, undefined);
+	assert.match((await run('check')).stdout, /Checked 3/);
+	await run('export', '--out-dir', 'exported');
+	const content = path.join(cwd, 'exported/static/content');
+	assert.equal(await fs.readFile(path.join(content, 'README.md'), 'utf8'), home);
+	assert.equal(await fs.readFile(path.join(content, 'usage.md'), 'utf8'), topic);
+	assert.equal(await fs.readFile(path.join(content, 'logo.png'), 'utf8'), 'local');
+	assert.equal(await fs.readFile(path.join(content, 'draft/draft.png'), 'utf8'), 'draft');
+	assert.equal(await exists(path.join(content, 'unused.png')), false);
+});
+
 test('import resolves directory URLs locally before proposing hosted links or repository paths', async (t) => {
 	const { inspect, run } = await importFixture(t, {
 		'package.json': '{"repository":"acme/manual"}',
