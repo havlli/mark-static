@@ -95,9 +95,22 @@ npx mark-static import ./docs --accept-repair REPAIR_ID --write
 
 JSON output, piped commands and explicit selections skip prompts. A changed suggestion gets a new ID. Unknown IDs and conflicting image directories stop the command before it writes. The JSON report includes `appliedRepairs`, the remaining `repairSuggestions`, all `issueGroups` and the diagnostic lists for the resulting config. When you select repairs, `beforeRepairs` gives the starting counts.
 
+### Repair several links together
+
+After the suggestions, `--guide` shows shared destinations when several entries point to the same missing link, image or heading. Choose a group by number or ID to see the affected articles. Type `all` to fix the whole group or enter numbers such as `1 3` to fix just those entries. Choose one replacement and the guide rechecks the selection together. Use `i` to see individual links and `g` to return to groups.
+
+For example, if several articles link to `/blog/feed.xml`, you can point them all to the published feed. For scripts, replace `GROUP_ID` with an ID from `linkRepairGroups` in the JSON report. Repeat `--repair-group` for more destinations.
+
+```bash
+npx mark-static import ./docs --json
+npx mark-static import ./docs --repair-group 'GROUP_ID=https://example.org/blog/feed.xml' --dry-run
+```
+
+Each choice saves exact, source-specific entries in `linkRepairs`. New articles stay independent. A changed group gets a new ID, so review it again before saving.
+
 ### Fix a remaining link or image
 
-After the suggestions, `--guide` lists individual links and images that still need a destination. Choose a link by number or ID. For a missing heading, the guide lists the headings on the original page. Type `?installation` to search across published pages and sections, then choose a result by number. You can also enter a Markdown path such as `guide.md#install`, an image path such as `images/logo.png` for an image, or an HTTPS URL. Local paths start at the Markdown folder. Check HTTPS destinations yourself before publishing.
+Choose a link by number or ID. For a missing heading, the guide lists the headings on the original page. Type `?installation` to search across published pages and sections, then choose a result by number. You can also enter a Markdown path such as `guide.md#install`, an image path such as `images/logo.png` for an image, or an HTTPS URL. Local paths start at the Markdown folder. Check HTTPS destinations yourself before publishing.
 
 The guide rechecks each choice. Press Enter at a destination prompt to skip that link, or at the link list to finish. The guide prints the flags to replay your choices. Add `--write` to save a new config. The Markdown stays unchanged.
 

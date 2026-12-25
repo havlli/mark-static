@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Review shared destinations in `import --guide` and repair the entire group or selected entries together. Replay a reviewed group from `linkRepairGroups` with `--repair-group ID=destination`. The importer checks that the same links are still affected before saving.
 - Repair remaining links and images in `import --guide`. Search published pages and headings or enter a destination, then recheck each choice. Replay IDs from `unresolvedLinks` with `--repair-link ID=destination`. Saved repairs apply only to the matching source article, resource kind and URL.
 - Detect missing TypeDoc pages and members from matching published guide URLs during import. Use `--verify-api https://docs.example.org` to check symbols and exact anchors on a trusted origin before accepting mappings. Detection stays offline by default.
 

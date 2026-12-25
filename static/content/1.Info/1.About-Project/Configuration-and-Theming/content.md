@@ -47,9 +47,26 @@ npx mark-static import ./docs --accept-repair REPAIR_ID --dry-run
 npx mark-static import ./docs --accept-repair REPAIR_ID --write
 ```
 
+### Repair shared destinations
+
+After rechecking suggestions, `--guide` lists shared destinations with their error, warning and file counts. Select a group to review the source articles, labels and original URLs. Use `n` and `p` to page through long lists. Type `all` to select the entire group, including entries on other pages of the list. To make exceptions, enter just the numbers you want, such as `1 3 5`. Press Enter to skip the group, or use `i` and `g` at the main list to switch between individual links and groups.
+
+The importer groups identical root-relative URLs such as `/images/logo.png`. Images and ordinary links stay separate. Missing headings can use different relative paths when they resolve to the same published article with the same query and fragment. For example, `guide.md#old` and `../guide.md#old` can share a repair when both point to the same guide. Other relative links stay independent.
+
+Choose one replacement for the selected entries. The guide rechecks all of them together and prints replay flags. A whole group uses `--repair-group`. A subset uses individual `--repair-link` flags. The saved config contains one exact `linkRepairs` entry per selected link ID, so a future article cannot inherit the repair.
+
+For scripts, inspect `linkRepairGroups` in the JSON report. Match each group's `linkIds` to the entries in `unresolvedLinks`. Replace `GROUP_ID` below with the reviewed group ID. Repeat the flag for additional groups.
+
+```bash
+npx mark-static import ./docs --json
+npx mark-static import ./docs --repair-group 'GROUP_ID=guide.md#install' --dry-run
+```
+
+The importer applies accepted suggestions first, then individual choices, then groups. For an exception, run the report with `--repair-link` first and keep that flag when applying the remaining group. Changes to group membership, severity or occurrence counts invalidate the group ID. A stale or duplicate group ID stops the import before writing.
+
 ### Fix a remaining destination
 
-After checking the suggestions, the guide lists unresolved links and images with the source file, original URL and occurrence count. Choose a number or ID. For a broken heading, choose an existing heading on its page or type `?installation` to search all published pages and sections. Use `n` and `p` to page through long lists. Press Enter to skip a destination or finish at the link list.
+The individual list shows unresolved links and images with the source file, original URL and occurrence count. Choose a number or ID. For a broken heading, choose an existing heading on its page or type `?installation` to search all published pages and sections. Press Enter to skip a destination or finish at the link list.
 
 You can also type a replacement directly. The importer validates it before keeping the choice.
 
