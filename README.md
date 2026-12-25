@@ -93,7 +93,23 @@ npx mark-static import ./docs --accept-repair REPAIR_ID --dry-run
 npx mark-static import ./docs --accept-repair REPAIR_ID --write
 ```
 
-JSON output, piped commands and explicit selections skip prompts. A changed destination gets a new ID. Unknown IDs and conflicting image directories stop the command before it writes. The JSON report includes `appliedRepairs`, the remaining `repairSuggestions`, all `issueGroups` and the original diagnostic lists for the resulting config. When you select repairs, `beforeRepairs` gives the starting counts.
+JSON output, piped commands and explicit selections skip prompts. A changed suggestion gets a new ID. Unknown IDs and conflicting image directories stop the command before it writes. The JSON report includes `appliedRepairs`, the remaining `repairSuggestions`, all `issueGroups` and the diagnostic lists for the resulting config. When you select repairs, `beforeRepairs` gives the starting counts.
+
+### Fix a remaining link or image
+
+After the suggestions, `--guide` lists individual links and images that still need a destination. Choose a link by number or ID. For a missing heading, the guide lists the headings on the original page. Type `?installation` to search across published pages and sections, then choose a result by number. You can also enter a Markdown path such as `guide.md#install`, an image path such as `images/logo.png` for an image, or an HTTPS URL. Local paths start at the Markdown folder. Check HTTPS destinations yourself before publishing.
+
+The guide rechecks each choice. Press Enter at a destination prompt to skip that link, or at the link list to finish. The guide prints the flags to replay your choices. Add `--write` to save a new config. The Markdown stays unchanged.
+
+For scripts, replace `LINK_ID` with an ID from `unresolvedLinks` in the JSON report. Repeat `--repair-link` for more links. If you also use `--accept-repair`, choose link IDs from the report after those suggestions have been applied.
+
+```bash
+npx mark-static import ./docs --json
+npx mark-static import ./docs --repair-link 'LINK_ID=guide.md#install' --dry-run
+npx mark-static import ./docs --repair-link 'LINK_ID=guide.md#install' --write
+```
+
+Each `linkRepairs` entry covers one source file, resource kind and exact URL. Repeated uses in that file share the choice. Other articles keep their own destinations. If the original link starts working again, it takes precedence.
 
 ### Repair headings and API references
 

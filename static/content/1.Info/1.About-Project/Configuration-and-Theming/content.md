@@ -47,6 +47,34 @@ npx mark-static import ./docs --accept-repair REPAIR_ID --dry-run
 npx mark-static import ./docs --accept-repair REPAIR_ID --write
 ```
 
+### Fix a remaining destination
+
+After checking the suggestions, the guide lists unresolved links and images with the source file, original URL and occurrence count. Choose a number or ID. For a broken heading, choose an existing heading on its page or type `?installation` to search all published pages and sections. Use `n` and `p` to page through long lists. Press Enter to skip a destination or finish at the link list.
+
+You can also type a replacement directly. The importer validates it before keeping the choice.
+
+- Use a Markdown path relative to the content folder, such as `guide.md#install`, or a published route such as `/content/guide#install`. A missing heading can use `#install` on the original target page.
+- For an image, choose an existing image inside the content folder, such as `images/logo.png`.
+- For either kind, you can enter an HTTPS URL without credentials. The importer does not request these URLs. Include any query or fragment you need on the new site.
+
+For a script, copy a link ID from `unresolvedLinks` in the JSON report after applying any suggestions. Keep those options and repeat `--repair-link` for each replacement. Stale IDs, duplicate choices and invalid destinations stop the command before it writes.
+
+```bash
+npx mark-static import ./docs --repair-link 'LINK_ID=guide.md#install' --dry-run
+```
+
+The guide saves these choices in `linkRepairs`. Each entry matches the exact rendered URL, source article and kind (`link`, `heading` or `image`). Repeated uses in that article share the repair. A restored original destination takes precedence.
+
+```js
+export default {
+	linkRepairs: [
+		{ source: 'start.md', kind: 'heading', from: 'guide.md#setup', to: '#install' },
+		{ source: 'guide.md', kind: 'link', from: 'old.md', to: 'reference.md' },
+		{ source: 'index.md', kind: 'image', from: '/logo.png', to: 'images/logo.png' }
+	]
+};
+```
+
 After review, run `npx mark-static import ./docs --write` with the same options to create `markstatic.config.js` in the current directory. The command preserves existing files. Run `npx mark-static check` to identify any remaining issues. Once a config exists, it replaces automatic detection.
 
 ## Project settings
