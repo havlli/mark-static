@@ -119,6 +119,8 @@ export async function runSite(command, args) {
 	if (project.detected && command !== 'preview') {
 		const hints = [...project.detected.frameworks, config.site.repositoryUrl];
 		if (config.imageRoot) hints.push('imageRoot ' + config.imageRoot);
+		if (config.includeRoots)
+			hints.push('includeRoots ' + Object.values(config.includeRoots).join(', '));
 		if (hints.some(Boolean)) console.log('Detected ' + hints.filter(Boolean).join(', ') + '.');
 	}
 	if (values.strict) config.strict = true;

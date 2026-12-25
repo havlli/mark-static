@@ -6,7 +6,7 @@ order: 3
 
 # Content Structure
 
-Pass the content folder to `mark-static dev` or `mark-static build`. The default is `docs/`. Standalone projects use `static/content` by default. A root `index.md` or `README.md` becomes the homepage.
+Pass the content folder to `mark-static dev` or `mark-static build`. The default is `docs/`. Standalone projects use `static/content` by default. A landing page in the root becomes the homepage.
 
 ## Direct Markdown Pages
 
@@ -32,11 +32,11 @@ This produces routes like:
 
 Set `staticMdx: true` at the top level of `markstatic.config.js` to include `.mdx` pages. These pages use the Markdown renderer, frontmatter, draft filtering, link checks and search. The renderer never executes JavaScript expressions or loads JSX components. A trusted plugin can convert shared components to Markdown before rendering.
 
-The landing page order is `content.md`, `index.md`, `README.md`, then their `.mdx` equivalents in the same order. Give `guide.md` and `guide.mdx` distinct slugs if you publish both.
+Give `guide.md` and `guide.mdx` distinct slugs if you publish both.
 
 ## Folder Landing Pages
 
-Use `index.md` or `README.md` when a folder should also be a page:
+The compiler looks for `content.md`, `index.md`, `README.md` and Hugo's `_index.md`, in that order. With static MDX enabled, it then checks their `.mdx` equivalents in the same order. The first match supplies the landing page.
 
 ```txt
 static/content/
@@ -83,7 +83,14 @@ For missing image descriptions, set `fallbackImageAlts: { 'guide.md': { './flow.
 
 You can use `### Example` under both `## Requests` and `## Replies`. Each heading gets its own link. Repeating `### Example` twice under `## Requests` produces a warning. Qualified API names such as `request.url` and `request.URL` count as distinct headings.
 
-Links such as `/docs/reference.md#options` can use repository paths. Both `/docs/req_config` and `/docs/req_config.html` find `req_config.md` and follow its published slug. Existing routes, folder landing pages and files take priority.
+Links such as `/docs/reference.md#options` can use repository paths. An unclaimed `/docs/` or a path matching the name of the content folder can link to the published homepage. The compiler also understands clean URLs in imported articles.
+
+- `/docs/req_config`, `/docs/req_config/` and `/docs/req_config.html` can link to `req_config.md`.
+- A lowercase URL like `/using_advanced/` can reach `USING_ADVANCED.md` when the entire path matches one page. Exact spellings take priority.
+- `guide/`, `guide/index/` and `guide/index.html` link to the folder landing page. If only `guide.md` exists, these links can reach it instead. A directory with only child pages has no landing page.
+- If a site generated `topic/index.html` from `topic.md`, a relative page or image link may contain an extra `../`. The compiler retries that path from the page directory only when it would otherwise leave the Markdown tree. It only uses published pages and local images inside that tree.
+
+Existing files, published routes and configured redirects take priority over inferred matches. Article links use the published slug and keep their query and fragment. To serve old URLs directly, configure `redirects`.
 
 A fragment can target a Markdown heading, an HTML ID on an anchor, heading, span, div or horizontal rule, or an `<a name="...">` anchor. An empty anchor next to a heading can repeat its ID. The compiler keeps that ID on the heading. When separate sections share an ID, the first keeps it and later headings get unique suffixes. Search and the table of contents use the same IDs as the article.
 

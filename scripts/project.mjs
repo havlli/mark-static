@@ -134,6 +134,7 @@ export async function loadProject(values, directory) {
 			externalLinks: config.externalLinks,
 			repositoryLinks: config.repositoryLinks,
 			imageRoot: config.imageRoot,
+			includeRoots: config.includeRoots,
 			versions: config.versions,
 			locales: config.locales,
 			plugins: config.plugins
@@ -151,6 +152,8 @@ export async function copyApp(workspace) {
 		'static/favicon.png',
 		'static/.nojekyll',
 		'scripts/compile-docs.mjs',
+		'scripts/content-paths.mjs',
+		'scripts/includes.mjs',
 		'scripts/redirects.mjs',
 		'scripts/editions.mjs',
 		'scripts/plugins.mjs',

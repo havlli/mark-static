@@ -4,13 +4,43 @@ const container =
 	/^(:{3,})[ \t]*(code-group|tabs|note|tip|info|important|warning|caution|danger|details)(?:[ \t]+(.+)|\[(.+)\])?$/i;
 const tabsTag = /^<(Tabs|code-group)(?:\s[^>]*)?>$/;
 const themeImport = /^import\s+(Tabs|TabItem)\s+from\s+(['"])@theme\/\1\2;?$/;
+const slashBlock =
+	/^(\/{3,})\s+(tab|note|tip|info|important|warning|caution|danger|details)(?:\s*\|\s*(.+))?$/;
+const shortcode = /^\{\{(?:<\s*(.*?)\s*>|%\s*(.*?)\s*%)\}\}/;
+
+function hugoBlock(line) {
+	const match = shortcode.exec(line);
+	if (!match) return;
+	const args = match[1] ?? match[2];
+	const kind =
+		/^(\/?(?:note|tip|info|important|warning|caution|danger|details|tabs|tab|steps|step))(?=\s|$)/.exec(
+			args
+		)?.[1];
+	if (!kind) return;
+	const syntax = line.slice(0, 3);
+	const rest = line.slice(match[0].length).trimStart();
+	const end = !kind.startsWith('/') && /\{\{(?:<\s*\/(\w+)\s*>|%\s*\/(\w+)\s*%)\}\}$/.exec(rest);
+	if (end && end[0].startsWith(syntax) && (end[1] || end[2]) === kind)
+		return { kind, args, syntax, inline: rest.slice(0, end.index) };
+	return { kind, args, syntax, rest };
+}
 
 function attribute(tag, name) {
 	return new RegExp('\\s' + name + '\\s*=\\s*(["\'])(.*?)\\1').exec(tag)?.[2];
 }
 
-function tabMarker(line, tag) {
-	if (tag === 'code-group') {
+function tabMarker(line, tag, opening, index) {
+	if (tag === 'tabs' || tag === 'steps') {
+		const item = hugoBlock(line);
+		if (!item || item.rest || item.inline !== undefined || item.kind !== tag.slice(0, -1)) return;
+		const value = attribute(item.args, 'tabID');
+		const label =
+			attribute(opening, 'tabName' + index) ||
+			attribute(item.args, 'title') ||
+			/^tab\s+["'](.+)["']$/.exec(item.args)?.[1] ||
+			value;
+		if (label || tag === 'steps') return { label, value };
+	} else if (tag === 'code-group') {
 		if (!/^<code-block\s[^>]*>$/.test(line)) return;
 		const label = attribute(line, 'title');
 		if (label) return { label, selected: /\sactive(?=\s|>)/.test(line) };
@@ -27,14 +57,22 @@ function tabMarker(line, tag) {
 
 // Only delimiters at the current depth can close a block or start its next tab.
 // A fence may itself contain a complete example, including the closing delimiter.
-function readBlock(src, opener, kind, tag) {
-	const stack = [tag ? '</' + tag + '>' : opener];
-	const endTab = tag === 'Tabs' ? '</TabItem>' : '</code-block>';
+function readBlock(src, closer, kind, tag) {
+	const stack = [closer];
+	const endTab =
+		tag === 'tabs' || tag === 'steps'
+			? closer.slice(0, -1)
+			: tag === 'Tabs'
+				? '</TabItem>'
+				: '</code-block>';
+	const grouped = kind === 'tabs' || kind === 'steps';
 	const tabs = [];
 	let fence;
 	let start;
+	let opening;
 	for (const { 0: raw, index } of src.matchAll(/^.+$/gm)) {
 		if (!index) {
+			opening = raw;
 			start = raw.length + 1;
 			continue;
 		}
@@ -49,26 +87,36 @@ function readBlock(src, opener, kind, tag) {
 			fence = marker;
 			continue;
 		}
-		if (line === stack.at(-1)) {
+		const hugo = hugoBlock(line);
+		const delimiter =
+			hugo && !hugo.rest && hugo.kind.startsWith('/') ? hugo.syntax + hugo.kind : line;
+		if (delimiter === stack.at(-1)) {
 			stack.pop();
 			if (stack.length) continue;
 			if (tabs.length && !tag) tabs.at(-1).end = index;
-			if (kind === 'tabs' && (!tabs.length || !tabs.at(-1).end)) return;
+			if (grouped && (!tabs.length || !tabs.at(-1).end)) return;
 			return { raw: src.slice(0, index + raw.length), body: src.slice(start, index), tabs };
 		}
-		const nested = container.exec(line);
+		const nested = container.exec(line) || slashBlock.exec(line);
 		if (nested) stack.push(nested[1]);
+		else if (
+			hugo &&
+			hugo.inline === undefined &&
+			!hugo.kind.startsWith('/') &&
+			!['tab', 'step'].includes(hugo.kind)
+		)
+			stack.push(hugo.syntax + '/' + hugo.kind);
 		else {
 			const nestedTag = tabsTag.exec(line);
 			if (nestedTag) stack.push('</' + nestedTag[1] + '>');
 		}
-		if (stack.length !== 1 || kind !== 'tabs') continue;
+		if (stack.length !== 1 || !grouped) continue;
 		const last = tabs.at(-1);
-		if (tag && line === endTab && last && !last.end) {
+		if (tag && delimiter === endTab && last && !last.end) {
 			last.end = index;
 			continue;
 		}
-		const tab = tabMarker(line, tag);
+		const tab = tabMarker(line, tag, opening, tabs.length + 1);
 		if (tab) {
 			if (last && !tag) last.end = index;
 			if (last && !last.end) return;
@@ -77,12 +125,31 @@ function readBlock(src, opener, kind, tag) {
 	}
 }
 
-function blocks(lexer, text) {
+export function blocks(lexer, text) {
 	const top = lexer.state.top;
 	lexer.state.top = true;
 	const tokens = lexer.blockTokens(text);
 	lexer.state.top = top;
 	return tokens;
+}
+
+// PyMdown uses adjacent, individually closed tab blocks without a parent.
+function slashTabs(lexer, src) {
+	let offset = 0;
+	const tokens = [];
+	while (true) {
+		const rest = src.slice(offset);
+		const match = slashBlock.exec(rest.split('\n', 1)[0].trim());
+		if (match?.[2] !== 'tab' || !match[3]) break;
+		const block = readBlock(rest, match[1], 'tab');
+		if (!block) break;
+		tokens.push({ type: 'panel', label: match[3], tokens: blocks(lexer, block.body) });
+		offset += block.raw.length;
+		const gap = /^(?:[ \t]*\n)+(?= {0,3}\/{3,} +tab\b)/.exec(rest.slice(block.raw.length));
+		if (!gap) break;
+		offset += gap[0].length;
+	}
+	if (tokens.length) return { type: 'docsBlock', raw: src.slice(0, offset), kind: 'tabs', tokens };
 }
 
 function codeTab(code, index) {
@@ -126,12 +193,12 @@ export const docsBlock = {
 	level: 'block',
 	start(src) {
 		const index = src.search(
-			/\n {0,3}(?=:::|\{#|<(?:Tabs|code-group)[ >]|import (?:Tabs|TabItem) )/
+			/\n {0,3}(?=:::|\/{3,}\s|\{\{[<%]\s*(?:note|tip|info|important|warning|caution|danger|details|tabs|steps)\b|\{#|<(?:Tabs|code-group)[ >]|import (?:Tabs|TabItem) )/
 		);
 		if (index !== -1) return index + 1;
 	},
 	tokenizer(src) {
-		if (!/^ {0,3}(?=:::|<[A-Z]|<code-group[ >]|import\s|\{#)/.test(src)) return;
+		if (!/^ {0,3}(?=:::|\/\/\/|\{\{[<%]|<[A-Z]|<code-group[ >]|import\s|\{#)/.test(src)) return;
 		const anchor = /^ {0,3}\{#([\p{L}\p{M}\p{N}_.:-]+)\}[ \t]*(?:\n|$)/u.exec(src);
 		if (anchor)
 			return { type: 'html', raw: anchor[0], text: `<a id="${anchor[1]}"></a>\n`, block: true };
@@ -147,14 +214,28 @@ export const docsBlock = {
 		const opening = line.trim();
 		if (themeImport.test(opening)) return { type: 'space', raw: line };
 		const match = container.exec(opening);
-		const tag = tabsTag.exec(opening)?.[1];
-		if (!match && !tag) return;
-		const kind = tag ? 'tabs' : match[2].toLowerCase();
-		const block = readBlock(src, match?.[1], kind, tag);
+		const slash = slashBlock.exec(opening);
+		if (slash?.[2] === 'tab') return slashTabs(this.lexer, src);
+		const hugo = hugoBlock(opening);
+		if (hugo && (hugo.kind.startsWith('/') || ['tab', 'step'].includes(hugo.kind))) return;
+		const component = tabsTag.exec(opening)?.[1];
+		if (!match && !component && !hugo && !slash) return;
+		const kind = component ? 'tabs' : (hugo?.kind ?? slash?.[2] ?? match[2].toLowerCase());
+		const tag = component || (hugo && (kind === 'tabs' || kind === 'steps') ? kind : undefined);
+		const closer = component
+			? '</' + component + '>'
+			: hugo
+				? hugo.syntax + '/' + kind
+				: (match || slash)[1];
+		if (hugo?.inline !== undefined && tag) return;
+		const block =
+			hugo?.inline !== undefined
+				? { raw: line, body: hugo.inline }
+				: readBlock(src, closer, kind, tag);
 		if (!block) return;
 		const { raw, body, tabs } = block;
 		const token = { type: 'docsBlock', raw, kind };
-		if (kind === 'tabs') {
+		if (kind === 'tabs' || kind === 'steps') {
 			const group = attribute(opening, 'groupId') || /^key:(\S+)$/.exec(match?.[3])?.[1];
 			const defaultValue = attribute(opening, 'defaultValue');
 			const tokens = tabs.map(({ label, value, start, end, selected }) => ({
@@ -166,7 +247,7 @@ export const docsBlock = {
 			}));
 			return { ...token, tokens, group };
 		}
-		const tokens = blocks(this.lexer, body);
+		const tokens = blocks(this.lexer, hugo?.rest ? hugo.rest + '\n' + body : body);
 		if (kind === 'code-group') {
 			const code = tokens.filter((item) => item.type !== 'space');
 			if (!code.length || code.some((item) => item.type !== 'code')) {
@@ -174,13 +255,25 @@ export const docsBlock = {
 			}
 			return { ...token, tokens: code.map(codeTab) };
 		}
-		const label = (match[3] || match[4] || '').trim();
+		const label = (
+			match?.[3] ||
+			match?.[4] ||
+			slash?.[3] ||
+			attribute(hugo?.args || '', 'title') ||
+			''
+		).trim();
 		const suffix = /(?:^|\s+)\{#([\p{L}\p{M}\p{N}_.:-]+)\}$/u.exec(label);
 		const title = this.lexer.inline(label.slice(0, suffix?.index));
 		return { ...token, title, id: suffix?.[1], tokens };
 	},
 	renderer({ kind, group, title, tokens, id }) {
 		if (kind === 'plain') return this.parser.parse(tokens);
+		if (kind === 'steps')
+			return (
+				'<ol>' +
+				tokens.map((item) => '<li>' + this.parser.parse(item.tokens) + '</li>').join('\n') +
+				'</ol>\n'
+			);
 		if (kind !== 'tabs' && kind !== 'code-group')
 			return notice(kind, this.parser.parseInline(title), this.parser.parse(tokens), id);
 

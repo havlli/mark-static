@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Render Hugo notices, tabs, steps, glossary terms and references, plus PyMdown slash blocks. Include local Markdown and highlighted source excerpts using Hugo, Typer and mdBook syntax.
+- Detect companion example directories, track changes to included files and preserve referenced sources in standalone exports. Use `includeRoots` to choose trusted source directories.
 - Recognize Hugo `_index.md` landing pages and resolve trailing slashes, directory indexes and documentation root links to published pages. Preserve queries and validate fragments when rewriting clean URLs.
 - Recover generated CLI options, static indexes and reading lists during import. Use `--generated-docs` to fill template markers from matching Markdown and inspect `generatedRepairs` in the JSON report.
 - Resolve dotted version filenames, declared fragment redirects and local archived headings. Review exact suggestions for release guides, API pages, changelogs and dated posts before accepting external links.

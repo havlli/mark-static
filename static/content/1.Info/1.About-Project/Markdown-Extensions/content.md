@@ -96,6 +96,59 @@ GitHub alerts also work. Quote the marker and each line of the message.
 > Review the output before publishing a build that includes drafts.
 ```
 
+## Template directives
+
+Imported pages can keep Hugo notices, `tabs` with `tab` children and `steps` with `step` children. Use either `{{% … %}}` or `{{< … >}}` around each tag. Literal `ref` and `relref` destinations go through the same link checks as local pages.
+
+{{% note %}}
+This notice uses a Hugo shortcode. The link jumps to [file includes]({{< relref "#file-includes" >}}).
+{{% /note %}}
+
+```md
+{{% note %}}
+This notice uses a Hugo shortcode. The link jumps to [file includes]({{< relref "#file-includes" >}}).
+{{% /note %}}
+```
+
+In a glossary folder, put `{{% glossary %}}` on its own in the landing page body. Each published Markdown file in the folder supplies a definition. A link such as `[categories](g)` can reach the entry titled **Category**. A real destination named `g` takes priority. Use `{{% glossary-term "code sample" %}}` to display a definition from `glossary/code-sample.md` or `quick-reference/glossary/code-sample.md`.
+
+PyMdown slash blocks support notices, details and tabs. Close each block with the same number of slashes. Adjacent tabs form one group.
+
+```md
+/// tab | Preview
+Run `npx mark-static dev`.
+///
+
+/// tab | Build
+Run `npx mark-static build`.
+///
+```
+
+## File includes
+
+Keep a working example beside your article and include it on a separate line. This example reads `example.js` from the directory containing this page.
+
+```md
+{{#include example.js}}
+```
+
+{{#include example.js}}
+
+The setting above lets a page in `docs/` read code from the project's `docs_src/` directory. Only map trusted folders. The importer can detect this layout and common mdBook example directories when you import the full checkout.
+
+| Syntax | Result |
+| --- | --- |
+| `{{#include app.rs:2:5}}` | Lines 2 through 5, counting from 1 |
+| `{{#include "my sample.rs":setup}}` | Lines between `ANCHOR: setup` and `ANCHOR_END: setup` |
+| `{{#rustdoc_include app.rs:setup}}` | Rust excerpt with hidden lines omitted |
+| `{{#playground app.rs}}` | Static Rust example |
+| `{* docs_src/app.py hl[1,3:5] *}` | Highlight lines 1 and 3 through 5 in a Python example |
+| `{{% include "/_common/intro.md" %}}` | Shared Markdown from the content root |
+
+Use an mdBook include inside a language fence to display source verbatim. Use a Markdown fence to show the directive itself. Included Markdown can contain more includes. Nested mdBook paths start beside each included file. Links and images resolve from the article that displays them.
+
+The renderer never runs included code. It indexes the visible excerpt for search and checks links in included Markdown. A missing file produces a warning and a visible placeholder. Run `npx mark-static check` before publishing. Standalone exports contain the entire referenced file, including lines outside the displayed excerpt.
+
 ## Custom heading IDs {#heading-ids}
 
 Keep inbound links stable when you rename a heading. The heading above uses this source.

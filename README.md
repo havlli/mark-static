@@ -283,6 +283,35 @@ Translated headings can use paired percent markers such as `## 安装 %{#install
 
 Search and link checks cover every tab. Readers can use arrow keys, Home and End. Without JavaScript, all panels remain visible. See the [Markdown extensions guide](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md) for examples.
 
+### Template directives and file includes
+
+The renderer understands paired Hugo notices, tabs, steps, glossary entries and literal `ref` and `relref` destinations. PyMdown slash blocks such as `/// note`, `/// details` and consecutive `/// tab | Label` blocks work too. These forms render as static Markdown without running a template engine.
+
+Put each include on its own line. Hugo and Typer paths start at the Markdown root. mdBook paths start beside the file containing the directive.
+
+<!-- prettier-ignore -->
+```md
+{{% include "/_common/setup.md" %}}
+
+{* docs_src/tutorial.py hl[1,3:5] *}
+
+{{#include examples/client.ts:2:8}}
+```
+
+Included Markdown participates in heading IDs, search and link checks. Its links resolve from the article that displays it. Source files render as escaped code. Use `:name` to select an mdBook `ANCHOR: name` region. `rustdoc_include` and `playground` display Rust examples without compiling or executing them. Keep literal examples in Markdown fences.
+
+For a full checkout, the CLI can detect a sibling `docs_src` in a MkDocs or GitHub project and `listings` or `examples` for mdBook. Review `includeRoots` in the import report before publishing. Use `--no-config` with `dev`, `check` or `build` to restrict includes to the Markdown tree. In an existing config, map each supported prefix to a trusted directory relative to that tree.
+
+```js
+export default {
+	includeRoots: { docs_src: '../docs_src', '../listings': '../listings' }
+};
+```
+
+Only recognized code and text files can come from mapped directories. Keep secrets out of those directories. The compiler rejects hidden paths, symlinks, binary files, cycles and excluded drafts. Limits are 1 MiB per file, 4 MiB per page, 256 includes and 12 nested levels. Missing files produce a visible placeholder and a warning that fails `check` and strict builds. A missing absolute Hugo reference keeps its label, and a stale section reference links to the page, both with warnings.
+
+Standalone exports copy complete referenced source files, even for line ranges. External examples go under `includes/` in the exported project. Including code alone does not publish a downloadable source file.
+
 ### Keep old URLs working
 
 Use `redirects` in your config for links from other sites and saved bookmarks. Each old path needs a default destination. You can send individual fragments to other pages or sections.

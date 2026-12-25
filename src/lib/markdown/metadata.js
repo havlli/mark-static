@@ -193,8 +193,18 @@ export function applyGeneratedDocs(body, generated, source) {
 	return append ? body + '\n\n' + append + '\n' : body;
 }
 
-export function extractMetadata(markdown) {
-	const tokens = markdownLexer.lexer(markdown);
+function flattenIncludes(tokens) {
+	return tokens.flatMap((token) =>
+		token.kind === 'plain' ? flattenIncludes(token.tokens) : token
+	);
+}
+
+export function extractMetadata(markdown, includes) {
+	const lexer = includes
+		? new Marked({ extensions: [docsBlock, includes.extension()] })
+		: markdownLexer;
+	const tokens = lexer.lexer(markdown);
+	const headings = includes ? flattenIncludes(tokens) : tokens;
 	return {
 		references: tokens.links,
 		setupScripts: tokens
@@ -203,7 +213,7 @@ export function extractMetadata(markdown) {
 		generatedSections: tokens.some(
 			(token) => token.type === 'html' && /^<!--\s*auto[- ]?generated\b/i.test(token.raw)
 		),
-		markdownTitle: markdownPageTitle(tokens),
-		htmlTitle: htmlPageTitle(tokens)
+		markdownTitle: markdownPageTitle(headings),
+		htmlTitle: htmlPageTitle(headings)
 	};
 }

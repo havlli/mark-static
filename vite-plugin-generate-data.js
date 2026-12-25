@@ -4,6 +4,7 @@ import path from 'node:path';
 import { clearTimeout, setTimeout } from 'node:timers';
 import { assertValid, createDocsCompiler, resolveImageRoot } from './scripts/compile-docs.mjs';
 import { manifestModule } from './scripts/generate-content.mjs';
+import { resolveIncludeRoots } from './scripts/includes.mjs';
 import { redirectHtml } from './scripts/redirects.mjs';
 
 const contentId = 'virtual:mark-static/content';
@@ -161,6 +162,7 @@ export default function dataGenerator(options) {
 
 			const staticRoot = path.join(rootDir, 'static');
 			const roots = [contentRoot, staticRoot];
+			roots.push(...resolveIncludeRoots(contentRoot, config.includeRoots).values());
 			const imageRoot = resolveImageRoot(contentRoot, config.imageRoot);
 			if (imageRoot) roots.push(imageRoot);
 			server.watcher.add(roots);

@@ -4,11 +4,13 @@ import { fileURLToPath } from 'node:url';
 import {
 	applyGeneratedDocs,
 	extractMetadata,
-	parseMarkdown
+	parseMarkdown,
+	plainText
 } from '../src/lib/markdown/metadata.js';
 import { prepareMarkdown } from '../src/lib/markdown/render-content.js';
 import { createSearchEntry, searchBody } from '../src/lib/search.js';
 import { planEditions } from './editions.mjs';
+import { fileIncludes, resolveIncludeRoots } from './includes.mjs';
 import { loadPlugins, runPlugins } from './plugins.mjs';
 import siteConfig from '../markstatic.config.js';
 
@@ -173,15 +175,19 @@ async function readDocument(context, file) {
 		data.draft && !context.includeDrafts
 			? content
 			: applyGeneratedDocs(content, context.generatedDocs?.[source], source);
+	const includes =
+		data.draft && !context.includeDrafts ? undefined : fileIncludes(context, source, body);
 	const document = {
 		body,
+		includes,
 		frontmatter: normalizeFrontmatter(data, source),
 		redirectFrom: data.redirect_from,
 		permalink: data.permalink,
+		variants: Array.isArray(data.params?.variants) ? data.params.variants : [],
 		furtherReading: data.further_reading,
 		collectionType:
 			data[path.posix.basename(path.posix.dirname(source)).replace(/s$/, '') + '_type'],
-		...extractMetadata(body),
+		...extractMetadata(body, includes),
 		fallbackTitle: context.fallbackTitles.get(source)
 	};
 	if (stats) stats.parsed++;
@@ -351,16 +357,52 @@ async function readNavigationNode(descriptor, context, parent) {
 		children
 	};
 
+	const childDescriptors = descriptor.isFile
+		? []
+		: await readChildDescriptors(context, descriptor.absolutePath, descriptor.contentPath);
+
 	if (isPageIncluded) {
 		// Prepare only published pages. The link checker and search share the
 		// sanitized DOM and the same incremental cache.
-		const { document } = descriptor;
+		let { document } = descriptor;
+		// A Hugo glossary landing takes its definitions from the published
+		// child pages. Derive it anew so edits and draft changes affect the index.
+		if (
+			!descriptor.isFile &&
+			/^(?:[ \t]*\r?\n)* {0,3}\{\{%[ \t]*glossary[ \t]*%\}\}\s*$/.test(document.body)
+		) {
+			const entries = childDescriptors
+				.filter((item) => item.hasContent && item.isFile)
+				.sort((a, b) => collator.compare(a.title, b.title));
+			const glossary = entries.map(({ title, slug, document }) => ({
+				title,
+				id: slug,
+				variants: document.variants
+			}));
+			const body = entries
+				.map(
+					(item) => '## ' + plainText(item.title) + ' {#' + item.slug + '}\n\n' + item.document.body
+				)
+				.join('\n\n');
+			document = {
+				...document,
+				body,
+				glossary,
+				includes: fileIncludes(context, sourceContentPath, body)
+			};
+		}
 		const { body } = document;
 		const previous = context.rendered?.get(sourceContentPath);
 		const allowAlias = (alias) =>
 			!Object.hasOwn(context.fragmentAliases, sourceContentPath + '#' + alias);
 		const prepared =
-			previous?.body === body ? previous : { body, ...(await prepareMarkdown(body, allowAlias)) };
+			previous?.body === body && previous.includes === document.includes
+				? previous
+				: {
+						body,
+						includes: document.includes,
+						...(await prepareMarkdown(body, allowAlias, document.includes))
+					};
 		context.prepared?.set(sourceContentPath, prepared);
 		const page = {
 			edition: prefix,
@@ -394,12 +436,8 @@ async function readNavigationNode(descriptor, context, parent) {
 		await runPlugins(context, 'validatePage', page, sourceContentPath);
 		context.pages.push(page);
 		context.searchIndex.push(createSearchEntry(page, prepared.sections));
-		context.documentsByRoute?.set(route, descriptor.document);
+		context.documentsByRoute?.set(route, document);
 	}
-
-	const childDescriptors = descriptor.isFile
-		? []
-		: await readChildDescriptors(context, descriptor.absolutePath, descriptor.contentPath);
 
 	for (const childDescriptor of childDescriptors) {
 		const child = await readNavigationNode(childDescriptor, context, {
@@ -441,6 +479,7 @@ export async function createContentManifest(options = {}) {
 	const context = {
 		contentRoot,
 		excluded,
+		includeRoots: resolveIncludeRoots(contentRoot, config.includeRoots),
 		staticMdx: config.staticMdx,
 		generatedDocs: config.generatedDocs,
 		draftPaths: options.draftPaths,
@@ -462,6 +501,7 @@ export async function createContentManifest(options = {}) {
 	const editions = [];
 	for (const { root, ...edition } of planned) {
 		context.edition = edition;
+		context.editionRoot = root;
 		// A flat preview (--no-config) may contain all translations in one tree.
 		context.keys = config.locales || config.versions ? new Map() : null;
 		const start = context.pages.length;

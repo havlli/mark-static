@@ -2268,3 +2268,286 @@ test('Express imports shared Astro pages and can assemble versioned guides and A
 	await fs.rename(output, output + '-original');
 	assert.throws(prepare, /without symlinks/);
 });
+
+test('Hugo links, definitions, steps and tabs share local routes, heading IDs and search', async (t) => {
+	const options = await fixture(t, {
+		'_index.md': [
+			'# Start',
+			'{{% note %}} Read [the **manual**]({{< relref "guide#run" >}} "Go")',
+			'{{% /note%}}',
+			'{{< tabs tabName1="Shell" tabName2="SDK" >}}',
+			'{{< tab tabID="shell" >}}',
+			'{{< steps >}}',
+			'{{< step >}}',
+			'Step **one**',
+			'{{< /step >}}',
+			'{{< step >}}',
+			'~~~sh',
+			'{{< /step >}}',
+			'~~~',
+			'{{< /step >}}',
+			'{{< /steps >}}',
+			'{{< /tab >}}',
+			'{{< tab tabID="sdk" >}}',
+			'## Connect',
+			'Read [Guide].',
+			'{{< /tab >}}',
+			'{{< /tabs >}}',
+			'',
+			'[Guide]: {{% ref path="/guide.md#run" %}}'
+		].join('\n'),
+		'guide.md': '---\nslug: api\n---\n# Guide\n\n## Run\n\n[Home]({{< relref "docs" >}})'
+	});
+	const { html, manifest, errors, warnings } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	const page = html.get('/');
+	assert.match(page, /data-ms-notice="note"/);
+	assert.equal(page.match(/href="\/manual\/content\/api#run"/g).length, 2);
+	assert.match(page, /title="Go">the <strong>manual<\/strong>/);
+	assert.match(page, /data-ms-panel="shell"[^>]*><strong>Shell<\/strong>/);
+	assert.match(page, /<ol><li><p>Step <strong>one<\/strong>/);
+	assert.match(page, /\{\{&lt; \/step &gt;\}\}/);
+	assert.match(page, /id="connect"/);
+	assert.match(html.get('/content/api'), /href="\/manual\/"/);
+	assert.equal(manifest.pages[0].headings.at(-1).title, 'Connect');
+	assert.match(manifest.pages[0].searchText, /SDK/);
+});
+
+test('missing Hugo destinations are reported separately from broken ordinary links', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Home\n\n[Article]({{< ref "/blog" >}}) [API]({{< relref "api#old" >}}) [Original](api#old) [Regular](/blog)',
+		'api.md': '# API'
+	});
+	const { html, warnings, errors } = await compileDocs(options);
+	assert.equal(warnings.length, 2);
+	assert.equal(errors.length, 2);
+	assert.match(html.get('/'), /<span>Article<\/span> <a href="\/manual\/content\/api">API<\/a>/);
+	options.config = {
+		externalLinks: { blog: 'https://example.org/blog' },
+		fragmentAliases: { 'api.md#old': 'api.md#api' }
+	};
+	const repaired = await compileDocs(options);
+	assert.deepEqual([...repaired.warnings, ...repaired.errors], []);
+	assert.match(repaired.html.get('/'), /https:\/\/example.org\/blog/);
+});
+
+test('includes expand recursively, index visible sections and invalidate only affected pages', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Home\n\n[Jump](#shared)\n\n{{% include "/parts/intro.markdown" %}}',
+		'parts/intro.markdown':
+			'---\ntitle: Private metadata\n---\n## Shared\n\n[Read](more.md)\n\n{{#include nested.markdown}}',
+		'parts/nested.markdown':
+			'A unique phrase\n\n<script>never()</script>\n\n{{#include "my sample.rs":focus}}',
+		'parts/my sample.rs':
+			'ignored\n// ANCHOR: focus\nlet bright = 3;\n// ANCHOR_END: focus\nsecret',
+		'more.md': '# More'
+	});
+	const compile = createDocsCompiler(options);
+	const initial = await compile();
+	assert.deepEqual([...initial.errors, ...initial.warnings], []);
+	assert.equal(initial.assets.size, 0);
+	assert.match(initial.html.get('/'), /id="shared"/);
+	assert.match(initial.html.get('/'), /href="\/manual\/content\/more"/);
+	assert.match(initial.html.get('/'), /language-rust/);
+	assert.doesNotMatch(
+		initial.html.get('/'),
+		/never|secret|Private metadata|ignored|ANCHOR|include/
+	);
+	assert.match(initial.manifest.pages[0].searchText, /unique phrase/);
+	assert.match(
+		initial.manifest.searchIndex[0].sections.find((s) => s.id === 'shared').code,
+		/bright/
+	);
+	const file = path.join(options.rootDir, 'docs/parts/my sample.rs');
+	await fs.writeFile(file, '// ANCHOR: focus\nlet changed = 4;\n// ANCHOR_END: focus');
+	const updated = await compile([file]);
+	assert.deepEqual(updated.stats, { parsed: 1, rendered: 1 });
+	assert.match(updated.html.get('/'), /changed/);
+	assert.deepEqual(updated.html, (await compileDocs(options)).html);
+	await fs.unlink(file);
+	const missing = await compile([file]);
+	assert.match(missing.warnings.join(), /missing or unsafe include/);
+	assert.doesNotMatch(missing.html.get('/'), /changed/);
+	await fs.writeFile(file, '// ANCHOR: focus\nrestored\n// ANCHOR_END: focus');
+	assert.match((await compile([file])).html.get('/'), /restored/);
+});
+
+test('mdBook selects ranges and Rust anchors and leaves escaped examples literal', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Manual',
+			'{{#include "file name.txt":2:3}}',
+			'',
+			'~~~rust,no_run',
+			'{{#rustdoc_include sample.rs:chosen}}',
+			'~~~',
+			'',
+			'{{#playground demo.rs editable}}',
+			'',
+			'\\{{#include absent.txt}}',
+			'',
+			'`{{#include absent.txt}}`',
+			'',
+			'    {{#include absent.txt}}',
+			'',
+			'~~~md',
+			'{{#include absent.txt}}',
+			'~~~',
+			'',
+			'<!--',
+			'{{#include absent.txt}}',
+			'-->'
+		].join('\n'),
+		'file name.txt': 'before\nfirst <script>\nlast\nafter',
+		'sample.rs': 'secret\n// ANCHOR: chosen\nlet choice = true;\n// ANCHOR_END: chosen\nsecret',
+		'demo.rs': 'fn main() {\n# hidden();\n    demo();\n}'
+	});
+	const { html, warnings, errors } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	const page = html.get('/');
+	assert.match(page, /first &lt;script&gt;\nlast/);
+	assert.match(page, /choice/);
+	assert.match(page, /demo/);
+	assert.doesNotMatch(page, /secret|hidden|before|after|<script>|ANCHOR/);
+	assert.equal(page.match(/absent.txt/g).length, 4);
+});
+
+test('include paths, draft exclusions, cycles, invalid selectors and source limits fail safely', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Safety',
+			'{{#include ../private.txt}}',
+			'{{#include .hidden.txt}}',
+			'{{#include node_modules/example.js}}',
+			'{{#include /etc/passwd}}',
+			'{{#include hop/private.txt}}',
+			'{{#include link.txt}}',
+			'{{#include draft.md}}',
+			'{{#include cycle.markdown}}',
+			'{{#include sample.txt:bad}}',
+			'{{#include sample.txt:9:4}}',
+			'{{#include binary.txt}}',
+			'{{#include large.txt}}'
+		].join('\n\n'),
+		'../private.txt': 'secret',
+		'.hidden.txt': 'secret',
+		'node_modules/example.js': 'secret',
+		'draft.md': '---\ndraft: true\n---\n# Secret',
+		'cycle.markdown': '{{#include index.md}}',
+		'sample.txt': 'secret',
+		'binary.txt': 'secret\x00',
+		'large.txt': 'x'.repeat(1024 * 1024 + 1)
+	});
+	await fs.symlink(options.rootDir, path.join(options.rootDir, 'docs/hop'), 'junction');
+	await fs.symlink(
+		path.join(options.rootDir, 'private.txt'),
+		path.join(options.rootDir, 'docs/link.txt')
+	);
+	const { html, warnings, errors, manifest } = await compileDocs(options);
+	const all = [...warnings, ...errors].join('\n');
+	for (const message of [
+		'outside the Markdown',
+		'unsupported include',
+		'missing or unsafe include',
+		'cannot include a draft',
+		'circular include',
+		'invalid include range',
+		'UTF-8',
+		'size limit'
+	])
+		assert.ok(all.includes(message), message);
+	assert.doesNotMatch(html.get('/'), /secret/i);
+	assert.doesNotMatch(manifest.pages[0].searchText, /secret/i);
+	for (const includeRoots of [
+		true,
+		[],
+		{ src: 'hop' },
+		{ src: '/etc' },
+		{ src: '../.private' },
+		{ '../': '../src' }
+	])
+		await assert.rejects(compileDocs({ ...options, config: { includeRoots } }), /includeRoots/);
+});
+
+test('includes show highlighted code as text, watch companion files and skip excluded drafts', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Example\n\n{* docs_src/example.py hl[1,3:4] *}',
+		'other.md': '# Other',
+		'draft.md': '---\ndraft: true\n---\n# Hidden\n\n{{#include missing.rs}}',
+		'../examples/example.py': 'def demo():\n    print("<script>")\n    return 42\n# Done'
+	});
+	options.config = { includeRoots: { docs_src: '../examples' } };
+	const compile = createDocsCompiler(options);
+	const initial = await compile();
+	assert.deepEqual([...initial.errors, ...initial.warnings], []);
+	assert.equal(initial.assets.size, 0);
+	const page = initial.html.get('/');
+	assert.match(page, /language-python/);
+	assert.equal(page.match(/class="ms-highlight"/g).length, 3);
+	assert.match(page, /&lt;script&gt;/);
+	assert.doesNotMatch(page, /<script>|docs_src|missing.rs/);
+	const file = path.join(options.rootDir, 'examples/example.py');
+	await fs.writeFile(file, 'print("Updated")');
+	const result = await compile([file]);
+	assert.deepEqual(result.stats, { parsed: 1, rendered: 1 });
+	assert.match(result.html.get('/'), /Updated/);
+	assert.deepEqual(result.manifest, (await compileDocs(options)).manifest);
+});
+
+test('Hugo glossary shorthand uses unique published terms and respects real destinations', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Home\n\n[Categories](g) [Tag](g) [Missing](g) [Shared](g) [Jump](glossary/#category)',
+		'glossary/_index.md': '---\ntitle: Glossary\n---\n\n{{% glossary %}}',
+		'glossary/category.md':
+			'---\ntitle: Category\nparams:\n  variants: [tag, shared]\n---\nA class of items.',
+		'glossary/group.md': '---\ntitle: Group\nparams:\n  variants: [shared]\n---\nA set of items.',
+		'glossary/missing.md': '---\ndraft: true\ntitle: Missing\n---\nHidden term.',
+		'example.md': '# Literal\n\n    {{% glossary %}}'
+	});
+	const compile = createDocsCompiler(options);
+	const result = await compile();
+	assert.equal(result.errors.length, 2);
+	assert.ok(result.errors.every((issue) => issue.endsWith('link target not found: g')));
+	assert.equal(
+		result.html.get('/').match(/href="\/manual\/content\/glossary#category"/g).length,
+		3
+	);
+	const glossary = result.html.get('/content/glossary');
+	assert.match(glossary, /id="category"/);
+	assert.match(glossary, /A class of items/);
+	assert.doesNotMatch(glossary, /Hidden term|glossary %/);
+	assert.match(result.html.get('/content/example'), /glossary %/);
+	const file = path.join(options.rootDir, 'docs/g.md');
+	await fs.writeFile(file, '# Real page');
+	const real = await compile([file]);
+	assert.deepEqual(real.errors, []);
+	assert.equal(real.html.get('/').match(/href="\/manual\/content\/g"/g).length, 4);
+});
+
+test('glossary definitions follow additions, edits and ambiguity during preview', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Home\n\n{{% glossary-term "code sample" %}} More here.',
+		'quick-reference/glossary/_index.md': '---\ntitle: Glossary\n---\n{{% glossary %}}',
+		'glossary/_index.md': '# Other'
+	});
+	const compile = createDocsCompiler(options);
+	assert.match((await compile()).warnings.join(), /missing glossary term/);
+	const file = path.join(options.rootDir, 'docs/quick-reference/glossary/code-sample.md');
+	await fs.writeFile(file, '---\ntitle: Code sample\n---\nThe **definition**.');
+	const first = await compile([file]);
+	assert.deepEqual([...first.errors, ...first.warnings], []);
+	assert.match(first.html.get('/'), /<strong>definition<\/strong>/);
+	assert.match(first.html.get('/'), /More here/);
+	await fs.writeFile(file, '---\ntitle: Code sample\n---\nRevised.');
+	const next = await compile([file]);
+	assert.match(next.html.get('/'), /Revised/);
+	assert.match(next.html.get('/content/quick-reference/glossary'), /Revised/);
+	const other = path.join(options.rootDir, 'docs/glossary/code-sample.md');
+	await fs.writeFile(other, '# Alternate');
+	const ambiguous = await compile([other]);
+	assert.match(ambiguous.warnings.join(), /ambiguous glossary term/);
+	assert.doesNotMatch(ambiguous.html.get('/'), /Alternate|Revised/);
+	assert.deepEqual(ambiguous.html, (await compileDocs(options)).html);
+});

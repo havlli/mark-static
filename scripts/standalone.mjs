@@ -207,10 +207,28 @@ ${deployNotes[deployTarget]}
 	await fs.writeFile(path.join(targetDir, 'README.md'), contents);
 }
 
-async function copySite(targetDir, project) {
+async function copySite(targetDir, project, config) {
 	await applyTheme(targetDir, project);
 	const { collectContentFiles } = await import('./compile-docs.mjs');
-	const files = await collectContentFiles(targetDir, project.content, project.config, project.root);
+	const external = new Map();
+	const files = await collectContentFiles(
+		targetDir,
+		project.content,
+		project.config,
+		project.root,
+		external
+	);
+	// Rebase companion source directories outside static/. Never copy an entire
+	// directory or publish the original code as a downloadable script.
+	const roots = new Map();
+	for (const { absolute, prefix, relative } of external.values()) {
+		if (!roots.has(prefix)) roots.set(prefix, '../../includes/' + roots.size);
+		const destination = path.join(targetDir, defaultContentDir, roots.get(prefix), relative);
+		await fs.mkdir(path.dirname(destination), { recursive: true });
+		await fs.copyFile(absolute, destination);
+	}
+	if (roots.size) config.includeRoots = Object.fromEntries(roots);
+	else delete config.includeRoots;
 	if (pluginEntries(project.config.plugins).some((item) => item.local)) {
 		const dir = path.join(project.root, 'plugins');
 		await fs.cp(dir, path.join(targetDir, 'plugins'), {
@@ -240,7 +258,7 @@ export async function createStandalone(
 	await ensureEmptyTarget(targetDir);
 	await copyProjectTemplate(targetDir);
 	if (project) {
-		await copySite(targetDir, project);
+		await copySite(targetDir, project, config);
 	} else {
 		await fs.cp(
 			path.join(projectRoot, 'presets/content', contentPreset),
@@ -304,6 +322,8 @@ export async function eject(args) {
 	await ensureEmptyTarget(output);
 	const target = await resolveTarget(path.resolve(output));
 	const inputs = [project.content, project.themeDir];
+	const { resolveIncludeRoots } = await import('./includes.mjs');
+	inputs.push(...resolveIncludeRoots(project.content, project.config.includeRoots).values());
 	const { repositoryDirectory, resolveImageRoot } = await import('./compile-docs.mjs');
 	if (project.config.imageRoot !== undefined) {
 		inputs.push(resolveImageRoot(project.content, project.config.imageRoot));

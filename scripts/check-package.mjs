@@ -55,6 +55,8 @@ const requiredPackageFiles = [
 	'presets/content',
 	'scripts/check-docs.mjs',
 	'scripts/compile-docs.mjs',
+	'scripts/content-paths.mjs',
+	'scripts/includes.mjs',
 	'scripts/redirects.mjs',
 	'scripts/editions.mjs',
 	'scripts/plugins.mjs',

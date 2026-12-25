@@ -1410,3 +1410,38 @@ test('a trailing generation marker requires a matching file prefix and keeps lin
 	assert.deepEqual(plan.errors, ['index.md: heading link target not found: other.md#cache']);
 	assert.doesNotMatch(JSON.stringify(plan), /Skip this/);
 });
+
+test('imports Typer companion sources and exports only referenced examples outside public assets', async (t) => {
+	const cwd = await createFixture();
+	t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+	const write = (name, value) => fs.writeFile(path.join(cwd, name), value);
+	await fs.mkdir(path.join(cwd, 'docs/tutorial'), { recursive: true });
+	await fs.mkdir(path.join(cwd, 'docs_src'));
+	await write('mkdocs.yml', 'site_name: Demo');
+	const input = '# Example\n\n{* docs_src/app.py hl[1,3:4] *}\n\n{{#include sample.ts:2}}';
+	await write('docs/tutorial/page.md', input);
+	await write('docs/tutorial/sample.ts', 'unused\nconst portable = true;');
+	await write('docs_src/app.py', 'import typer\n\ndef example():\n    print("Hello")');
+	await write('docs_src/unused.py', 'private');
+	const report = JSON.parse((await runCli(['import', '--json', '--write'], { cwd })).stdout);
+	assert.deepEqual(report.config.includeRoots, { docs_src: '../docs_src' });
+	assert.deepEqual([...report.errors, ...report.warnings], []);
+	assert.equal(await fs.readFile(path.join(cwd, 'docs/tutorial/page.md'), 'utf8'), input);
+	await assert.rejects(
+		runCli(['check', '--no-config'], { cwd }),
+		/Missing include directory docs_src/
+	);
+	await runCli(['check'], { cwd });
+	await assert.rejects(runCli(['eject', 'docs_src/export'], { cwd }), /outside the source/);
+	await runCli(['eject', 'exported'], { cwd });
+	const exported = path.join(cwd, 'exported');
+	const read = (name) => fs.readFile(path.join(exported, name), 'utf8');
+	assert.equal(await read('static/content/tutorial/page.md'), input);
+	assert.match(await read('static/content/tutorial/sample.ts'), /portable/);
+	assert.match(await read('includes/0/app.py'), /def example/);
+	assert.equal(await exists(path.join(exported, 'includes/0/unused.py')), false);
+	assert.equal(await exists(path.join(exported, 'static/content/docs_src')), false);
+	assert.match(await read('src/lib/generated/content.js'), /Hello/);
+	await fs.rename(path.join(cwd, 'docs_src'), path.join(cwd, 'old'));
+	await runCli(['check'], { cwd: exported });
+});

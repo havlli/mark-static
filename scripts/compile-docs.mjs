@@ -1,10 +1,12 @@
-import { lstatSync } from 'node:fs';
 import path from 'node:path';
 import { URL } from 'node:url';
 import { slug } from 'github-slugger';
 import { isExternalUrl, prepareMarkdown } from '../src/lib/markdown/render-content.js';
 import { createContentManifest, isLandingFile } from './generate-content.mjs';
 import { planRedirects } from './redirects.mjs';
+import { isPublicPath, publicEntry, resolveDirectory } from './content-paths.mjs';
+
+export { isPublicPath, publicEntry };
 
 function sourceOf(page) {
 	return decodeURIComponent(page.contentFile.slice('/content/'.length));
@@ -18,31 +20,6 @@ function decode(value) {
 	}
 }
 
-export function isPublicPath(file) {
-	return (
-		typeof file === 'string' &&
-		file
-			.split('/')
-			.every(
-				(part) => part && !part.startsWith('.') && part !== 'node_modules' && !/[\\:\0]/.test(part)
-			)
-	);
-}
-
-// Check every component before reading a link target, including intermediate directories.
-export function publicEntry(root, file) {
-	if (!root || !isPublicPath(file)) return;
-	let current = root;
-	let stat;
-	for (const segment of file.split('/')) {
-		if (stat && !stat.isDirectory()) return;
-		current = path.join(current, segment);
-		stat = lstatSync(current, { throwIfNoEntry: false });
-		if (!stat || stat.isSymbolicLink()) return;
-	}
-	return stat;
-}
-
 function isPublicFile(root, file) {
 	return publicEntry(root, file)?.isFile();
 }
@@ -54,17 +31,7 @@ function isAsset(root, file) {
 // An explicit image root is relative to the Markdown directory. Only an
 // author-supplied setting can select a directory outside that tree.
 export function resolveImageRoot(contentRoot, setting) {
-	if (setting === undefined) return;
-	if (typeof setting !== 'string' || !setting.trim() || path.isAbsolute(setting))
-		throw new Error('imageRoot must be a relative directory path.');
-	const root = path.resolve(contentRoot, setting);
-	let current = contentRoot;
-	for (const segment of path.relative(contentRoot, root).split(path.sep)) {
-		current = path.join(current, segment);
-		if (!lstatSync(current, { throwIfNoEntry: false })?.isDirectory())
-			throw new Error('imageRoot must point to a directory without symlinks: ' + setting);
-	}
-	return root;
+	return resolveDirectory(contentRoot, setting, 'imageRoot');
 }
 
 export function imageSource(contentRoot, root, file) {
@@ -79,11 +46,12 @@ function isScript(root, file) {
 	return /\.m?js$/i.test(file) && isPublicFile(root, file);
 }
 
-function indexPages(pages, draftPaths) {
+function indexPages(pages, draftPaths, documentsByRoute) {
 	const sources = new Map();
 	const stems = new Map();
 	const routes = new Map();
 	const foldedPaths = new Map();
+	const glossaries = new Map();
 	// Some sites lowercase their clean URLs. Only accept that spelling if
 	// the entire path identifies one page, including any folder landing.
 	function addPath(name, page) {
@@ -92,6 +60,19 @@ function indexPages(pages, draftPaths) {
 		else if (foldedPaths.get(key) !== page) foldedPaths.set(key, null);
 	}
 	for (const page of pages) {
+		const glossary = documentsByRoute.get(page.route).glossary;
+		if (glossary) {
+			if (!glossaries.has(page.edition)) glossaries.set(page.edition, new Map());
+			const terms = glossaries.get(page.edition);
+			for (const { id, title, variants } of glossary) {
+				const url = page.route + '#' + encodeURIComponent(id);
+				for (const term of [title, ...variants]) {
+					if (typeof term !== 'string') continue;
+					const key = term.trim().toLowerCase();
+					terms.set(key, terms.has(key) && terms.get(key) !== url ? null : url);
+				}
+			}
+		}
 		const source = sourceOf(page);
 		sources.set(source, page);
 		const stem = source.replace(/\.mdx?$/i, '');
@@ -108,7 +89,20 @@ function indexPages(pages, draftPaths) {
 		routes.set(page.route, page);
 	}
 	for (const draft of draftPaths) foldedPaths.set(draft.toLowerCase(), null);
-	return { sources, stems, routes, foldedPaths };
+	return { sources, stems, routes, foldedPaths, glossaries };
+}
+
+function glossaryLink(terms, label) {
+	if (!terms || !label) return;
+	const word = label.toLowerCase();
+	if (terms.has(word)) return terms.get(word);
+	const singular = [
+		word.replace(/s$/, ''),
+		word.replace(/ies$/, 'y'),
+		word.replace(/(ch|sh|s|x|z)es$/, '$1')
+	];
+	const matches = new Set(singular.filter((key) => terms.has(key)).map((key) => terms.get(key)));
+	if (matches.size === 1) return matches.values().next().value;
 }
 
 function resourcePath(source, url, contentRoot, key) {
@@ -385,7 +379,7 @@ function fallbackImageAlts(entries = {}) {
 	return map;
 }
 
-function resolveResource(context, page, url, key, label) {
+function resolveResource(context, page, url, key, label, shortcode) {
 	if (isExternalUrl(url)) return url;
 	const { basePath, sources, routes, assets, contentRoot, staticRoot } = context;
 	const source = sourceOf(page);
@@ -425,6 +419,10 @@ function resolveResource(context, page, url, key, label) {
 		if (absolute) target = routes.get(route) ?? target ?? sources.get(asset);
 		target ??= routes.get(route);
 		target ??= cleanPage(context, file, asset, absolute);
+		// Hugo looks up names from the current section and then the site root.
+		if (target === undefined && shortcode && !absolute && isPublicPath(pathname)) {
+			target = sources.get(pathname) ?? cleanPage(context, pathname, pathname, true);
+		}
 		if (target === undefined && !absolute) {
 			// A landing can also be linked as a file, with links relative
 			// to its parent. Only try that after checking its own children.
@@ -467,6 +465,10 @@ function resolveResource(context, page, url, key, label) {
 				warn('heading link target not found, removed link');
 				return null;
 			}
+			if (!id && shortcode) {
+				warn('Hugo reference section not found, linked to the page');
+				return destination + suffix.split('#')[0];
+			}
 			if (!id) issue('heading link target not found');
 			return destination + suffix;
 		}
@@ -506,6 +508,10 @@ function resolveResource(context, page, url, key, label) {
 		// Prefer a real local destination over a bare reference label written as (label).
 		const reference = context.documentsByRoute.get(page.route).references[url.toLowerCase()];
 		if (/^[\w-]+$/.test(url) && /^https?:\/\//i.test(reference?.href)) return reference.href;
+		if (url === 'g' && !isDraftPath(context, file)) {
+			const destination = glossaryLink(context.glossaries.get(page.edition), label);
+			if (destination) return basePath + destination;
+		}
 
 		// Link to JavaScript examples as source. Never serve them as scripts.
 		const example = isScript(contentRoot, asset);
@@ -531,6 +537,10 @@ function resolveResource(context, page, url, key, label) {
 
 	if (!isDraftPath(context, asset))
 		context.onMissing?.({ key, file, asset, absolute, url, source, hash, label });
+	if (shortcode && absolute && !isDraftPath(context, asset)) {
+		warn('Hugo reference outside the imported site, removed link');
+		return null;
+	}
 	issue(key === 'src' ? 'Image target not found' : 'link target not found');
 	return url;
 }
@@ -538,6 +548,15 @@ function resolveResource(context, page, url, key, label) {
 // A dev server owns one cache. Invalidate the parent listing for additions
 // and removals, and drop descendants when a directory moves.
 function invalidate(cache, file) {
+	for (const [source, doc] of cache.documents) {
+		if (!doc.includes) continue;
+		for (const { absolute: input } of doc.includes.files.values()) {
+			if (input === file || input.startsWith(file + path.sep)) {
+				cache.documents.delete(source);
+				break;
+			}
+		}
+	}
 	cache.documents.delete(file);
 	if (!cache.directories.has(file)) return;
 	for (const entries of [cache.documents, cache.directories]) {
@@ -553,7 +572,13 @@ function createCache() {
 
 // An export includes draft sources and their assets, even if a draft has a
 // conflicting slug. Keep them out of the public routes and validation graph.
-export async function collectContentFiles(rootDir, contentDir, config, pluginRoot) {
+export async function collectContentFiles(
+	rootDir,
+	contentDir,
+	config,
+	pluginRoot,
+	externalIncludes
+) {
 	const cache = createCache();
 	const { assets, errors } = await compileDocs(
 		{ rootDir, contentDir, config, pluginRoot, includeDrafts: false },
@@ -565,6 +590,11 @@ export async function collectContentFiles(rootDir, contentDir, config, pluginRoo
 	for (const [file, doc] of cache.documents) {
 		const source = path.relative(contentDir, file).split(path.sep).join('/');
 		files.set(source, file);
+		for (const [name, { absolute, prefix, relative, included }] of doc.includes?.files ?? []) {
+			if (!included) continue;
+			if (prefix) externalIncludes?.set(name, { absolute, prefix, relative });
+			else files.set(relative, absolute);
+		}
 		const { resources } = cache.rendered.get(source) ?? (await prepareMarkdown(doc.body));
 		for (const { url, key } of resources) {
 			if (isExternalUrl(url)) continue;
@@ -617,7 +647,7 @@ export async function compileDocs(options, cache) {
 	if (cache) cache.rendered = prepared;
 	const contentRoot = path.resolve(options.rootDir, options.contentDir);
 	const context = {
-		...indexPages(manifest.pages, draftPaths),
+		...indexPages(manifest.pages, draftPaths, documentsByRoute),
 		draftPaths,
 		basePath: options.basePath || '',
 		contentRoot,
@@ -644,6 +674,8 @@ export async function compileDocs(options, cache) {
 		for (const file of files) context.redirects.set('/' + file, targets);
 	}
 	const html = new Map();
+	const includePrefixes = new Set();
+	const missingRoots = new Map();
 	const warnings = [];
 	const imageAlts = fallbackImageAlts(options.config?.fallbackImageAlts);
 	for (const page of manifest.pages) {
@@ -662,6 +694,16 @@ export async function compileDocs(options, cache) {
 		} = documentsByRoute.get(page.route);
 		const untitled = !page.frontmatter.title && !markdownTitle && !htmlTitle && !fallbackTitle;
 		const result = prepared.get(source);
+		if (result.includes) {
+			for (const [prefix, paths] of result.includes.missingRoots) {
+				if (!missingRoots.has(prefix)) missingRoots.set(prefix, new Set());
+				for (const file of paths) missingRoots.get(prefix).add(file);
+			}
+			for (const { prefix } of result.includes.files.values())
+				if (prefix) includePrefixes.add(prefix);
+			context.errors.push(...result.includes.errors);
+			for (const issue of result.includes.warnings) context.linkWarnings.add(issue);
+		}
 		options.onPage?.({
 			source,
 			untitled,
@@ -700,17 +742,18 @@ export async function compileDocs(options, cache) {
 			}
 		}
 		const alts = imageAlts.get(source);
-		const urls = result.resources.map(({ url, key, attribs, label }) => {
+		const urls = result.resources.map(({ url, key, attribs, label, shortcode }) => {
 			if (key === 'src' && !attribs.alt?.trim() && !alts?.has(url))
 				warnings.push(`${source}: image is missing alt text: ${url}`);
-			return resolveResource(context, page, url, key, label);
+			return resolveResource(context, page, url, key, label, shortcode);
 		});
 		if (!result.urls || urls.some((url, i) => url !== result.urls[i])) {
 			// Cache HTML and link metadata, not a DOM for every page. Recreate
 			// an unchanged source's DOM only when a destination has changed.
 			const render =
 				result.render ??
-				(await prepareMarkdown(result.body, (alias) => result.aliases.has(alias))).render;
+				(await prepareMarkdown(result.body, (alias) => result.aliases.has(alias), result.includes))
+					.render;
 			result.html = render(urls, alts);
 			result.render = undefined;
 			result.urls = urls;
@@ -718,10 +761,23 @@ export async function compileDocs(options, cache) {
 		}
 		html.set(page.route, result.html);
 	}
+	for (const [dir, paths] of missingRoots) {
+		const count = paths.size;
+		context.linkWarnings.add(
+			'Missing include directory ' +
+				dir +
+				' (' +
+				count +
+				(count === 1 ? ' file' : ' files') +
+				'). Restore the examples or set includeRoots. First reference: ' +
+				paths.values().next().value
+		);
+	}
 	const linkWarnings = [...context.linkWarnings];
 	warnings.push(...linkWarnings);
 	return {
 		manifest,
+		includePrefixes,
 		html,
 		redirects,
 		assets: context.assets,

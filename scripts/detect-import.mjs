@@ -184,6 +184,29 @@ export function detectImport(content) {
 	if (local.length === 1) config.imageRoot = local[0];
 	// A package archive with repository.directory may be only a subtree.
 	const repositoryRoot = repository?.prefix ? undefined : repository?.root;
+	// Recognize conventional example directories beside a known docs tree.
+	// Markdown paths must never discover new filesystem roots.
+	const includes = {};
+	if (!stat(path.join(content, '.git'))) {
+		if (
+			path.basename(content) === 'docs' &&
+			!stat(path.join(content, 'docs_src')) &&
+			(repositoryRoot === parent ||
+				['mkdocs.yml', 'mkdocs.yaml'].some((name) => stat(path.join(parent, name))?.isFile())) &&
+			directory(parent, 'docs_src')
+		)
+			includes.docs_src = '../docs_src';
+		if (path.basename(content) === 'src' && stat(path.join(parent, 'book.toml'))?.isFile()) {
+			frameworks.add('mdBook');
+			for (const name of ['listings', 'examples']) {
+				if (directory(parent, name)) includes['../' + name] = '../' + name;
+			}
+			const project = path.dirname(parent);
+			if (project === repositoryRoot && directory(project, 'examples'))
+				includes['../../examples'] = '../../examples';
+		}
+	}
+	if (Object.keys(includes).length) config.includeRoots = includes;
 	const homepage = homepages.size === 1 ? [...homepages][0] : undefined;
 	const major = homepage && majors.size === 1 ? [...majors][0] : undefined;
 	return { config, frameworks: [...frameworks], repositoryRoot, local, homepage, major, packages };

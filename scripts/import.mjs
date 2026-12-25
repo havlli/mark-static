@@ -155,6 +155,17 @@ export async function planImport(
 		}
 	});
 	const mdxFiles = compiled.stats.mdxFiles ?? 0;
+	if (config.includeRoots) {
+		for (const prefix of Object.keys(config.includeRoots))
+			if (!compiled.includePrefixes.has(prefix)) delete config.includeRoots[prefix];
+		if (!Object.keys(config.includeRoots).length) delete config.includeRoots;
+		else
+			notes.add(
+				'Review includeRoots before publishing code from ' +
+					Object.values(config.includeRoots).join(', ') +
+					'.'
+			);
+	}
 	if (!staticMdx && mdxFiles)
 		notes.add(
 			`Skipped ${count(mdxFiles, 'MDX file')}. Use --static-mdx to include MDX as static Markdown.`
@@ -248,6 +259,14 @@ export async function planImport(
 		);
 	if (headingRepairs.length || config.externalLinks) compiled = await compileDocs(options);
 	const { manifest, errors, warnings } = compiled;
+	if (
+		warnings.some(
+			(message) => message.includes('includeRoots') || message.includes('missing or unsafe include')
+		)
+	)
+		notes.add(
+			'Restore the referenced example files or configure includeRoots for trusted source directories.'
+		);
 	if (errors.some((message) => message.includes('Image target not found')))
 		notes.add('Check image paths or set imageRoot relative to the Markdown folder.');
 	if (errors.some((message) => message.includes('link target not found')))

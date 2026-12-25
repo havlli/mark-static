@@ -184,7 +184,7 @@ Commands:
                      Use --strict to fail on all check warnings.
                      Both support --name, --include-drafts, --theme, --background,
                      --config <file> and --no-config. Without a config, detect
-                     common docs folders, GitHub links and local image roots.
+                     common docs folders, GitHub links, images and example directories.
                      Use --no-config to skip detection and project code.
   check              Validate content, assets and links.
   import             Inspect Markdown and suggest a config without running project code.

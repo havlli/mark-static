@@ -231,3 +231,60 @@ test('malformed, escaped and literal percent markers remain visible', async () =
 	assert.equal(html.match(/%\{#/g).length, 6);
 	assert.doesNotMatch(html, /id="(?:middle|literal|escaped|end|sample)"| onclick="/);
 });
+
+test('renders slash notices, consecutive tabs and nested details without executing template syntax', async () => {
+	const html = await renderMarkdownContent(
+		[
+			'/// note | **Setup**',
+			'With a [link](https://example.com).',
+			'///',
+			'',
+			'//// tab | Shell',
+			'/// details | Read more',
+			'First',
+			'///',
+			'////',
+			'',
+			'//// tab | Other <img src=x onerror=run()>',
+			'Second',
+			'////',
+			'',
+			'~~~md',
+			'{{% note %}}',
+			'/// warning',
+			'{{% /note %}}',
+			'~~~',
+			'',
+			'/// tip',
+			'Unfinished'
+		].join('\n'),
+		testPage
+	);
+	assert.match(html, /data-ms-notice="note"><strong><strong>Setup/);
+	assert.equal(html.match(/data-ms-tabs/g).length, 1);
+	assert.equal(html.match(/data-ms-panel=/g).length, 2);
+	assert.match(html, /<details><summary>Read more<\/summary>/);
+	assert.match(html, /Other &lt;img/);
+	assert.doesNotMatch(html, /<img|data-ms-notice="warning"/);
+	assert.match(html, /\/\/\/ tip\nUnfinished/);
+});
+
+test('single-line Hugo notices can nest without bare paths closing their parent', async () => {
+	const html = await renderMarkdownContent(
+		[
+			'{{< note >}}',
+			'/note',
+			'{{% tip title="Read" %}} Try **this**. {{% /tip %}}',
+			'After',
+			'{{< /note >}}'
+		].join('\n'),
+		testPage
+	);
+	assert.match(
+		html,
+		/data-ms-notice="note"[\s\S]*\/note[\s\S]*data-ms-notice="tip"><strong>Read<\/strong>/
+	);
+	assert.match(html, /Try <strong>this<\/strong>\./);
+	assert.match(html, /After<\/p>\s*<\/div>/);
+	assert.doesNotMatch(html, /\{\{/);
+});

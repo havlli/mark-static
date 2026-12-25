@@ -1,4 +1,4 @@
-import { Marked, Tokenizer } from 'marked';
+import { Marked, Renderer, Tokenizer } from 'marked';
 import { markedHighlight } from 'marked-highlight';
 import hljs from 'highlight.js';
 import { parseDocument } from 'htmlparser2';
@@ -38,7 +38,7 @@ const sanitizeRenderedMarkdown = (html) =>
 		]),
 		allowedAttributes: {
 			...sanitizeHtml.defaults.allowedAttributes,
-			a: ['href', 'id', 'name', 'target', 'rel', 'title'],
+			a: ['href', 'id', 'name', 'target', 'rel', 'title', 'data-ms-ref'],
 			code: ['class'],
 			h1: ['id'],
 			h2: ['id'],
@@ -93,7 +93,53 @@ function splitJoinedRows(line, width) {
 	return rows.join('\n');
 }
 
+// Replace only a literal Hugo destination in a Markdown link or definition.
+// Marked still parses its label and title and consumes the original source.
+function reference(src, prefix, tokenize, refs) {
+	const start = prefix.exec(src)?.[0].length;
+	if (!start) return;
+	const match = /^\{\{(?:<\s*((?:rel)?ref\s+.*?)\s*>|%\s*((?:rel)?ref\s+.*?)\s*%)\}\}/.exec(
+		src.slice(start)
+	);
+	if (!match) return;
+	const args = /^(?:rel)?ref\s+(?:path\s*=\s*)?(['"])([^<>"'\\\r\n]+)\1$/.exec(
+		match[1] || match[2]
+	);
+	if (!args || isExternalUrl(args[2])) return;
+	const href = '<' + args[2] + '>';
+	const token = tokenize(src.slice(0, start) + href + src.slice(start + match[0].length));
+	if (!token || token.raw.length < start + href.length) return;
+	token.raw = src.slice(0, token.raw.length + match[0].length - href.length);
+	// Reference-style links keep only the href and title of their definition.
+	// Keep the shortcode as the key until rendering so ordinary links to the
+	// same URL still receive normal validation.
+	refs.set(match[0], token.href);
+	token.href = match[0];
+	return token;
+}
+
 class DocsTokenizer extends Tokenizer {
+	refs = new Map();
+
+	link(src) {
+		return (
+			super.link(src) ??
+			reference(
+				src,
+				/^\[(?:[^[\]\\]|\\.|\[[^[\]]*\])*\]\(\s*/,
+				(text) => super.link(text),
+				this.refs
+			)
+		);
+	}
+
+	def(src) {
+		return (
+			super.def(src) ??
+			reference(src, /^ {0,3}\[[^\]\n]+\]:[ \t]*/, (text) => super.def(text), this.refs)
+		);
+	}
+
 	table(src) {
 		const table = super.table(src);
 		if (!table || table.header.length < 2 || !/<a\s/i.test(table.raw)) return table;
@@ -113,17 +159,34 @@ class DocsTokenizer extends Tokenizer {
 
 const highlight = markedHighlight({
 	langPrefix: 'hljs language-',
-	highlight(code, lang) {
+	highlight(code, lang, info) {
 		const language = hljs.getLanguage(lang) ? lang : 'plaintext';
+		const lines = /\shl\[([\d,: ]+)\]/.exec(info)?.[1];
+		if (lines) {
+			const ranges = lines.split(',').map((range) => range.split(':').map(Number));
+			return code
+				.split('\n')
+				.map((line, i) => {
+					const html = hljs.highlight(line, { language }).value;
+					return ranges.some(([from, to = from]) => i + 1 >= from && i + 1 <= to)
+						? '<span class="ms-highlight">' + html + '</span>'
+						: html;
+				})
+				.join('\n');
+		}
 		return hljs.highlight(code, { language }).value;
 	}
 });
 
-function createParser() {
+function createParser(includes, refs) {
 	const slugger = new GithubSlugger();
 	const explicit = new Set();
 	return new Marked(highlight, {
-		extensions: [docsBlock, { name: 'blockquote', renderer: renderQuote }],
+		extensions: [
+			docsBlock,
+			{ name: 'blockquote', renderer: renderQuote },
+			...(includes ? [includes.extension()] : [])
+		],
 		walkTokens(token) {
 			if (token.type !== 'heading') return;
 			const { id, tokens } = splitHeading(token);
@@ -133,6 +196,13 @@ function createParser() {
 			explicit.add(id);
 		},
 		renderer: {
+			link(token) {
+				if (!refs.has(token.href)) return false;
+				const href = refs.get(token.href);
+				return Renderer.prototype.link
+					.call(this, { ...token, href })
+					.replace(/^<a /, '<a data-ms-ref="true" ');
+			},
 			heading({ tokens, depth, id }) {
 				if (!id) {
 					const title = headingTitle(tokens);
@@ -297,10 +367,9 @@ function headingAliases(elements, anchors, headings, allowAlias) {
 
 // Index the sanitized DOM so code samples and stripped tags cannot satisfy links.
 // The compiler needs all destinations before it can rewrite the first link.
-export async function prepareMarkdown(body, allowAlias = () => true) {
-	const html = await createParser().parse(body, {
-		tokenizer: new DocsTokenizer()
-	});
+export async function prepareMarkdown(body, allowAlias = () => true, includes) {
+	const tokenizer = new DocsTokenizer();
+	const html = await createParser(includes, tokenizer.refs).parse(body, { tokenizer });
 	const document = parseDocument(sanitizeRenderedMarkdown(html));
 	const anchors = new Set();
 	const elements = findAll(
@@ -327,7 +396,9 @@ export async function prepareMarkdown(body, allowAlias = () => true) {
 		if (key === 'src') attribs.loading = 'lazy';
 		const url = attribs[key];
 		const label = key === 'href' && !isExternalUrl(url) ? clean(innerText(node)) : undefined;
-		return { key, url, attribs, label };
+		const shortcode = attribs['data-ms-ref'] === 'true';
+		delete attribs['data-ms-ref'];
+		return { key, url, attribs, label, shortcode };
 	});
 	const { headings, headingGroups, sections } = indexSections(document);
 	return {

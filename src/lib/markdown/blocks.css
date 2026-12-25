@@ -1,3 +1,10 @@
+.page-content pre .ms-highlight {
+	display: inline-block;
+	min-width: 100%;
+	background: color-mix(in srgb, var(--ms-accent) 18%, transparent);
+	box-shadow: inset 3px 0 var(--ms-accent);
+}
+
 .page-content [data-ms-tabs] {
 	border: 1px solid var(--ms-border);
 	border-radius: var(--ms-radius-lg);
