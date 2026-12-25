@@ -90,6 +90,8 @@ For an unreleased checkout, run `pnpm pack --pack-destination /tmp` in the rende
 
 A root `index.md` or `README.md` becomes the homepage. Without one, the package-managed site shows the first page at the root. The same landing page convention works in subfolders. In a folder with multiple candidates the order is `content.md`, `index.md`, then `README.md`. Other Markdown files become separate pages.
 
+Set `staticMdx: true` in the site config to include `.mdx` files as Markdown. Folder landings prefer the three `.md` names above, followed by their `.mdx` equivalents. The renderer never imports components or evaluates JavaScript expressions. Use a trusted Markdown plugin to turn project-specific JSX into static content. Give sibling pages distinct slugs if they share a filename stem.
+
 Use ordinary relative Markdown links and keep images next to your pages:
 
 ```md
@@ -98,9 +100,234 @@ Use ordinary relative Markdown links and keep images next to your pages:
 ![Diagram](./diagram.png)
 ```
 
-The compiler resolves links to the published routes, including custom slugs, ordering prefixes, queries, heading anchors and deployment paths. A production build fails on missing local pages, assets or headings. The preview logs these issues so you can keep editing.
+The compiler resolves links to published routes, including custom slugs, ordering prefixes, queries and deployment paths. It recognizes Markdown headings, HTML IDs on anchors, headings, spans, divs and horizontal rules, and legacy `<a name="...">` targets. Exact fragments win.
 
-Only referenced assets from the content tree are copied. Source Markdown, hidden files, symlinks and draft-only assets stay out of the site. Keep linked files inside the content directory. Frontmatter is optional. Use `draft: true` to omit a page from the site and search index.
+Headings also accept unambiguous alternate spellings. For example, `vi.useFakeTimers` accepts `#vi-usefaketimers` and `--silent` accepts `#silent`. On a page with a single H1 of `Vi`, `vi.fn` also accepts `#fn`. These bookmarks work without JavaScript. Article links, search and navigation use the canonical IDs. Existing anchors and explicit `fragmentAliases` take priority over generated aliases.
+
+Both `/docs/req_config` and `/docs/req_config.html` can target `req_config.md`. The compiler uses the published page's slug, including any frontmatter override. Existing routes, folder landing pages and files take priority.
+
+If an empty HTML anchor repeats the ID of an adjacent heading, the heading keeps the ID. When separate sections share an ID, the first destination keeps it. Later headings get unique suffixes without taking IDs already used elsewhere on the page. Links, search and the table of contents use the final IDs.
+
+For API docs, a named reference such as `[Request]: #librequest` can still reach `lib.Request< Body>` after its parameters change. The compiler checks the reference name and fragment against the current headings. It also recovers joined table rows when each row has the full column count and starts with an HTML anchor.
+
+Repository paths such as `/docs/reference.md` work alongside relative links. Set `site.repositoryUrl` to a GitHub repository such as `https://github.com/acme/project` to link to Markdown, JavaScript and TypeScript sources outside the Markdown directory. The compiler points `../README.md` and `../examples/start.js` at the default branch without reading those files. For a nested Markdown directory, set `site.repositoryPath` to its path in the repository, such as `packages/client/docs`. It defaults to the directory name.
+
+For links to `.js` and `.mjs` examples inside the Markdown directory, the compiler checks that the file exists and links to the source on GitHub. The static site excludes the scripts.
+
+Use `repositoryLinks` for links to example folders or files outside the Markdown tree. Keys are exact paths from the Markdown root with no leading or trailing slash. Values are paths from the GitHub repository root. End a value with `/` to open a directory. For example, the following settings map `/example` and `/example/demo.html` to GitHub.
+
+```js
+export default {
+	site: { repositoryUrl: 'https://github.com/acme/project' },
+	repositoryLinks: { example: 'example/', 'example/demo.html': 'example/demo.html' }
+};
+```
+
+Published pages and local assets take priority. Each mapping applies only to the specified link path. It does not cover child paths, Markdown files or image sources. The compiler checks the path syntax and leaves remote availability to GitHub.
+
+If an article moved off-site, use `externalLinks: { 'CHANGELOG.md': 'https://github.com/acme/project/releases' }`. Keys are missing link destinations relative to the Markdown root, including any query and fragment. The compiler checks that the replacement is an HTTPS URL. It never fetches the remote page. Existing pages, drafts, image sources and local files keep their normal handling.
+
+For an entire companion site, use `externalLinks: { 'toolkit/*': 'https://redux.js.org/toolkit/' }`. This covers `/toolkit` and its descendants. The destination must end in `/` and have no query or fragment. Exact mappings win, followed by the longest matching prefix. Links keep their query, fragment and trailing slash. Check remote destinations separately.
+
+Use `fragmentAliases` to repair links to a moved section or a missing Markdown file. The key is the original destination, relative to the Markdown root, wherever the link appears. A replacement like `#new-id` stays on the original target page. Existing destinations take priority. The build checks that each replacement used points to a published anchor.
+
+```js
+export default {
+	fragmentAliases: {
+		'Reference/TypeScript.md#ContextConfigGeneric': 'Reference/Routes.md#routes-config',
+		'api.md#old-name': '#new-name',
+		'response.md': 'streams.md#response'
+	}
+};
+```
+
+The [Fastify example](https://github.com/havlli/mark-static/blob/main/examples/fastify/markstatic.config.mjs) combines this mapping with the repository URL. From a mark-static checkout, run `node scripts/create-site.mjs build ../fastify/docs --config examples/fastify/markstatic.config.mjs --out-dir fastify-site`.
+
+Missing local pages, assets and fragments on other pages stop the build. The preview reports them while you edit. For a missing same-page fragment such as `#old-section`, or a repository source link with no GitHub URL configured, the build prints a warning and keeps the label as text. Use `npx mark-static build ./docs --strict` or set `strict: true` at the top level of the config to fail on all warnings, including missing titles, duplicate sibling headings and missing alt text. `npx mark-static check` always runs the strict checks.
+
+A frontmatter title takes priority over a Markdown or HTML H1. An article can also open with a single H2, optionally after a quoted attribution. If pages repeat the homepage's HTML H1 as a banner, navigation and search keep their individual file or folder names. Headings such as `### Example` can appear under different sections. Repeating one at the same level under the same parent still triggers a warning. The duplicate check distinguishes qualified API names such as `request.url` and `request.URL`.
+
+An empty Markdown body with `pageType: home` (Rspress) or `layout: home` (VitePress) can supply its content through `hero` and `features` in YAML. The compiler renders the headline, image, tagline, labeled actions and feature descriptions as a searchable article. A written body takes precedence. Root-relative Rspress actions start at the landing page's directory, so an English homepage can link to its own guides.
+
+For an untitled page, set `fallbackTitles` using its exact file path relative to the Markdown root. The [node-redis example](https://github.com/havlli/mark-static/blob/main/examples/node-redis/markstatic.config.mjs) uses `fallbackTitles: { 'todo.md': 'TODO list' }`. This supplies the browser title, navigation label, breadcrumb and search result without changing the article. If the source later supplies a title, it takes priority.
+
+Use `fallbackImageAlts` to supply missing image descriptions. The outer key is the source page and the inner key is the image URL as written in that page. This allows different translations for the same image. An existing nonblank description takes priority.
+
+```js
+export default {
+	fallbackImageAlts: {
+		'index.md': { './team.svg': 'Our team' },
+		'es/index.md': { '../team.svg': 'Nuestro equipo' }
+	}
+};
+```
+
+Only referenced assets from the content tree are copied. Source Markdown, hidden files, symlinks and draft-only assets stay out of the site. Frontmatter is optional. Use `draft: true` to omit a page from the site and search index.
+
+If images live in a separate website directory, set `imageRoot: '../website/static'` relative to the Markdown folder. A reference like `![Screen](/images/screen.png)` then looks in `website/static/images/` after checking the Markdown and site assets. This fallback copies referenced root-relative PNG, JPEG, GIF, WebP and AVIF images. A directory inside the Markdown tree, such as `.vuepress/public`, can also supply SVGs. Only choose a trusted directory because SVGs are published as supplied. Relative image paths still resolve beside the article.
+
+### Code groups, tabs and admonitions
+
+Wrap related code fences in `::: code-group`. The label in square brackets becomes the tab name.
+
+````md
+::: code-group
+
+```sh [npm]
+npm install --save-dev mark-static
+```
+
+```sh [pnpm]
+pnpm add -D mark-static
+```
+
+:::
+````
+
+For longer alternatives, put Markdown under `== Label` inside `::: tabs`. Give a heading a stable fragment with `{#id}`. For example, a link to `#publish` opens the second tab here.
+
+```md
+::: tabs
+== Preview
+Run `npx mark-static dev`.
+
+== Production
+
+## Deploy the site {#publish}
+
+::: tip Before deploying
+Run `npx mark-static check` and `npx mark-static build`.
+:::
+:::
+```
+
+Use `note`, `info`, `tip`, `important`, `warning`, `caution` or `danger` for admonitions. GitHub alerts, Docusaurus `:::tip[Title]`, static `<Tabs>` and `<TabItem>` blocks, VuePress `<code-group>` blocks and Docusaurus heading IDs like `{/* #publish */}` are supported without a plugin. Use a separate line for each opening and closing tag. Markdown never executes JSX.
+
+Translated headings can use paired percent markers such as `## 安装 %{#install}%`. Readers can follow `#install` in either language. The markers stay out of the title, table of contents and search text.
+
+Search and link checks cover every tab. Readers can use arrow keys, Home and End. Without JavaScript, all panels remain visible. See the [Markdown extensions guide](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md) for examples.
+
+### Keep old URLs working
+
+Use `redirects` in your config for links from other sites and saved bookmarks. Each old path needs a default destination. You can send individual fragments to other pages or sections.
+
+```js
+export default {
+	redirects: {
+		'/old-guide': 'guide/index.md',
+		'/old-guide#setup': 'install.md#quick-start',
+		'/reference.html': '/content/api'
+	}
+};
+```
+
+Keys are site paths without the deployment base. Values are Markdown paths from the content root or published routes starting with `/`. The compiler checks every target, including fragments, and rejects redirects that overwrite live routes or static files. Targets must resolve directly to published local pages.
+
+The build writes `old-guide.html` and `old-guide/index.html` for `/old-guide`. A key ending in `.html` writes that file only. Article links go straight to the destination. For external visitors the static page preserves the query string and passes through an unmatched fragment when the default target has no fragment. Without JavaScript, the page forwards to its default destination.
+
+The [Rollup example](examples/rollup/markstatic.config.mjs) reads the checkout's legacy slug map, replaces two VitePress redirect stubs and links to the hosted REPL. Keep `docs/guide/en/slugs-and-pages-by-legacy-slugs.json` and `docs/public` in the Rollup checkout. From a mark-static checkout, run
+
+```bash
+ROLLUP_DOCS=../rollup/docs node scripts/create-site.mjs build --config examples/rollup/markstatic.config.mjs --strict --out-dir rollup-site
+```
+
+### Build Husky, node-fetch and Ajv from source
+
+From a mark-static checkout with the upstream repositories next to it, run
+
+```bash
+node scripts/create-site.mjs build ../husky/docs --config examples/husky/markstatic.config.mjs --strict --out-dir husky-site
+node scripts/create-site.mjs build ../node-fetch/docs --config examples/node-fetch/markstatic.config.mjs --strict --out-dir node-fetch-site
+node scripts/create-site.mjs build ../ajv/docs --config examples/ajv/markstatic.config.mjs --strict --out-dir ajv-site
+```
+
+Husky gets localized homepage titles and sponsor descriptions. The node-fetch upgrade guides link to GitHub Releases.
+
+Keep `docs/.vuepress/public/img` in the Ajv checkout and the [Ajv plugin](https://github.com/havlli/mark-static/tree/main/examples/ajv) beside the example config. The plugin turns VuePress badges into readable text below headings, exposes homepage links and supplies a static news list. Update that list when importing new posts.
+
+### Build Vitest, Mongoose and Redux from source
+
+Run these commands from a mark-static checkout with the upstream repositories next to it. Keep each example's `plugins/` directory beside its configuration.
+
+```bash
+node scripts/create-site.mjs build --config examples/vitest/markstatic.config.mjs --strict --out-dir vitest-site
+node scripts/create-site.mjs build ../mongoose/docs --config examples/mongoose/markstatic.config.mjs --strict --out-dir mongoose-site
+node scripts/create-site.mjs build --config examples/redux/markstatic.config.mjs --strict --out-dir redux-site
+```
+
+- [Vitest](https://github.com/havlli/mark-static/tree/main/examples/vitest) uses `docs/public`, the generated CLI options, four Markdown partials and terminal output from the checkout. The plugin expands the partials in context, skips the contributor instructions and renders static alternatives for VitePress widgets. Set `VITEST_DOCS` to point to a different Vitest `docs` directory.
+- [Mongoose](https://github.com/havlli/mark-static/tree/main/examples/mongoose) replaces the JavaScript redirect with an API index and translates legacy method anchors. By default, API links open the public Mongoose reference. To include a matching generated API in navigation and search, place its Markdown files under `docs/api/` before building. Local pages take priority.
+- [Redux](https://github.com/havlli/mark-static/tree/main/examples/redux) includes static MDX pages, shared notes, production errors from `errors.json` and illustrations from `website/static`. Live examples link to StackBlitz and GitHub. Companion references open the hosted Redux Toolkit, React Redux and Reselect docs. Set `REDUX_DOCS` to point to another Redux `docs` directory with the same repository layout.
+
+Use the same config and environment for `check` and `eject`. The Vitest and Redux examples read supporting files when loading the config. Restart the preview after changing those files. Exports keep a snapshot of the supporting data and referenced images, so they build without the original checkout.
+
+### Build Zustand, Luxon, Express and Pinia from source
+
+From a mark-static checkout, run the commands for the repositories you have next to it. Keep each example's `plugins/` directory alongside its config.
+
+```bash
+node scripts/create-site.mjs build ../zustand-website/docs --no-config --name Zustand --strict --out-dir zustand-site
+node scripts/create-site.mjs build ../luxon/docs --config examples/luxon/markstatic.config.mjs --strict --out-dir luxon-site
+node scripts/create-site.mjs build ../expressjs.com/src/content/pages/en --config examples/express/markstatic.config.mjs --strict --out-dir express-site
+node scripts/create-site.mjs build ../pinia/packages/docs --config examples/pinia/markstatic.config.mjs --strict --out-dir pinia-site
+```
+
+- Zustand uses the Rspress homepage directly. Both `docs` and `docs/en` work as the source directory.
+- [Luxon](examples/luxon) opens the Docsify home page first. The generated API reference and the old `DateTime.local` link open the published Luxon API.
+- [Express](examples/express) imports the shared English MDX articles and their images from `public`. It renders commands, notices, resource cards and middleware metadata as static content. Versioned guides, API pages and SVG logos open on expressjs.com.
+- [Pinia](examples/pinia) builds separate English and Chinese navigation and search. It uses `packages/docs/public` for the logo, links to lessons and the generated English testing reference, and separates overloads in the translated API. The interactive sponsor component is omitted.
+
+To include the Express 4.x and 5.x guides, 3.x through 5.x API references and logos locally, use a trusted checkout and a new destination directory. The preparation step copies the MDX and selected images without running Astro. It refuses to overwrite an existing directory.
+
+```bash
+node examples/express/prepare.mjs ../expressjs.com ./express-content
+node scripts/create-site.mjs build ./express-content --config examples/express/local.config.mjs --strict --out-dir express-local
+```
+
+In this build, links from shared articles use Express 5.x by default. Versioned guides and references keep readers in the same version. The linked blog post stays on expressjs.com. Use the same content directory and config with `check` or `eject --from`.
+
+### Build npm CLI documentation
+
+If you have npm's generated Markdown, use it directly.
+
+```bash
+node scripts/create-site.mjs build ../cli/docs/content --config examples/npm-cli/markstatic.config.mjs --strict --out-dir npm-site
+```
+
+To build the original templates in `docs/lib/content`, set `NPM_CLI_ROOT` to the checkout. The [npm CLI example](https://github.com/havlli/mark-static/tree/main/examples/npm-cli) fills the usage, configuration, shorthand and version placeholders from that checkout’s generated docs. If you have only the templates, supply a matching published npm package as follows.
+
+```bash
+version=$(node -p "require('../cli/package.json').version")
+dist=$(mktemp -d)
+npm pack --ignore-scripts --pack-destination "$dist" "npm@$version"
+tar -xzf "$dist/npm-$version.tgz" -C "$dist" package/package.json package/docs/content
+NPM_CLI_ROOT=../cli NPM_CLI_PACKAGE="$dist/package" node scripts/create-site.mjs build --config examples/npm-cli/markstatic.config.mjs --strict --out-dir npm-site
+```
+
+The example checks the version and matches the lines around each placeholder, preserving local edits elsewhere. It reads Markdown and package metadata without running npm’s build scripts. Use the same environment variables for `check` and `eject`. The exported site includes the generated sections and builds independently.
+
+### Build Axios, yargs and Undici from source
+
+With the repositories next to your mark-static checkout, run
+
+```bash
+node scripts/create-site.mjs build ../axios-docs/posts/en --no-config --strict --out-dir axios-site
+node scripts/create-site.mjs build ../yargs/docs --config examples/yargs/markstatic.config.mjs --strict --out-dir yargs-site
+node scripts/create-site.mjs build ../undici/docs/docs --config examples/undici/markstatic.config.mjs --strict --out-dir undici-site
+```
+
+Axios uses extensionless links. The [yargs config](https://github.com/havlli/mark-static/blob/main/examples/yargs/markstatic.config.mjs) links to the example directory and HTML source on GitHub. The [Undici config](https://github.com/havlli/mark-static/blob/main/examples/undici/markstatic.config.mjs) links to two repository directories and maps outdated API fragments to their current sections.
+
+### Build Got and Prettier from source
+
+From a mark-static checkout with the upstream repositories next to it, run
+
+```bash
+node scripts/create-site.mjs build ../got/documentation --config examples/got/markstatic.config.mjs --strict --out-dir got-site
+node scripts/create-site.mjs build ../prettier/docs --config examples/prettier/markstatic.config.mjs --strict --out-dir prettier-site
+```
+
+The [Got config](https://github.com/havlli/mark-static/blob/main/examples/got/markstatic.config.mjs) supplies missing titles, maps moved API sections and links to JavaScript examples. The [Prettier example](https://github.com/havlli/mark-static/tree/main/examples/prettier) needs the checkout's `website/static/images/` directory and the example's `plugins/` folder. The renderer handles the Docusaurus tabs and notices directly. Update the plugin's `version` option when importing a different Prettier release. It replaces `%PRETTIER_VERSION%` with the stable version used in the install examples.
 
 ## Export an existing site
 
@@ -116,7 +343,7 @@ pnpm build
 
 The original site stays in place. The copy has its own SvelteKit app, Vite configuration, pnpm lockfile and editing tools. It has no dependency on `mark-static`. Future framework upgrades are yours to manage.
 
-- Markdown and referenced assets go into `static/content/`. The source includes drafts and their assets, so review it before sharing the project. The default production build excludes them.
+- Markdown and referenced assets go into `static/content/`, including images from `imageRoot`. The export retains local JavaScript examples for link checks and includes drafts and their assets. Review the source before sharing it. The default production build excludes drafts and their assets as well as the example scripts.
 - Resolved settings become a local `markstatic.config.js`. CSS, Svelte overrides and their supporting files move from `theme/` into `src/lib/theme/`. Migrated sites also retain their static assets and `src/custom-theme.css`.
 - The exporter skips unreferenced assets, hidden files and symlinks in the Markdown folder. It leaves existing deployment files in the original project. Add `--deploy github-pages`, `--deploy netlify` or `--deploy vercel` for fresh provider files. The default is `static`.
 
@@ -253,7 +480,9 @@ static/content/
       diagram.png
 ```
 
-Numeric prefixes are used for sorting and removed from URLs. Folder and file names can contain spaces, dots, mixed case, and punctuation; the generator normalizes them into URL-safe slugs and fails if sibling routes collide.
+Numeric prefixes control sorting and are removed from URLs. The generator normalizes spaces, dots, mixed case and punctuation into URL-safe slugs.
+
+When `guide.md` sits beside `guide/`, it becomes the landing page at `/content/guide` and keeps its own relative links and assets. If the folder already has a published landing page, that page keeps `/content/guide` and the file gets `/content/guide-overview` (then `-overview-2`, and so on if taken). Link to `guide.md` for the file and `guide/` for the folder. Automatic pairing requires matching names ignoring case and no explicit slug overrides. Other collisions still produce an error.
 
 ## Frontmatter
 
@@ -351,7 +580,7 @@ Keys must be unique within a tree. For a nested page use a key like `guides/inst
 
 A string entry uses the same value for its ID and label. Use `dir` to select a different folder, for example `{ id: 'en', dir: 'english' }`. The first folder defaults to `.` and later folders default to their IDs. Keep folder names to one segment. Each version needs a directory for its default language. IDs and folder names start with a letter or digit and may also contain dots, underscores and hyphens. Locale IDs must be valid language tags such as `cs` or `de-AT`.
 
-Enabling `locales` lets slugs keep letters from non-Latin scripts. Existing sites without this setting keep their original slug rules. To preserve an existing mixed-script URL when adding languages, set an explicit `slug` in frontmatter.
+Filenames that would lose all their letters and digits under ASCII slug rules now keep Unicode characters. Mixed-script names keep their previous ASCII URLs unless you enable `locales`. To preserve an existing mixed-script URL when adding languages, set an explicit `slug` in frontmatter.
 
 The interface includes English, German and Czech. The default language uses `site.docsLabel` if set. Other languages fall back to English. Override individual strings with `messages`. The page sets `lang` and infers text direction from the locale. Set `direction` to `rtl` or `ltr` to override it. Without `locales`, the site uses `site.language` or English.
 
@@ -381,6 +610,7 @@ export default {
 Both hooks are optional and can be async. Implement at least one. Each receives a second argument with `file` relative to the content root, `version`, `locale` and `options`.
 
 - `transformMarkdown` returns the complete Markdown source, including frontmatter. Transforms run in config order before draft filtering, search indexing, link checks and HTML sanitization. They can run concurrently on different files. The preview caches transformed documents between edits.
+- Use `mapUnfenced(source, transform)` from the hook context to replace directives in prose. The synchronous callback receives the text between top-level backtick or tilde fences. The helper keeps fenced examples intact, including unfinished fences. Inline code and indented examples remain part of the text passed to the callback.
 - `validatePage` receives a copy of the page metadata, including the route, headings, tags and frontmatter. Return nothing for success or a message or array of messages to stop generation. Validation runs only for pages included in the output.
 
 Plugins run during preview, checks, generation, builds and export with the same permissions as the CLI. Use `--no-config` for unfamiliar projects. Restart the preview after editing plugins or config. Keep secrets out of options. The client bundle excludes plugin modules and options, but transformed content is public and the exported project includes the config.

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,6 +11,7 @@ import { findAll, findOne, innerText } from 'domutils';
 import { compileDocs, createDocsCompiler } from '../scripts/compile-docs.mjs';
 import { redirectHtml } from '../scripts/redirects.mjs';
 import { createSearch } from '../src/lib/search.js';
+import prettierConfig from '../examples/prettier/markstatic.config.mjs';
 
 async function fixture(t, files) {
 	const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mark-static-render-'));
@@ -873,6 +875,61 @@ test('repository links resolve against nested documentation directories without 
 	assert.match(errors[0], /other.md/);
 });
 
+test('Prettier example renders tab labels, notices and versions while retaining fenced examples', async (t) => {
+	const options = await fixture(t, {
+		'install.md': [
+			'# Install',
+			'import Tabs from "@theme/Tabs";',
+			'import TabItem from "@theme/TabItem";',
+			'<Tabs groupId="package-manager">',
+			'<TabItem value="npm">',
+			'',
+			'```sh',
+			'npm install prettier@%PRETTIER_VERSION%',
+			'```',
+			'</TabItem>',
+			'<TabItem value="module" label="Module worker">',
+			'',
+			':::tip[Another tip]',
+			'',
+			'Use %PRETTIER_VERSION% here.',
+			':::',
+			'</TabItem>',
+			'</Tabs>',
+			'',
+			'- CLI',
+			'',
+			'  :::tip',
+			'',
+			'  You can use this flag multiple times.',
+			'',
+			'  :::',
+			'',
+			'~~~~',
+			'<TabItem value="literal">',
+			':::warning',
+			'~~~~'
+		].join('\n')
+	});
+	options.config = { plugins: prettierConfig.plugins };
+	options.pluginRoot = path.resolve(import.meta.dirname, '../examples/prettier');
+	const { html, manifest, errors, warnings } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	const article = html.get('/content/install');
+	for (const label of ['npm', 'Module worker', 'Another tip', 'Tip'])
+		assert.ok(article.includes('<strong>' + label + '</strong>'));
+	assert.match(article, /&lt;TabItem value=.*literal/);
+	assert.match(article, /:::warning/);
+	assert.match(article, /data-ms-tabs="package-manager"/);
+	assert.match(article, /data-ms-notice="tip"/);
+	assert.doesNotMatch(JSON.stringify(manifest.searchIndex), /package-manager/);
+	const search = JSON.stringify(manifest.searchIndex);
+	for (const output of [article, search]) {
+		assert.doesNotMatch(output, /@theme|%PRETTIER_VERSION%|:::tip/);
+		assert.ok(output.includes(prettierConfig.plugins[0].options.version));
+	}
+});
+
 test('a configured image root serves referenced root-relative raster images only', async (t) => {
 	const options = await fixture(t, {
 		'index.md':
@@ -1121,6 +1178,159 @@ test('image alternatives are localized, escaped, cached and used only when missi
 			compileDocs({ ...options, config: { fallbackImageAlts } }),
 			/fallbackImageAlts/
 		);
+});
+
+test('the Ajv import keeps badge text, code samples and project images while resolving VuePress links', async (t) => {
+	const options = await fixture(t, {
+		'README.md': [
+			'# Ajv',
+			'',
+			'<Feature type="less-code" link="/guide/why-ajv.html#write-less-code">',
+			'',
+			'### Write less code',
+			'',
+			'Description',
+			'',
+			'</Feature>',
+			'',
+			'<Button link="/guide/why-ajv.html">Learn Ajv</Button>',
+			'',
+			'<Projects>',
+			'[![Example](/img/logo.svg)](https://example.org)',
+			'</Projects>'
+		].join('\n'),
+		'guide/why-ajv.md': [
+			'# Guide',
+			'',
+			'[[toc]]',
+			'',
+			'## Write less code <Badge text="NEW: OpenAPI" />',
+			'',
+			'~~~md',
+			'[[toc]]',
+			'## Code <Badge text="literal" />',
+			'~~~'
+		].join('\n'),
+		'guide/modifying-data.md':
+			'# Data\n\n[Remove](./api.md#options) [Defaults](./options.md#options)',
+		'guide/managing-schemas.md': '# Schemas\n\n[Loader](./api.md#options)',
+		'options.md': '# Options\n\n### removeAdditional\n\n### useDefaults\n\n### loadSchema',
+		'.vuepress/public/img/logo.svg': '<svg/>',
+		'.vuepress/public/img/unused.svg': '<svg/>',
+		'.vuepress/public/demo.js': 'private'
+	});
+	options.pluginRoot = path.resolve(import.meta.dirname, '../examples/ajv');
+	options.config = (await import('../examples/ajv/markstatic.config.mjs')).default;
+	const { html, errors, warnings, assets, manifest } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	assert.deepEqual([...assets.keys()], ['img/logo.svg']);
+	assert.match(html.get('/'), /href="\/manual\/content\/guide\/why-ajv#write-less-code"/);
+	assert.match(html.get('/'), /href="\/manual\/content\/guide\/why-ajv">Learn Ajv/);
+	assert.match(html.get('/'), /src="\/manual\/content\/img\/logo.svg"/);
+	const data = html.get('/content/guide/modifying-data');
+	assert.match(data, /href="\/manual\/content\/options#removeadditional"/);
+	assert.match(data, /href="\/manual\/content\/options#usedefaults"/);
+	assert.match(
+		html.get('/content/guide/managing-schemas'),
+		/href="\/manual\/content\/options#loadschema"/
+	);
+	const guide = html.get('/content/guide/why-ajv');
+	assert.match(guide, /id="write-less-code">Write less code<\/h2>/);
+	assert.match(guide, /<strong>NEW: OpenAPI<\/strong>/);
+	assert.match(innerText(parseDocument(guide)), /## Code <Badge text="literal" \/>/);
+	assert.equal(guide.match(/\[\[toc\]\]/g).length, 1);
+	assert.equal(
+		createSearch(manifest.searchIndex)('NEW: OpenAPI')[0].route,
+		'/content/guide/why-ajv#write-less-code'
+	);
+});
+
+test('npm CLI imports only generated blocks from a matching release and preserves checkout changes', async (t) => {
+	const usage = '<!-- AUTOGENERATED USAGE DESCRIPTIONS -->';
+	const descriptions = '<!-- AUTOGENERATED CONFIG DESCRIPTIONS -->';
+	const shorthands = '<!-- AUTOGENERATED CONFIG SHORTHANDS -->';
+	const command = [
+		'# Command',
+		'',
+		'### Synopsis',
+		'',
+		usage,
+		'',
+		'### Description',
+		'',
+		'Local prose @VERSION@ [Options](/using-npm/config#omit) [Location](#location)',
+		'',
+		'### Configuration',
+		descriptions,
+		'### See Also',
+		'',
+		'[Tokens](/about-access-tokens#about-legacy-tokens)'
+	].join('\n');
+	const config = [
+		'# Config',
+		'',
+		'Shorthands',
+		'',
+		shorthands,
+		'',
+		'More',
+		'',
+		'### Config Settings',
+		'',
+		descriptions,
+		'',
+		'### See also',
+		''
+	].join('\n');
+	const pkg = JSON.stringify({ name: 'npm', version: '12.2.3' });
+	const options = await fixture(t, {
+		'../package.json': pkg,
+		'../release/package.json': pkg,
+		'lib/content/commands/npm-config.md': command,
+		'lib/content/using-npm/config.md': config,
+		'lib/content/configuring-npm/package-json.md':
+			'# Package\n\n### Description\n\nOverview.\n\n### description\n\nField.',
+		'../release/docs/content/commands/npm-config.md': command
+			.replace('Local prose', 'Release prose')
+			.replace(usage, '~~~sh\nnpm config\n~~~')
+			.replace(descriptions, '#### location\n\nWhere to save.'),
+		'../release/docs/content/using-npm/config.md': config
+			.replace(shorthands, '- Short flag')
+			.replace(descriptions, '#### omit\n\nLeave out a dependency.')
+	});
+	options.contentDir = 'docs/lib/content';
+	options.pluginRoot = path.resolve(import.meta.dirname, '../examples/npm-cli');
+	const { readSections } = await import('../examples/npm-cli/sections.mjs');
+	const { default: example } = await import('../examples/npm-cli/markstatic.config.mjs');
+	options.config = example;
+	await assert.rejects(compileDocs(options), /NPM_CLI_ROOT/);
+	const release = path.join(options.rootDir, 'release');
+	const imported = await readSections(options.rootDir, release);
+	options.config = { ...example, plugins: [{ ...example.plugins[0], options: imported }] };
+	const { html, manifest, errors, warnings } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	const page = html.get('/content/commands/npm-config');
+	assert.match(page, /Local prose 12.2.3/);
+	assert.match(page, /npm config/);
+	assert.match(page, /href="\/manual\/content\/using-npm\/config#omit"/);
+	assert.match(page, /href="https:\/\/docs.npmjs.com\/about-access-tokens\/"/);
+	assert.match(page, /id="location"/);
+	assert.match(html.get('/content/using-npm/config'), /Short flag/);
+	assert.doesNotMatch(
+		JSON.stringify(manifest.searchIndex),
+		/AUTOGENERATED|Release prose|@VERSION@/
+	);
+	assert.equal(
+		createSearch(manifest.searchIndex)('Leave out a dependency')[0].route,
+		'/content/using-npm/config#omit'
+	);
+	const fields = html.get('/content/configuring-npm/package-json');
+	assert.match(fields, /id="description">Overview/);
+	assert.match(fields, /id="description-1">description/);
+	await fs.writeFile(path.join(release, 'docs/content/using-npm/config.md'), config);
+	await assert.rejects(readSections(options.rootDir, release), /Cannot identify/);
+	await fs.writeFile(path.join(release, 'package.json'), pkg.replace('12.2.3', '10.0.0'));
+	await assert.rejects(readSections(options.rootDir, release), /same npm version/);
 });
 
 test('uses the sibling file as a landing, preserving source links and the directory tree', async (t) => {
@@ -1469,6 +1679,134 @@ test('Markdown plugins can transform prose while keeping closed and unfinished f
 	]);
 });
 
+async function importExample(options, name) {
+	options.pluginRoot = path.resolve(import.meta.dirname, '../examples', name);
+	const variable = name.toUpperCase() + '_DOCS';
+	const original = process.env[variable];
+	try {
+		process.env[variable] = path.join(options.rootDir, 'docs');
+		options.config = (await import('../examples/' + name + '/markstatic.config.mjs')).default;
+	} finally {
+		if (original === undefined) delete process.env[variable];
+		else process.env[variable] = original;
+	}
+	return compileDocs(options);
+}
+
+test('Vitest expands registered partials and terminal output without executing file directives', async (t) => {
+	const options = await fixture(t, {
+		'guide/cli.md': [
+			'# Commands',
+			'',
+			'<!--@include: ./cli-generated.md-->',
+			'',
+			'<<< ./snippets/output.ansi [Output]',
+			'',
+			'~~~md',
+			'<!--@include: ../../hidden.md-->',
+			'~~~'
+		].join('\n'),
+		'guide/cli-generated.md':
+			'### diff.depth\n\n- **CLI:** `--diff.depth`\n- **Config:** [Depth](/config/diff#diff-depth)\n\nSet depth.',
+		'config/diff.md': '# Diff <Version>3.0</Version>',
+		'api/assert.md':
+			'# Assert\n\n::: warning Tests {#tests}\nRead this.\n\n::: code-group\n\n~~~js [Example]\nassert(true)\n~~~\n\n:::\n\n## More',
+		'guide/snippets/output.ansi': '\u001b[31mFAIL\u001b[0m\n',
+		'public/logo.png': 'image',
+		'../hidden.md': 'PRIVATE'
+	});
+	const { html, warnings, errors } = await importExample(options, 'vitest');
+	assert.deepEqual([...warnings, ...errors], []);
+	assert.equal(html.size, 3);
+	const cli = html.get('/content/guide/cli');
+	assert.match(cli, /href="\/manual\/content\/config\/diff#diffdepth"/);
+	assert.match(cli, /FAIL/);
+	assert.doesNotMatch(cli, /\[31m|PRIVATE|&lt;&lt;&lt;/);
+	assert.match(html.get('/content/config/diff'), /Set depth/);
+	const assertion = html.get('/content/api/assert');
+	assert.match(assertion, /data-ms-notice="warning" id="tests"/);
+	assert.match(assertion, /data-ms-panel="Example"/);
+	assert.doesNotMatch(assertion, /:::/);
+	await fs.writeFile(
+		path.join(options.rootDir, 'docs/guide/cli.md'),
+		'# CLI\n\n<!--@include: ../../hidden.md-->'
+	);
+	await assert.rejects(compileDocs(options), /Missing Vitest include/);
+});
+
+test('Redux embeds notes, error codes, details and static links without publishing MDX components', async (t) => {
+	const options = await fixture(t, {
+		'api/errors.mdx': '# Errors\n\n<ErrorCodesPage errorCodes={errorCodes} />',
+		'../errors.json': '{"0":"Invalid store."}',
+		'../website/static/logo.png': 'icon',
+		'components/_CoreApiNote.mdx': ':::info\n[Reference](../api/errors.mdx#error-0)\n:::',
+		'components/_FundamentalsWarning.mdx': 'Learn the basics.',
+		'components/_HandWrittenReducersNote.mdx': 'See the reducers.',
+		'guide/start/one.md': [
+			'# First',
+			'',
+			'import CoreApiNote from "../../components/_CoreApiNote.mdx";',
+			'',
+			'<CoreApiNote />',
+			'',
+			'<DetailedExplanation title="Examples">',
+			'[Go](/toolkit/api/createSlice#name)',
+			'</DetailedExplanation>',
+			'',
+			'<LiveExample',
+			'  repo="reduxjs/example"',
+			'  title="Demo"',
+			'  ref="main"',
+			'  file="src/store.ts"',
+			'/>',
+			'',
+			'~~~jsx',
+			'<CoreApiNote />',
+			'~~~'
+		].join('\n')
+	});
+	const { html, warnings, errors, redirects } = await importExample(options, 'redux');
+	assert.deepEqual([...warnings, ...errors], []);
+	assert.equal(html.size, 2);
+	assert.ok(redirects.has('/errors'));
+	assert.match(html.get('/content/api/errors'), /Invalid store/);
+	const intro = html.get('/content/guide/start/one');
+	assert.match(intro, /href="\/manual\/content\/api\/errors#error-0"/);
+	assert.match(intro, /<summary>Examples<\/summary>/);
+	assert.match(intro, /https:\/\/redux.js.org\/toolkit\/api\/createSlice#name/);
+	assert.match(intro, /stackblitz.com\/github\/reduxjs\/example\/tree\/main\?file=src%2Fstore.ts/);
+	assert.match(innerText(parseDocument(intro)), /<CoreApiNote \/>/);
+	assert.doesNotMatch(intro, /import CoreApiNote/);
+});
+
+test('Mongoose legacy API links prefer generated Markdown and keep the original method fragments', async (t) => {
+	const options = await fixture(t, {
+		'api.md': '# Redirecting\n\n<script src="/docs/js/redirect-old-api.js"></script>',
+		'queries.md':
+			'# Queries\n\n[Find](api.html#model_Model-find) [Save](api/model.html#model_Model-save) [Get](api/schematype.html#schematype_SchemaType-get)'
+	});
+	const published = await importExample(options, 'mongoose');
+	assert.deepEqual([...published.errors, ...published.warnings], []);
+	assert.match(published.html.get('/content/api'), /Mongoose API/);
+	const queries = published.html.get('/content/queries');
+	assert.match(queries, /https:\/\/mongoosejs.com\/docs\/api\/model.html#Model.find\(\)/);
+	assert.match(queries, /model.html#Model.prototype.save\(\)/);
+	assert.match(queries, /schematype.html#SchemaType.prototype.get\(\)/);
+	const dir = path.join(options.rootDir, 'docs/api');
+	await fs.mkdir(dir);
+	await fs.writeFile(
+		path.join(dir, 'model.md'),
+		'# Model\n\n## `Model.find()`\n\n#### Example:\n\n#### Example:\n\n## `Model.prototype.save()`\n\n## `Model.prototype.save()`'
+	);
+	const local = await compileDocs(options);
+	assert.deepEqual([...local.errors, ...local.warnings], []);
+	assert.match(
+		local.html.get('/content/queries'),
+		/href="\/manual\/content\/api\/model#Model.find\(\)"/
+	);
+	assert.match(local.html.get('/content/api/model'), /id="Model.prototype.save\(\)-1"/);
+});
+
 test('frontmatter-only Rspress homes resolve language-local actions and index feature text', async (t) => {
 	const home = [
 		'---',
@@ -1534,4 +1872,193 @@ test('paired percent heading IDs support translations, punctuation and duplicate
 		createSearch(manifest.searchIndex)('Migration')[0].route,
 		'/content/guide#vuex-%E2%89%A44'
 	);
+});
+
+test('Luxon imports the Docsify front page and routes the legacy DateTime reference', async (t) => {
+	const options = await fixture(t, {
+		'calendars.md': '# Calendars',
+		'home.md':
+			"## Luxon\n\n[API](api-docs/index.html ':ignore')\n\n~~~md\n[API](api-docs/index.html ':ignore')\n~~~",
+		'tour.md':
+			'# Tour\n\n[DateTime.local](../class/src/datetime.js~DateTime.html#static-method-local)'
+	});
+	const { manifest, html, errors, warnings } = await importExample(options, 'luxon');
+	assert.deepEqual([...errors, ...warnings], []);
+	assert.equal(manifest.pages[0].title, 'Luxon');
+	assert.match(
+		html.get('/content/home'),
+		/href="https:\/\/moment.github.io\/luxon\/api-docs\/index.html"/
+	);
+	assert.doesNotMatch(html.get('/content/home'), /title=":ignore"/);
+	assert.match(html.get('/content/home'), /:ignore/);
+	assert.match(html.get('/content/tour'), /api-docs\/index.html#datetimelocal"/);
+});
+
+test('Pinia renders both locales, static lessons and overload sections while retaining diagnostics', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Pinia',
+		'public/logo.svg': '<svg></svg>',
+		'zh/index.md': [
+			'---',
+			'layout: home',
+			'hero:',
+			'  name: Pinia',
+			'  text: 直观的状态管理',
+			'  image: { src: /logo.svg, alt: Pinia }',
+			'  actions: [{ text: 介绍, link: /zh/introduction }]',
+			'---',
+			'<script setup>',
+			"import HomeSponsors from '../theme/HomeSponsors.vue'",
+			'</script>',
+			'<HomeSponsors />'
+		].join('\n'),
+		'zh/introduction.md':
+			'# 简介 %{#intro}%\n\n<MasteringPiniaLink\n href="https://example.org/embed"\n mp-link="https://example.org/lesson" title="Learn"\n/>',
+		'zh/api/modules/pinia.md': [
+			'# API',
+			'### defineStore %{#definestore}%',
+			'▸ **defineStore**(options)',
+			'#### 参数',
+			'~~~md',
+			'▸ **defineStore**(example)',
+			'~~~',
+			'▸ **defineStore**(setup)',
+			'#### 参数'
+		].join('\n'),
+		'core-concepts/actions.md': '# Actions\n\n## Without setup',
+		'cookbook/testing.md':
+			'# Tests\n\n[Actions](../core-concepts/actions.md#Without-setup-) [Spy](../api/@pinia/testing/interfaces/TestingOptions.html#createSpy-)'
+	});
+	const { manifest, html, errors, warnings } = await importExample(options, 'pinia');
+	assert.deepEqual([...errors, ...warnings], []);
+	assert.equal(manifest.editions.length, 2);
+	const home = html.get('/content/zh');
+	assert.match(home, /src="\/manual\/content\/logo.svg"/);
+	assert.match(home, /href="\/manual\/content\/zh\/introduction"/);
+	assert.doesNotMatch(home, /HomeSponsors/);
+	assert.match(html.get('/content/zh/introduction'), /href="https:\/\/example.org\/lesson"/);
+	const api = innerText(parseDocument(html.get('/content/zh/api/modules/pinia')));
+	assert.match(api, /defineStore（重载 2）/);
+	assert.doesNotMatch(api, /重载 3/);
+	assert.equal(api.match(/参数/g).length, 2);
+	assert.match(html.get('/content/cookbook/testing'), /actions#without-setup"/);
+	assert.match(
+		html.get('/content/cookbook/testing'),
+		/https:\/\/pinia.vuejs.org\/api\/@pinia\/testing\/interfaces\/TestingOptions.html#createSpy-/
+	);
+	await fs.appendFile(path.join(options.rootDir, 'docs/zh/api/modules/pinia.md'), '\n#### 参数');
+	assert.match((await compileDocs(options)).warnings.join('\n'), /duplicate level 4 heading/);
+});
+
+test('Express imports shared Astro pages and can assemble versioned guides and API sources locally', async (t) => {
+	const shared = 'src/content/pages/en/';
+	const intro = [
+		'---',
+		'title: Resources',
+		'---',
+		"import Card from '@components/primitives/Card/Card.astro';",
+		'{/* component comment */}',
+		'<CardList gap="6">',
+		'  <a href="/resources/community/">',
+		'    <Card title="Community" body="Get involved." />',
+		'  </a>',
+		'</CardList>',
+		'',
+		'[Redirect](/api/response#resredirect) [Routing](/en/guide/routing/)',
+		'',
+		'<Alert type="alert">',
+		'',
+		'<PackageManagerCommand command=\'npm install "express@5"\' />',
+		'',
+		'</Alert>',
+		'',
+		'<MiddlewareInfo version="1.0" github="https://github.com/expressjs" npm="https://www.npmjs.com/package/express" />',
+		'',
+		'![Cluster](/images/clustering.png)',
+		'',
+		'~~~md',
+		'<Alert type="warning">[literal](/api/response)</Alert>',
+		'~~~'
+	].join('\n');
+	const options = await fixture(t, {
+		[shared + 'resources/index.mdx']: intro,
+		[shared + 'resources/community.mdx']: '---\ntitle: Community\n---\n\nWelcome.',
+		[shared + '.theme/private.mdx']: '# Hidden',
+		'src/content/docs/en/5x/guide/routing.mdx': '# Routing\n\n[Response](/api/response/)',
+		'src/content/api/5x/api.mdx': '# Current API',
+		'src/content/api/5x/api/response/index.mdx': [
+			'# Response',
+			'## res.redirect()',
+			'<Signature returns="Response">',
+			'  <Fragment slot="attributes">',
+			'    <Param name="path" type="String" optional>',
+			'      Choose a path.',
+			'',
+			'      ```js',
+			"      res.redirect('/');",
+			'      ```',
+			'    </Param>',
+			'  </Fragment>',
+			'</Signature>'
+		].join('\n'),
+		'src/content/api/4x/api.mdx': '# Old API\n\n[Request](/api/request/)',
+		'src/content/api/4x/api/request/index.mdx': '# Request',
+		'src/content/docs/en/4x/guide/behind-proxies.mdx':
+			'# Proxies\n\n<ul>\n  <li markdown="1">\n    [Request](/api/request/)\n  </li>\n</ul>',
+		'public/images/clustering.png': 'image',
+		'public/images/express-mw.png': 'image',
+		'public/images/logos/express-kawaii.webp': 'image',
+		'public/images/logos/logo-express-black.svg': '<svg/>',
+		'public/images/logos/logo-express-white.svg': '<svg/>',
+		'public/images/logos/logo-dark.svg': '<svg/>',
+		'public/images/logos/logo-white.svg': '<svg/>'
+	});
+	const repo = path.join(options.rootDir, 'docs');
+	options.contentDir = path.join(repo, shared);
+	const published = await importExample(options, 'express');
+	assert.deepEqual([...published.errors, ...published.warnings], []);
+	const resources = published.html.get('/content/resources');
+	assert.match(resources, /<h1 id="resources">Resources/);
+	assert.match(resources, /href="\/manual\/content\/resources\/community">Community/);
+	assert.match(resources, /https:\/\/expressjs.com\/en\/5x\/api\/response\/#resredirect/);
+	assert.match(resources, /https:\/\/expressjs.com\/en\/5x\/guide\/routing\//);
+	assert.match(resources, /src="\/manual\/content\/images\/clustering.png"/);
+	assert.match(resources, /data-ms-notice="danger"/);
+	assert.match(resources, /language-sh/);
+	assert.match(innerText(parseDocument(resources)), /npm install "express@5"/);
+	assert.match(innerText(parseDocument(resources)), /\[literal\]\(\/api\/response\)/);
+	assert.match(resources, /Version <code>1.0<\/code>/);
+	assert.doesNotMatch(resources, /@components|component comment|PackageManagerCommand/);
+
+	const output = path.join(options.rootDir, 'combined');
+	const prepare = () =>
+		execFileSync(process.execPath, [path.join(options.pluginRoot, 'prepare.mjs'), repo, output], {
+			stdio: 'pipe'
+		});
+	prepare();
+	assert.throws(prepare, /EEXIST/);
+	await assert.rejects(fs.stat(path.join(output, '.theme/private.mdx')), { code: 'ENOENT' });
+	assert.equal(await fs.readFile(path.join(output, 'resources/index.mdx'), 'utf8'), intro);
+	const config = (await import('../examples/express/local.config.mjs')).default;
+	const local = await compileDocs({ ...options, contentDir: output, config });
+	assert.deepEqual([...local.errors, ...local.warnings], []);
+	assert.match(
+		local.html.get('/content/resources'),
+		/href="\/manual\/content\/5x\/api\/response#resredirect"/
+	);
+	for (const route of ['/content/4x/api', '/content/4x/guide/behind-proxies']) {
+		assert.match(local.html.get(route), /href="\/manual\/content\/4x\/api\/request"/);
+	}
+	const response = local.html.get('/content/5x/api/response');
+	assert.match(response, /returns <code>Response<\/code>/);
+	assert.match(response, /<strong><code>path<\/code><\/strong>.*String.*optional/);
+	assert.match(response, /<p>Choose a path\.<\/p>/);
+	assert.match(response, /language-js/);
+	assert.doesNotMatch(response, /&lt;Param|&lt;Fragment/);
+
+	const images = path.join(repo, 'public/images');
+	await fs.rename(images, path.join(repo, 'other'));
+	await fs.symlink(path.join(repo, 'other'), images, 'junction');
+	await fs.rename(output, output + '-original');
+	assert.throws(prepare, /without symlinks/);
 });
