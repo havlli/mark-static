@@ -95,6 +95,18 @@ npx mark-static import ./docs --accept-repair REPAIR_ID --write
 
 JSON output, piped commands and explicit selections skip prompts. A changed suggestion gets a new ID. Unknown IDs and conflicting image directories stop the command before it writes. The JSON report includes `appliedRepairs`, the remaining `repairSuggestions`, all `issueGroups` and the diagnostic lists for the resulting config. When you select repairs, `beforeRepairs` gives the starting counts.
 
+### Map an old URL prefix
+
+When a copied folder used to live at `/en/docs/`, articles may still link to `/en/docs/install/` and `/en/docs/api#options`. If removing the prefix matches at least two distinct published pages, `import --guide` suggests a local mapping. Review the examples and choose the repair to recheck the links. In scripts, use its `--accept-repair` ID.
+
+```js
+export default {
+	urlPrefixes: { '/en/docs/': '/' }
+};
+```
+
+Here `/` means the root of your Markdown folder. A saved rule also covers future links under that prefix. It preserves queries and checks headings. Existing destinations take priority. For a change limited to specific source articles, skip the prefix and review the groups or individual links below.
+
 ### Repair several links together
 
 After the suggestions, `--guide` shows shared destinations when several entries point to the same missing link, image or heading. Choose a group by number or ID to see the affected articles. Type `all` to fix the whole group or enter numbers such as `1 3` to fix just those entries. Choose one replacement and the guide rechecks the selection together. Use `i` to see individual links and `g` to return to groups.
