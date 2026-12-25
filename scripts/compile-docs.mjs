@@ -201,7 +201,17 @@ function missingLanding(context, raw, file, asset, absolute) {
 	// mistaken for a directory or a generated homepage.
 	if (!page || page.draft || context.draftPaths.has(folder)) return;
 	if (page.slugPath !== page.edition && page.sourcePath === sourceOf(page)) return;
-	if (!absent(context.contentRoot, asset)) return;
+	// On a case-sensitive host a differently cased draft or secondary page
+	// can look absent. Only the landing itself may match the requested stem.
+	const stem = asset.replace(/\.mdx?$/i, '').toLowerCase();
+	const sibling = context.foldedPaths.get(stem);
+	if (sibling !== undefined && sibling !== page) return;
+	const sameName = sourceOf(page).toLowerCase() === asset.toLowerCase();
+	if (
+		!absent(context.contentRoot, asset) &&
+		!(sameName && isPublicFile(context.contentRoot, asset))
+	)
+		return;
 	if (asset !== file && !absent(context.contentRoot, file)) return;
 	if (absolute && !absent(context.staticRoot, file)) return;
 	return page;

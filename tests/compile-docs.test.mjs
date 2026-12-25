@@ -1236,6 +1236,23 @@ test('landing recovery respects explicit destinations and inaccessible or missin
 	);
 });
 
+test('landing aliases respect case variants of other pages and drafts on every filesystem', async (t) => {
+	const options = await fixture(t, {
+		'README.md': '# Home',
+		'topic.md': '# Topic\n\n[Home](readme.md) [Other](api/readme.md) [Draft](hidden/INDEX.md)',
+		'api/index.md': '# API',
+		'api/README.md': '# Other',
+		'hidden/content.md': '# Visible',
+		'hidden/index.md': '---\ndraft: true\n---\n# Private'
+	});
+	const result = await compileDocs(options);
+	assert.match(result.html.get('/content/topic'), /href="\/manual\/">Home/);
+	assert.deepEqual(result.errors, [
+		'topic.md: link target not found: api/readme.md',
+		'topic.md: link target not found: hidden/INDEX.md'
+	]);
+});
+
 test('preview switches between the actual file and a folder landing on edits', async (t) => {
 	const options = await fixture(t, {
 		'start.md': '# Start\n\n[Guide](guide/index.md)',
