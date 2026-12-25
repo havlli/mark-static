@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Detect missing TypeDoc pages and members from matching published guide URLs during import. Use `--verify-api https://docs.example.org` to check symbols and exact anchors on a trusted origin before accepting mappings. Detection stays offline by default.
+
 ## 0.4.0 - 2026-12-25
 
 ### Import and preview

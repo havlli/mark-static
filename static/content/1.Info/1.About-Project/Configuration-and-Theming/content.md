@@ -20,7 +20,19 @@ The importer can recover missing CLI options, static page indexes and reading li
 
 Release announcements can link to matching local archives when the filename, title and archived heading agree. Import also recognizes explicit fragment redirects in Markdown setup blocks and referenced index permalinks. For hosted archives, generated API pages and changelogs, review each proposed URL before accepting it.
 
-The report also suggests `externalLinks` for missing pages that match HTTPS links in published content. Multiple site-relative paths under a missing directory can point to the site listed in the package's `homepage` field. An exact mapping can repair a legacy API fragment when links to a hosted class page confirm the same naming pattern. Local anchors and aliases take priority. Review the destinations and affected link counts. The importer never contacts the remote sites. Run `npx mark-static import ./docs --accept-external-links` to preview all suggested mappings and recheck the remaining issues.
+The report also suggests `externalLinks` for missing pages that match HTTPS links in published content. Multiple site-relative paths under a missing directory can point to the site listed in the package's `homepage` field. An exact mapping can repair a legacy API fragment when links to a hosted class page confirm the same naming pattern. Local anchors and aliases take priority. Review the destinations and affected link counts. The importer stays offline by default. Run `npx mark-static import ./docs --accept-external-links` to preview all suggested mappings and recheck the remaining issues.
+
+### Check hosted API references
+
+Some projects publish generated API pages separately. The importer can suggest an exact mapping for a missing TypeDoc reference such as `api/interfaces/Client.md#open-`. It needs TypeDoc metadata or a matching package homepage and links to at least two local articles under the same HTTPS site, base path and URL style.
+
+Review the proposed URLs offline first. To verify the API pages, replace the example origin with a site you trust. Use only its HTTPS scheme and hostname.
+
+```bash
+npx mark-static import ./docs --verify-api https://docs.example.org --guide
+```
+
+The importer requests up to 32 distinct TypeDoc page paths on that origin without credentials or fragments. It checks the symbol in the static HTML title or H1 and matches any anchor exactly, including case. The JSON report marks confirmed mappings with `verified: true` in `externalLinkSuggestions`. Unconfirmed API references stay unresolved. Review other external links separately. Keep `--verify-api` when accepting verified repairs by ID and add `--write` to save your choices.
 
 ### Choose individual repairs
 

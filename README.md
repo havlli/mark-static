@@ -134,7 +134,7 @@ When a reference moves from one API index to per-class pages, the importer can s
 
 Exact suggestions can also cover dated posts, versioned documentation paths, scoped TypeDoc members and a missing changelog linked to GitHub releases from the repository README. For unfilled generated sections, the importer looks for a package homepage, its major version and multiple matching versioned paths on that site. These mappings repair individual links. To publish the generated text locally, supply the matching Markdown instead.
 
-The report lists each candidate, its evidence and the number of affected links. The JSON field `externalLinkSuggestions` also includes an example source file. Check the destinations yourself. The importer stays offline, and `--write` alone leaves these suggestions out of the config.
+The report lists each candidate, its evidence and the number of affected links. The JSON field `externalLinkSuggestions` also includes an example source file. Check the destinations yourself. The importer stays offline by default, and `--write` alone leaves these suggestions out of the config.
 
 ```bash
 npx mark-static import ./docs
@@ -143,6 +143,22 @@ npx mark-static import ./docs --accept-external-links --write
 ```
 
 `--accept-external-links` includes all HTTPS suggestions and rechecks the remaining issues. Use `--guide` or `--accept-repair` to choose individual mappings. Wildcards also cover future missing links under the same prefix.
+
+### Find hosted API references
+
+Some projects generate TypeDoc pages only when publishing their site. For a missing link such as `../api/interfaces/Client.md#open-`, the importer can suggest an exact HTTPS destination for that member. It looks for TypeDoc dependencies, a TypeDoc config file or a matching package homepage. Links to at least two distinct local articles must agree on the published site, base path and URL style. Ambiguous destinations and files already present locally are skipped.
+
+Review the suggested paths offline first. To check them online, replace `https://docs.example.org` with the HTTPS origin you trust. Include only the scheme and hostname, even for sites under a subdirectory.
+
+```bash
+npx mark-static import ./docs --guide
+npx mark-static import ./docs --verify-api https://docs.example.org --json
+npx mark-static import ./docs --verify-api https://docs.example.org --guide --write
+```
+
+`--verify-api` requests up to 32 distinct TypeDoc page paths on that origin without sending fragments or credentials. It follows same-origin changes to casing, trailing slashes and `.html`. It checks the symbol in the HTML title or first-level heading and looks for the exact, case-sensitive anchor. Pages that require JavaScript to render the symbol or anchor may remain unresolved.
+
+Confirmed entries in `externalLinkSuggestions` have `verified: true` and use the final URL. Verification leaves unconfirmed API links in the diagnostics. Keep `--verify-api` when repeating a selection by ID. Other HTTPS suggestions still need manual review, and `--accept-external-links` includes those too. Saved mappings work offline during checks and builds.
 
 ## Build a static site
 
