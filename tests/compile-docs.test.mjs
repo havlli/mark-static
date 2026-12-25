@@ -2361,6 +2361,26 @@ test('preserves explicit page slugs beside assets as preview content changes', a
 	assert.deepEqual(recovered.manifest, (await compileDocs(options)).manifest);
 });
 
+test('keeps conventional landing links when the last child page is removed', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Home\n\n[Guide](guide/index.md#guide) [Readme](guide/README.md)',
+		'Guide.md': '# Guide\n\n![Screen](guide/image.png)',
+		'guide/image.png': 'image',
+		'guide/start.md': '# Start'
+	});
+	const compile = createDocsCompiler(options);
+	const original = await compile();
+	assert.deepEqual(original.errors, []);
+	const child = path.join(options.rootDir, 'docs/guide/start.md');
+	await fs.unlink(child);
+	const assetsOnly = await compile([child]);
+	assert.deepEqual(assetsOnly.errors, []);
+	assert.deepEqual(assetsOnly.html.get('/'), original.html.get('/'));
+	assert.deepEqual([...assetsOnly.assets.keys()], ['guide/image.png']);
+	assert.equal(assetsOnly.manifest.pages.length, 2);
+	assert.deepEqual(assetsOnly.manifest, (await compileDocs(options)).manifest);
+});
+
 test('uses the sibling file as a landing, preserving source links and the directory tree', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '# Home\n\n[FAQ](FAQ.md) [Folder](faq/) [Short](/faq) [HTML](FAQ.html)',

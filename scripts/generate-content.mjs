@@ -257,6 +257,16 @@ function distinguishIdentifiers(group, reserved) {
 	return group.map((item, i) => ({ ...item, slug: slugs[i] }));
 }
 
+// Keep the file's metadata and relative asset base for the folder.
+function withLanding(file, folder) {
+	return {
+		...file,
+		isFile: false,
+		absolutePath: folder.absolutePath,
+		children: folder.children
+	};
+}
+
 async function readChildDescriptors(context, absolutePath, landing) {
 	const { excluded } = context;
 	const entries = await readDirectory(context, absolutePath);
@@ -283,12 +293,18 @@ async function readChildDescriptors(context, absolutePath, landing) {
 	);
 
 	const groups = new Map();
+	const emptyFolders = new Map();
 	for (const item of descriptors) {
-		// Only a published page or a folder leading to one can claim a slug.
-		// Keep the filtered children for navigation and any paired landing.
-		if (!item.isFile)
+		if (item.isFile && !item.hasContent) continue;
+		if (!item.isFile) {
 			item.children = await readChildDescriptors(context, item.absolutePath, item.contentPath);
-		if (!item.hasContent && !item.children?.length) continue;
+			if (!item.hasContent && !item.children.length) {
+				// Preserve conventional landing links without reserving a slug.
+				const name = item.segment.toLowerCase();
+				emptyFolders.set(name, emptyFolders.has(name) ? null : item);
+				continue;
+			}
+		}
 		if (!groups.has(item.slug)) groups.set(item.slug, []);
 		groups.get(item.slug).push(item);
 	}
@@ -296,7 +312,10 @@ async function readChildDescriptors(context, absolutePath, landing) {
 	const reserved = new Set(groups.keys());
 	for (const [slug, group] of groups) {
 		if (group.length === 1) {
-			children.push(group[0]);
+			const [item] = group;
+			const folder =
+				item.isFile && !item.frontmatter.slug && emptyFolders.get(item.sourceSegment.toLowerCase());
+			children.push(folder ? withLanding(item, folder) : item);
 			continue;
 		}
 		const identifiers = distinguishIdentifiers(group, reserved);
@@ -330,13 +349,7 @@ async function readChildDescriptors(context, absolutePath, landing) {
 			throw new Error(`Duplicate slug "${slug}" below ${parent}: ${names}${hint}`);
 		}
 		if (!folder.hasContent) {
-			// Keep the file's metadata and relative asset base for the folder.
-			children.push({
-				...file,
-				isFile: false,
-				absolutePath: folder.absolutePath,
-				children: folder.children
-			});
+			children.push(withLanding(file, folder));
 		} else {
 			// Keep the directory landing and its descendants at their original URLs.
 			// Reserve every sibling before assigning a URL to the second page.
