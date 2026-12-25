@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Resolve missing landing filenames such as `guide/index.md` through the published page in the same folder. Recover local images beside a landing file when a copied path has extra `../` segments.
 - Keep escaped backticks outside bare URLs in prose and tables. Preserve IPv6 hosts in Markdown links and images.
 - Report malformed article URLs and invalid percent escapes in HTML anchors with the source filename during import, checks and builds. Live preview flags malformed links and images without opening them.
 - Detect old URL prefixes in `import --guide` and review matches against published pages. Save a local `urlPrefixes` rule to repair current and future article links while preserving queries and checking headings.

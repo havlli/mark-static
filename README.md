@@ -295,6 +295,8 @@ Headings also accept unambiguous alternate spellings. For example, `vi.useFakeTi
 
 Links such as `/docs/req_config`, `/docs/req_config/` and `/docs/req_config.html` can target `req_config.md`. If `guide/README.md` is the folder landing, `guide/`, `guide/index/` and `guide/index.html` all reach it. If only `guide.md` exists, those links can reach that page instead. The compiler checks fragments against the destination and rewrites links to its published slug.
 
+When a link names a missing landing file, mark-static checks the published landing page in that same directory. For example, `guide/index.md?mode=ci#setup` can reach `guide/README.md` with the query intact and the heading checked. This also works at the documentation root. Existing files and explicit mappings take priority. A folder with only child pages still needs a landing page.
+
 An unclaimed `/docs/` link can reach the Markdown homepage. Existing files, explicit redirects and published routes take priority over inferred matches. If only the letter case differs, the full path must identify a single page. These rules rewrite article links. To serve old URLs directly to visitors, configure `redirects`.
 
 When a bare link such as `[State]($state#updates)` has no local target or configured mapping, mark-static looks for a unique page in the same version and language. It recognizes filenames with or without numeric prefixes, folder landing names and slugs. For example, `$state` can reach `02-runes/01-$state.md`. The compiler keeps query strings and checks the destination heading. Use an explicit path such as `./setup` to limit the link to its own directory, or `../guide/setup.md` to disambiguate repeated names.
@@ -360,6 +362,8 @@ export default {
 ```
 
 Only referenced assets from the content tree are copied. Source Markdown, hidden files, symlinks and draft-only assets stay out of the site. Frontmatter is optional. Use `draft: true` to omit a page from the site and search index.
+
+If a copied landing file still references `../../img/logo.png` and that path is missing or leaves the Markdown tree, mark-static also checks `img/logo.png` beside the landing file. It keeps the full path after the leading `../` segments, skips symlinks and hidden paths, and never reads above the Markdown root for this recovery. The same rule applies to Markdown images and HTML `<img>` tags.
 
 If images live in a separate website directory, set `imageRoot: '../website/static'` relative to the Markdown folder. A reference like `![Screen](/images/screen.png)` then looks in `website/static/images/` after checking the Markdown and site assets. This fallback copies referenced root-relative PNG, JPEG, GIF, WebP and AVIF images. A directory inside the Markdown tree, such as `.vuepress/public`, can also supply SVGs. Only choose a trusted directory because SVGs are published as supplied. Relative image paths still resolve beside the article.
 
