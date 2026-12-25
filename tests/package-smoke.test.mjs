@@ -449,6 +449,7 @@ async function exerciseManagedSite(cli, fixture) {
 	const docs = path.join(cwd, 'docs');
 	await fs.mkdir(path.join(docs, 'guides'), { recursive: true });
 	await fs.mkdir(path.join(docs, 'public'));
+	await fs.mkdir(path.join(docs, 'reference'));
 	const files = {
 		'index.md':
 			'# Manual\n\n[Getting started](./guides/getting-started.md#setup)\n\n![Logo](/logo.png)',
@@ -477,7 +478,9 @@ async function exerciseManagedSite(cli, fixture) {
 			':::'
 		].join('\n'),
 		'reference.md':
-			'# Reference\n\n<a id="options"></a>\n\n## Options\n\nUse `uniqueSearchOption`.\n\n[Home](./index.md)',
+			'---\nslug: reference\n---\n# Reference\n\n<a id="options"></a>\n\n## Options\n\nUse `uniqueSearchOption`.\n\n![Screen](./reference/screenshot.png)\n\n[Home](./index.md)',
+		'reference/screenshot.png': 'screenshot',
+		'reference/unused.png': 'unused',
 		'guides/diagram.png': 'diagram',
 		'draft.md': '---\ndraft: true\n---\n# HIDDEN_DRAFT_MARKER\n\n![Hidden](private.png)',
 		'private.png': 'PRIVATE_IMAGE_MARKER'
@@ -506,6 +509,9 @@ async function exerciseManagedSite(cli, fixture) {
 	assert.match(guide, /src="\/manual\/content\/guides\/diagram.png"/);
 	assert.equal(await read('content/guides/diagram.png'), 'diagram');
 	const referencePage = await read('content/reference.html');
+	assert.match(referencePage, /src="\/manual\/content\/reference\/screenshot\.png"/);
+	assert.equal(await read('content/reference/screenshot.png'), 'screenshot');
+	assert.equal(await exists(path.join(output, 'content/reference/unused.png')), false);
 	assert.match(referencePage, /href="\/manual\/">Home/);
 	assert.equal(referencePage.match(/\bid="options"/g)?.length, 1);
 	assert.match(referencePage, /<h2 id="options">Options<\/h2>/);
@@ -675,6 +681,8 @@ async function exerciseDevServer(cli, cwd, reference, header) {
 			assert.match(await (await request('/old-home/?query=1')).text(), /rel="canonical" href="\/"/);
 			assert.equal((await request('/content/draft.md')).status, 404);
 			assert.equal((await request('/content/reference.md')).status, 404);
+			assert.equal(await (await request('/content/reference/screenshot.png')).text(), 'screenshot');
+			assert.equal((await request('/content/reference/unused.png')).status, 404);
 			assert.equal(await (await request('/content/guides/diagram.png')).text(), 'diagram');
 			await fs.appendFile(reference, '\n\nReloaded document');
 			await waitFor('/content/reference', 'Reloaded document');

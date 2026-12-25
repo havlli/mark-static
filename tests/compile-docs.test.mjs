@@ -2322,6 +2322,45 @@ test('npm CLI imports only generated blocks from a matching release and preserve
 	await assert.rejects(readSections(options.rootDir, release), /same npm version/);
 });
 
+test('preserves explicit page slugs beside assets as preview content changes', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Home\n\n[Post](posts/zensical.md?from=home#launch)',
+		'posts/zensical.md':
+			'---\nslug: zensical\n---\n# Launch\n\n![Screen](./zensical/images/shot%201.png#gh-light-mode-only)',
+		'posts/zensical/images/shot 1.png': 'image',
+		'posts/zensical/images/unused.png': 'unused'
+	});
+	const compile = createDocsCompiler({ ...options, preview: true });
+	const { html, manifest, assets, errors, warnings } = await compile();
+	assert.deepEqual([...errors, ...warnings], []);
+	const route = '/content/posts/zensical';
+	assert.match(html.get('/'), /href="\/manual\/content\/posts\/zensical\?from=home#launch"/);
+	assert.match(
+		html.get(route),
+		/src="\/manual\/content\/posts\/zensical\/images\/shot%201.png#gh-light-mode-only"/
+	);
+	assert.deepEqual([...assets.keys()], ['posts/zensical/images/shot 1.png']);
+	const post = manifest.pages.find((page) => page.route === route);
+	assert.equal(post.sourcePath, 'posts/zensical.md');
+	assert.equal(post.assetsBase, '/content/posts');
+	assert.equal(post.title, 'Launch');
+	assert.equal(manifest.searchIndex.filter((entry) => entry.route === route).length, 1);
+	const posts = manifest.navigation.find((node) => node.slug === 'posts');
+	assert.equal(posts.children.length, 1);
+	assert.deepEqual(posts.children[0].children, []);
+
+	const intro = path.join(options.rootDir, 'docs/posts/zensical/images/intro.md');
+	await fs.writeFile(intro, '# Intro');
+	await assert.rejects(
+		compile([intro]),
+		/Duplicate slug "zensical".*frontmatter slug in "posts\/zensical\.md"/
+	);
+	await fs.unlink(intro);
+	const recovered = await compile([intro]);
+	assert.deepEqual(recovered.html, html);
+	assert.deepEqual(recovered.manifest, (await compileDocs(options)).manifest);
+});
+
 test('uses the sibling file as a landing, preserving source links and the directory tree', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '# Home\n\n[FAQ](FAQ.md) [Folder](faq/) [Short](/faq) [HTML](FAQ.html)',
