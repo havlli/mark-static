@@ -1,0 +1,171 @@
+import { lstatSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { isPublicPath } from './compile-docs.mjs';
+
+export const relativeDir = (root, dir) => path.relative(root, dir).split(path.sep).join('/') || '.';
+
+// Only inspect known metadata and directories. Never load another tool's config,
+// run git, follow a .git file into another checkout or traverse a symlink.
+function stat(file) {
+	try {
+		return lstatSync(file, { throwIfNoEntry: false });
+	} catch {
+		return undefined;
+	}
+}
+
+function directory(root, name) {
+	let current = root;
+	for (const segment of name.split('/')) {
+		current = path.join(current, segment);
+		if (!stat(current)?.isDirectory()) return false;
+	}
+	return true;
+}
+
+function read(file) {
+	const entry = stat(file);
+	if (entry?.isFile() && entry.size <= 1024 * 1024) {
+		try {
+			return readFileSync(file, 'utf8');
+		} catch {
+			// Optional metadata may be unreadable.
+		}
+	}
+	return '';
+}
+
+function packageInfo(root) {
+	try {
+		return JSON.parse(read(path.join(root, 'package.json'))) ?? {};
+	} catch {
+		return {};
+	}
+}
+
+export function commonJSConfig(root) {
+	while (root !== path.dirname(root)) {
+		if (stat(path.join(root, 'package.json'))) return packageInfo(root).type !== 'module';
+		root = path.dirname(root);
+	}
+	return false;
+}
+
+export function defaultDirectory(root) {
+	const docs = path.join(root, 'docs');
+	if (stat(docs)) return docs;
+	const found = [
+		'documentation',
+		'website/docs',
+		'src/content/docs',
+		'packages/docs',
+		'static/content'
+	].filter((name) => directory(root, name));
+	if (found.length > 1)
+		throw new Error(
+			'Multiple documentation directories found. Pass one explicitly: ' + found.join(', ')
+		);
+	return found.length ? path.join(root, found[0]) : docs;
+}
+
+function github(value, shorthand = false) {
+	if (typeof value !== 'string') return;
+	const address = value
+		.trim()
+		.replace(/\/$/, '')
+		.replace(/\.git$/i, '');
+	const host =
+		/^(?:(?:git\+)?https:\/\/github\.com\/|(?:git\+)?ssh:\/\/git@github\.com\/|git@github\.com:|git:\/\/github\.com\/)/i;
+	if (!shorthand && !host.test(address)) return;
+	const repo = address.replace(host, '').replace(/^github:/i, '');
+	if (/^[\w-]+\/[\w.-]+$/.test(repo) && isPublicPath(repo)) return 'https://github.com/' + repo;
+}
+
+function origin(root) {
+	const config = read(path.join(root, '.git/config'));
+	let remote = false;
+	for (const line of config.split(/\r?\n/)) {
+		if (/^\s*\[/.test(line)) remote = /^\s*\[remote\s+"origin"\]\s*$/i.test(line);
+		const url = remote && /^\s*url\s*=\s*(.+?)\s*$/i.exec(line);
+		if (url) return github(url[1]);
+	}
+}
+
+function frameworksAt(root, pkg, frameworks) {
+	const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+	if (Object.hasOwn(deps, 'docusaurus')) frameworks.add('Docusaurus');
+	const markers = [
+		['VitePress', 'vitepress', '.vitepress'],
+		['VuePress', 'vuepress', '.vuepress'],
+		[
+			'Docusaurus',
+			'@docusaurus/core',
+			'docusaurus.config.js',
+			'docusaurus.config.ts',
+			'docusaurus.config.mjs'
+		],
+		['Starlight', '@astrojs/starlight'],
+		['Rspress', 'rspress', 'rspress.config.ts', 'rspress.config.js'],
+		['Docsify', 'docsify', '_sidebar.md'],
+		['MkDocs', null, 'mkdocs.yml', 'mkdocs.yaml']
+	];
+	for (const [label, dependency, ...files] of markers) {
+		if (
+			(dependency && Object.hasOwn(deps, dependency)) ||
+			files.some((file) => {
+				const entry = stat(path.join(root, file));
+				return entry?.isDirectory() || entry?.isFile();
+			})
+		)
+			frameworks.add(label);
+	}
+}
+
+export function detectImport(content) {
+	const frameworks = new Set();
+	const parent = path.dirname(content);
+	if (directory(parent, 'website')) {
+		const website = path.join(parent, 'website');
+		frameworksAt(website, packageInfo(website), frameworks);
+	}
+	let repository, name;
+	// Bound lookups for nested packages. A checkout boundary always wins.
+	for (
+		let root = content, depth = 0;
+		depth <= 6 && root !== path.dirname(root);
+		depth++, root = path.dirname(root)
+	) {
+		const pkg = packageInfo(root);
+		frameworksAt(root, pkg, frameworks);
+		if (typeof pkg.name === 'string' && /^(?:@[\w.-]+\/)?[\w.-]+$/.test(pkg.name))
+			name ??= pkg.name;
+		const url = github(pkg.repository?.url ?? pkg.repository, true);
+		if (url && !repository) {
+			const prefix = pkg.repository?.directory;
+			if (prefix === undefined || isPublicPath(prefix)) repository = { root, url, prefix };
+		}
+		const git = stat(path.join(root, '.git'));
+		if (git) {
+			const remote = git.isDirectory() && origin(root);
+			if (remote) repository = { root, url: remote };
+			break;
+		}
+	}
+	const site = {};
+	if (repository) {
+		const { root, url, prefix } = repository;
+		const dir = path.posix.join(prefix ?? '', relativeDir(root, content));
+		if (dir === '.' || isPublicPath(dir)) {
+			site.repositoryUrl = url;
+			site.repositoryPath = dir;
+			name ??= url.split('/').pop();
+		}
+	}
+	if (name) site.name = name;
+	const local = ['public', 'static'].filter((dir) => directory(content, dir));
+	const config = { site };
+	if (local.length === 1) config.imageRoot = local[0];
+	// A package archive with repository.directory may be only a subtree.
+	const repositoryRoot = repository?.prefix ? undefined : repository?.root;
+	return { config, frameworks: [...frameworks], repositoryRoot, local };
+}

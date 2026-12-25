@@ -7,6 +7,7 @@ import { loadProject, applyTheme, copyApp, normalizeBase } from './project.mjs';
 
 const packageRoot = path.resolve(import.meta.dirname, '..');
 const marker = '.mark-static-build';
+const importHint = 'Run mark-static import on this directory for suggested settings.';
 
 async function checkOutput(output, content) {
 	const stat = await fs.lstat(output).catch((error) => {
@@ -115,6 +116,11 @@ export async function runSite(command, args) {
 	}
 	const project = await loadProject(values, positionals[0]);
 	const { content, root, config } = project;
+	if (project.detected && command !== 'preview') {
+		const hints = [...project.detected.frameworks, config.site.repositoryUrl];
+		if (config.imageRoot) hints.push('imageRoot ' + config.imageRoot);
+		if (hints.some(Boolean)) console.log('Detected ' + hints.filter(Boolean).join(', ') + '.');
+	}
 	if (values.strict) config.strict = true;
 	if (command === 'generate') {
 		const { writeContentManifest } = await import('./generate-content.mjs');
@@ -136,6 +142,7 @@ export async function runSite(command, args) {
 			config,
 			includeDrafts: values['include-drafts']
 		});
+		if (project.detected && (errors.length || warnings.length)) console.error(importHint);
 		assertValid([...errors, ...warnings]);
 		console.log(`Checked ${manifest.pages.length} documentation pages.`);
 		return;
@@ -189,6 +196,10 @@ export async function runSite(command, args) {
 				process.once('SIGTERM', resolve);
 			});
 		}
+	} catch (error) {
+		if (project.detected && /documentation issue|No Markdown content pages/.test(error.message))
+			console.error(importHint);
+		throw error;
 	} finally {
 		await server?.close();
 		process.chdir(cwd);

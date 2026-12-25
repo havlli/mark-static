@@ -90,6 +90,7 @@ test('prints help without scaffolding a project', async () => {
 	assert.match(stdout, /mark-static init/);
 	assert.match(stdout, /mark-static setup/);
 	assert.match(stdout, /mark-static eject/);
+	assert.match(stdout, /mark-static import/);
 	assert.match(stdout, /--install, --no-install/);
 	assert.match(stdout, /--git, --no-git/);
 	assert.match(stdout, /--git-commit, --no-git-commit/);
@@ -114,6 +115,8 @@ test('published package contains the scaffold CLI template payload', async () =>
 	assert.equal(files.has('.github/workflows/ci.yml'), false);
 	assert.equal(files.has('scripts/create-site.mjs'), true);
 	assert.equal(files.has('scripts/deploy.mjs'), true);
+	assert.equal(files.has('scripts/import.mjs'), true);
+	assert.equal(files.has('scripts/detect-import.mjs'), true);
 	assert.equal(files.has('scripts/standalone.mjs'), true);
 	assert.equal(files.has('scripts/check-generated.mjs'), true);
 	assert.equal(files.has('scripts/generate-content.mjs'), true);
@@ -372,6 +375,161 @@ test('validates project themes, resolves config-relative paths and can skip proj
 	await assert.rejects(runCli(['migrate'], { cwd }), /No standalone/);
 });
 
+async function importFixture(t, files) {
+	const cwd = await createFixture();
+	t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+	for (const [file, contents] of Object.entries(files)) {
+		await fs.mkdir(path.dirname(path.join(cwd, file)), { recursive: true });
+		await fs.writeFile(path.join(cwd, file), contents);
+	}
+	const run = (...args) => runCli(args, { cwd });
+	const inspect = async (...args) => JSON.parse((await run('import', '--json', ...args)).stdout);
+	return { cwd, run, inspect };
+}
+
+test('managed commands discover a nested GitHub checkout and local public assets without writing settings', async (t) => {
+	const { cwd, run, inspect } = await importFixture(t, {
+		'.git/config':
+			'[remote "other"]\n url = https://github.com/wrong/repo\n[remote "origin"]\n url = git@github.com:acme/manual.git\n',
+		'package.json': '{"name":"manual","repository":"different/repo"}',
+		'packages/docs/.vitepress/config.js': 'throw new Error("never execute")',
+		'packages/docs/index.md':
+			'# Start\n\n![Logo](/logo.svg) [Root](../../README.md) [Code](example.js)',
+		'packages/docs/public/logo.svg': '<svg></svg>',
+		'packages/docs/example.js': 'throw new Error("never execute")'
+	});
+	const plan = await inspect();
+	assert.deepEqual(plan.frameworks, ['VitePress']);
+	assert.deepEqual(plan.config.site, {
+		repositoryUrl: 'https://github.com/acme/manual',
+		repositoryPath: 'packages/docs',
+		name: 'manual'
+	});
+	assert.equal(plan.config.imageRoot, 'public');
+	assert.deepEqual(plan.errors, []);
+	assert.deepEqual(plan.warnings, []);
+	assert.match((await run('check')).stdout, /Checked 1/);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	await assert.rejects(run('check', 'packages/docs', '--no-config'), /Image target not found/);
+	await run('eject', 'exported');
+	const snapshot = await fs.readFile(path.join(cwd, 'exported/markstatic.config.js'), 'utf8');
+	assert.match(snapshot, /repositoryPath: 'packages\/docs'/);
+	assert.equal(
+		await fs.readFile(path.join(cwd, 'exported/static/content/logo.svg'), 'utf8'),
+		'<svg></svg>'
+	);
+	await fs.writeFile(
+		path.join(cwd, 'markstatic.config.js'),
+		"export default {content:{dir:'packages/docs'},site:{repositoryUrl:''}}"
+	);
+	await assert.rejects(run('check'), /Image target not found/);
+});
+
+test('import proposes validated portable settings and only creates a new file on request', async (t) => {
+	const index = [
+		'---',
+		'redirect_from: [old-start, /welcome/]',
+		'---',
+		'# Start',
+		'',
+		'![Chart](/img/chart.png) [Example](/examples/sample.html) [All](/examples/)',
+		'[Learn](01.learn-more.md#Install-) [Old](/old-start)',
+		'',
+		'```md',
+		'![Other](/ignored.png)',
+		'```'
+	].join('\n');
+	const { cwd, run, inspect } = await importFixture(t, {
+		'package.json':
+			'{"type":"commonjs","repository":{"url":"git+https://github.com/acme/guide.git"}}',
+		'documentation/index.md': index,
+		'documentation/01.learn-more.md': 'Intro\n\n## Install\n\n## Use',
+		'documentation/secret.md':
+			'---\ndraft: true\nredirect_from: /private\n---\n![Draft](/ignored.png)',
+		'website/docusaurus.config.js': 'throw new Error("must not execute")',
+		'website/static/img/chart.png': 'chart',
+		'public/ignored.png': 'unused',
+		'examples/sample.html': 'example'
+	});
+	const before = await fs.readdir(cwd, { recursive: true });
+	const plan = await inspect('--dry-run');
+	assert.deepEqual(await fs.readdir(cwd, { recursive: true }), before);
+	assert.deepEqual(plan.frameworks, ['Docusaurus']);
+	assert.equal(plan.pages, 2);
+	assert.deepEqual([...plan.errors, ...plan.warnings], []);
+	assert.equal(plan.config.content.dir, 'documentation');
+	assert.equal(plan.config.site.repositoryUrl, 'https://github.com/acme/guide');
+	assert.equal(plan.config.imageRoot, '../website/static');
+	assert.deepEqual(plan.config.repositoryLinks, {
+		examples: 'examples/',
+		'examples/sample.html': 'examples/sample.html'
+	});
+	assert.deepEqual(plan.config.fallbackTitles, { '01.learn-more.md': 'Learn more' });
+	assert.deepEqual(plan.config.redirects, { '/old-start': 'index.md', '/welcome': 'index.md' });
+	assert.deepEqual(plan.config.fragmentAliases, { '01.learn-more.md#Install-': '#install' });
+	await assert.rejects(run('check'), /Image target not found/);
+	assert.match((await run('import', '--write')).stdout, /Created markstatic.config.js/);
+	assert.match((await run('check')).stdout, /Checked 2/);
+	const config = path.join(cwd, 'markstatic.config.js');
+	assert.match(await fs.readFile(config, 'utf8'), /^module.exports = /);
+	await fs.writeFile(config, 'throw new Error("should not run")');
+	assert.deepEqual(await inspect(), plan);
+	await assert.rejects(run('import', '--write'), /Refusing to overwrite/);
+	await assert.rejects(run('import', '--write', '--dry-run'), /Choose --write/);
+	assert.equal(await fs.readFile(config, 'utf8'), 'throw new Error("should not run")');
+	assert.equal(await fs.readFile(path.join(cwd, 'documentation/index.md'), 'utf8'), index);
+});
+
+test('import keeps unresolved targets visible, avoids ambiguous suggestions and ignores linked paths', async (t) => {
+	const { cwd, inspect, run } = await importFixture(t, {
+		'.git/config': '[remote "origin"]\nurl = https://secret@github.com/private/project.git',
+		'package.json': '{"repository":"https://github.com.example.com/a/b"}',
+		'docs/index.md':
+			'---\nredirect_from: [/twice, /../unsafe]\n---\n# Index\n\n![Icon](/icon.png) [Bad](missing.md) [Old](guide.md#AB-) [Repo](../README.md)',
+		'docs/guide.md': '---\nredirect_from: /twice\n---\n# Guide\n\n## A B\n\n## A.B',
+		'website/static/icon.png': 'one',
+		'public/icon.png': 'two',
+		'other/config.js': 'keep'
+	});
+	await fs.symlink(path.join(cwd, 'other'), path.join(cwd, 'docs/public'), 'junction');
+	await fs.symlink(path.join(cwd, 'other/config.js'), path.join(cwd, 'markstatic.config.js'));
+	const plan = await inspect();
+	assert.doesNotMatch(JSON.stringify(plan), /secret|github.com/);
+	for (const key of ['redirects', 'imageRoot', 'fragmentAliases'])
+		assert.equal(plan.config[key], undefined);
+	assert.equal(plan.errors.length, 3);
+	assert.match(plan.notes.join(' '), /Several directories/);
+	assert.match(plan.notes.join(' '), /Multiple pages/);
+	assert.match(plan.warnings.join(' '), /site.repositoryUrl/);
+	await assert.rejects(run('import', '--write'), /Refusing to overwrite/);
+	assert.equal(await fs.readFile(path.join(cwd, 'other/config.js'), 'utf8'), 'keep');
+});
+
+test('explicit folders resolve competing layouts and MDX stays opt-in', async (t) => {
+	const { cwd, run, inspect } = await importFixture(t, {
+		'package.json':
+			'{"type":"module","repository":{"url":"github:team/repo","directory":"modules/cli"}}',
+		'src/content/docs/index.mdx': '# Start',
+		'documentation/index.md': '# Manual',
+		'documentation/extra.mdx': '# Extra',
+		'documentation/.cache/private.mdx': '# Private',
+		'documentation/node_modules/x/index.mdx': '# Dependency'
+	});
+	await assert.rejects(run('import'), /Multiple documentation directories/);
+	await assert.rejects(run('check'), /Multiple documentation directories/);
+	const plan = await inspect('documentation');
+	assert.equal(plan.mdxFiles, 1);
+	assert.equal(plan.pages, 1);
+	assert.equal(plan.config.site.repositoryPath, 'modules/cli/documentation');
+	assert.match(plan.notes.join(' '), /--static-mdx/);
+	await assert.rejects(run('import', 'src/content/docs'), /--static-mdx/);
+	const saved = await inspect('src/content/docs', '--static-mdx', '--write');
+	assert.equal(saved.config.staticMdx, true);
+	assert.equal(saved.written, 'markstatic.config.js');
+	assert.match((await run('check')).stdout, /Checked 1/);
+	assert.match(await fs.readFile(path.join(cwd, saved.written), 'utf8'), /^export default /);
+});
+
 test('lists component overrides and never overwrites an existing file', async (t) => {
 	const cwd = await createFixture();
 	t.after(() => fs.rm(cwd, { recursive: true, force: true }));
@@ -572,6 +730,46 @@ test('standalone export preserves Markdown, referenced draft assets and settings
 	assert.match(await read('netlify.toml'), /pnpm build/);
 	assert.equal(await exists(path.join(cwd, 'exported/.github')), false);
 	assert.equal(await fs.readFile(path.join(cwd, 'notes/.env'), 'utf8'), 'secret');
+});
+
+test('exports referenced external images and retains the original directory for source links', async (t) => {
+	const cwd = await createFixture();
+	t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+	const write = (name, value) => fs.writeFile(path.join(cwd, name), value);
+	const read = (name) => fs.readFile(path.join(cwd, 'exported', name), 'utf8');
+	await fs.mkdir(path.join(cwd, 'notes/examples'), { recursive: true });
+	await fs.mkdir(path.join(cwd, 'website/static/images'), { recursive: true });
+	await write(
+		'notes/README.md',
+		'# Guide\n\n![Screen](/images/screen.png) [Example](examples/use.js)'
+	);
+	await write('notes/draft.md', '---\ndraft: true\n---\n# Draft\n\n![Draft](/images/draft.jpg)');
+	await write('notes/examples/use.js', 'export default 1;');
+	await write('notes/examples/unused.js', 'export default 0;');
+	await write('website/static/images/screen.png', 'public');
+	await write('website/static/images/draft.jpg', 'draft');
+	await write('website/static/images/unused.png', 'unused');
+	await write(
+		'site.mjs',
+		`export default {
+		site: { repositoryUrl: 'https://github.com/acme/project' },
+		content: { dir: 'notes' }, imageRoot: '../website/static'
+	};`
+	);
+	const eject = (dest) => runCli(['eject', dest, '--config', 'site.mjs'], { cwd });
+	await assert.rejects(eject('website/static/build'), /outside the source/);
+	await eject('exported');
+	assert.equal(await read('static/content/images/screen.png'), 'public');
+	assert.equal(await read('static/content/images/draft.jpg'), 'draft');
+	assert.equal(await read('static/content/examples/use.js'), 'export default 1;');
+	for (const file of ['images/unused.png', 'examples/unused.js'])
+		assert.equal(await exists(path.join(cwd, 'exported/static/content', file)), false);
+	const config = await read('markstatic.config.js');
+	assert.match(config, /repositoryPath: 'notes'/);
+	assert.doesNotMatch(config, /imageRoot|website\/static/);
+	await fs.rename(path.join(cwd, 'website'), path.join(cwd, 'archived'));
+	const { stdout } = await runCli(['check'], { cwd: path.join(cwd, 'exported') });
+	assert.match(stdout, /Checked 1 documentation pages/);
 });
 
 test('eject refuses overlapping and nonempty destinations and stages failures away from the source', async (t) => {

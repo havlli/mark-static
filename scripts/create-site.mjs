@@ -167,6 +167,7 @@ function helpText() {
   mark-static dev [directory] [--port 5173] [--host localhost]
   mark-static build [directory] [--out-dir build] [--base /docs] [--strict]
   mark-static check [directory]
+  mark-static import [directory] [--dry-run | --write] [--static-mdx] [--json]
   mark-static preview [--legacy]
   mark-static migrate [project] [--dry-run | --apply | --rollback]
   mark-static override <header|sidebar|search> [--list]
@@ -182,8 +183,13 @@ Commands:
   build              Generate a static site from Markdown (defaults to ./docs).
                      Use --strict to fail on all check warnings.
                      Both support --name, --include-drafts, --theme, --background,
-                     --config <file> and --no-config.
+                     --config <file> and --no-config. Without a config, detect
+                     common docs folders, GitHub links and local image roots.
+                     Use --no-config to skip detection and project code.
   check              Validate content, assets and links.
+  import             Inspect Markdown and suggest a config without running project code.
+                     Only --write creates markstatic.config.js. Existing files are protected.
+                     Use --static-mdx to include MDX as Markdown or --json for a full report.
   generate           Write the standalone content manifest.
   preview            Serve the built site. Use --legacy to try a standalone site live.
   migrate            Inspect a standalone site. Only --apply or --rollback writes changes.
@@ -412,6 +418,7 @@ export async function scaffold(argv = process.argv.slice(2)) {
 	const [action, ...args] = argv;
 	if (!args.some((arg) => ['--help', '-h', '-v', '--version'].includes(arg))) {
 		if (action === 'setup') return setup(args);
+		if (action === 'import') return (await import('./import.mjs')).importDocs(args);
 		if (action === 'eject' || action === 'export') return eject(args);
 		if (action === 'migrate') return (await import('./migrate.mjs')).migrate(args);
 		if (action === 'override') return (await import('./project.mjs')).override(args);

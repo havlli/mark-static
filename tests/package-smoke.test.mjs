@@ -209,7 +209,10 @@ async function exerciseEditions(cli, fixture) {
 		original.replace(
 			'theme:',
 			[
+				'staticMdx: true,',
 				"versions: ['stable', { id: 'v1', label: '1.x' }],",
+				"fallbackTitles: {'v1/en/more.md': 'Old details'},",
+				"redirects: {'/legacy': 'en/more.md', '/legacy#v1': 'v1/en/index.md#edition-en-v1'},",
 				"locales: ['de', {id: 'en', label: 'English'}, {id: 'ar', messages: {language: 'اللغة'}}],",
 				"plugins: [{use: './plugins/mark.mjs', options: {label: 'Edition', flag: 'SERVER_ONLY'}}],",
 				'theme:'
@@ -227,12 +230,12 @@ async function exerciseEditions(cli, fixture) {
 		].join('\n'),
 		'plugins/.env': 'PRIVATE',
 		'docs/en/index.md': '# EDITION\n\n[Details](more.md)',
-		'docs/en/more.md': '---\ntranslationKey: reference\n---\n# Details',
-		'docs/ar/مرجع.md': '---\ntranslationKey: reference\n---\n# EDITION',
+		'docs/en/more.md': '---\ntranslationKey: reference\n---\n# Details\n\n## Page',
+		'docs/ar/مرجع.mdx': '---\ntranslationKey: reference\n---\n# EDITION',
 		'docs/v1/index.md': '# EDITION',
 		'docs/v1/en/index.md': '# EDITION\n\n![Chart](chart.png)',
 		'docs/v1/en/chart.png': 'old chart',
-		'docs/v1/en/more.md': '---\ntranslationKey: reference\n---\n# Old details'
+		'docs/v1/en/more.md': '---\ntranslationKey: reference\n---\n- Legacy options'
 	};
 	for (const [file, contents] of Object.entries(files)) {
 		await fs.mkdir(path.dirname(path.join(cwd, file)), { recursive: true });
@@ -251,11 +254,33 @@ async function exerciseEditions(cli, fixture) {
 
 async function verifyEditions(output) {
 	const read = (file) => fs.readFile(path.join(output, file), 'utf8');
+	const legacy = await read('legacy.html');
+	assert.equal(legacy, await read('legacy/index.html'));
+	assert.match(legacy, /rel="canonical" href="\/custom\/content\/en\/more"/);
+	assert.match(legacy, /"v1","\/custom\/content\/v1\/en#edition-en-v1"/);
+	const indexes = (await fs.readdir(output)).filter((file) =>
+		file.startsWith('mark-static-search-')
+	);
+	assert.equal(indexes.length, 5);
+	const groups = await Promise.all(indexes.map(async (file) => JSON.parse(await read(file))));
+	const archivedEnglish = groups.find((group) =>
+		group.some(([route]) => route === '/content/v1/en')
+	);
+	assert.deepEqual(
+		archivedEnglish.map(([route]) => route),
+		['/content/v1/en', '/content/v1/en/more']
+	);
+	assert.match(JSON.stringify(archivedEnglish), /Edition en v1/);
+	assert.doesNotMatch(JSON.stringify(archivedEnglish), /Getting started|Edition en stable/);
 	const page = await read('content/en/more.html');
 	assert.match(page, /<html lang="en" dir="ltr">/);
 	assert.match(page, /hreflang="de" href="\/custom\/content\/reference"/);
 	assert.match(page, /href="\/custom\/content\/v1\/en\/more"/);
 	assert.match(page, /Pages 2/);
+	assert.equal(page.match(/ id="page"/g)?.length, 1);
+	assert.match(page, /<h2 id="page">Page/);
+	const mainId = page.match(/<main id="([^"]+)"/)?.[1];
+	assert.ok(mainId && page.includes('href="#' + mainId + '"'));
 	assert.doesNotMatch(page, /Getting started|Old details/);
 	const arabic = await read('content/ar/مرجع.html');
 	assert.match(arabic, /<html lang="ar" dir="rtl">/);
@@ -263,10 +288,12 @@ async function verifyEditions(output) {
 	assert.match(arabic, /href="\/custom\/content\/v1"/);
 	assert.match(await read('content/reference.html'), /Auf dieser Seite/);
 	const archived = await read('content/v1/en.html');
+	assert.match(await read('content/v1/en/more.html'), /<title>Old details \| Our Manual<\/title>/);
 	assert.match(archived, /<h1 id="edition-en-v1">Edition en v1/);
 	assert.match(archived, /src="\/custom\/content\/v1\/en\/chart.png"/);
 	assert.equal(await read('content/v1/en/chart.png'), 'old chart');
 	for (const file of await fs.readdir(output, { recursive: true })) {
+		assert.doesNotMatch(file, /\.mdx?$/i);
 		if (/\.(html|js|json)$/.test(file))
 			assert.doesNotMatch(await read(file), /SERVER_ONLY|plugins\/mark\.mjs|HIDDEN_DRAFT_MARKER/);
 	}
@@ -308,6 +335,7 @@ async function exerciseExport(cli, fixture) {
 	);
 	assert.equal(await read('build/content/guides/diagram.png'), 'diagram');
 	assert.match(await read('src/lib/theme/custom.css'), /--brand-test/);
+	assert.match(await read('static/content/ar/مرجع.mdx'), /EDITION/);
 	assert.match(await read('static/content/draft.md'), /HIDDEN_DRAFT_MARKER/);
 	assert.equal(await read('static/content/private.png'), 'PRIVATE_IMAGE_MARKER');
 	assert.doesNotMatch(await read('src/lib/generated/content.js'), /HIDDEN_DRAFT_MARKER/);
@@ -376,16 +404,45 @@ async function exerciseManagedSite(cli, fixture) {
 	const cwd = path.join(fixture, 'existing project');
 	const docs = path.join(cwd, 'docs');
 	await fs.mkdir(path.join(docs, 'guides'), { recursive: true });
+	await fs.mkdir(path.join(docs, 'public'));
 	const files = {
-		'index.md': '# Manual\n\n[Getting started](./guides/getting-started.md#setup)',
-		'guides/getting-started.md':
-			'# Getting started\n\n## Setup\n\n[Options](../reference.md#options)\n\n![Diagram](./diagram.png)',
-		'reference.md': '# Reference\n\n## Options\n\n[Home](./index.md)',
+		'index.md':
+			'# Manual\n\n[Getting started](./guides/getting-started.md#setup)\n\n![Logo](/logo.png)',
+		'public/logo.png': 'logo',
+		'guides/getting-started.md': [
+			'# Getting started',
+			'',
+			'## Install tools {#setup}',
+			'',
+			'::: code-group',
+			'```sh [npm]',
+			'npm install',
+			'```',
+			'```sh [pnpm]',
+			'pnpm install',
+			'```',
+			':::',
+			'',
+			'::: tabs',
+			'== Options',
+			':::tip',
+			'[Options](/docs/reference#options)',
+			':::',
+			'== Diagram',
+			'![Diagram](./diagram.png)',
+			':::'
+		].join('\n'),
+		'reference.md':
+			'# Reference\n\n<a id="options"></a>\n\n## Options\n\nUse `uniqueSearchOption`.\n\n[Home](./index.md)',
 		'guides/diagram.png': 'diagram',
 		'draft.md': '---\ndraft: true\n---\n# HIDDEN_DRAFT_MARKER\n\n![Hidden](private.png)',
 		'private.png': 'PRIVATE_IMAGE_MARKER'
 	};
 	for (const [file, text] of Object.entries(files)) await fs.writeFile(path.join(docs, file), text);
+	const plan = JSON.parse((await runNode([cli, 'import', '--json'], { cwd })).stdout);
+	assert.equal(plan.config.imageRoot, 'public');
+	assert.equal(plan.pages, 3);
+	assert.deepEqual([...plan.errors, ...plan.warnings], []);
 	const output = path.join(cwd, 'site');
 	const build = () =>
 		runNode([cli, 'build', 'docs', '--base', '/manual', '--out-dir', 'site'], { cwd });
@@ -393,14 +450,33 @@ async function exerciseManagedSite(cli, fixture) {
 	const read = (file) => fs.readFile(path.join(output, file), 'utf8');
 	const home = await read('index.html');
 	assert.match(home, /<h1 id="manual">Manual<\/h1>/);
+	assert.match(home, /src="\/manual\/content\/logo.png"/);
+	assert.equal(await read('content/logo.png'), 'logo');
 	assert.match(home, /href="\/manual\/content\/guides\/getting-started#setup"/);
 	const guide = await read('content/guides/getting-started.html');
+	assert.match(guide, /<h2 id="setup">Install tools<\/h2>/);
+	assert.match(guide, /data-ms-notice="tip"/);
+	assert.match(guide, /data-ms-panel="pnpm"/);
+	assert.match(guide, /data-ms-panel="Diagram"/);
 	assert.match(guide, /href="\/manual\/content\/reference#options"/);
 	assert.match(guide, /src="\/manual\/content\/guides\/diagram.png"/);
 	assert.equal(await read('content/guides/diagram.png'), 'diagram');
-	assert.match(await read('content/reference.html'), /href="\/manual\/">Home/);
+	const referencePage = await read('content/reference.html');
+	assert.match(referencePage, /href="\/manual\/">Home/);
+	assert.equal(referencePage.match(/\bid="options"/g)?.length, 1);
+	assert.match(referencePage, /<h2 id="options">Options<\/h2>/);
+	const indexes = (await fs.readdir(output)).filter((file) =>
+		file.startsWith('mark-static-search-')
+	);
+	assert.equal(indexes.length, 1);
+	const sections = new Map(JSON.parse(await read(indexes[0])));
+	assert.equal(
+		sections.get('/content/reference').find((part) => part.text.includes('uniqueSearchOption')).id,
+		'options'
+	);
 	for (const file of await fs.readdir(output, { recursive: true })) {
 		assert.doesNotMatch(file, /(\.md$|private\.png|draft\.html)/);
+		if (file.endsWith('.js')) assert.doesNotMatch(await read(file), /uniqueSearchOption/);
 		if (/\.(html|js|json)$/.test(file))
 			assert.doesNotMatch(await read(file), /HIDDEN_DRAFT_MARKER|PRIVATE_IMAGE_MARKER/);
 	}
@@ -408,12 +484,30 @@ async function exerciseManagedSite(cli, fixture) {
 	await fs.writeFile(reference, '# Reference\n\n## Renamed');
 	await assert.rejects(build(), /heading link target not found/);
 	assert.equal(await read('index.html'), home);
+	await fs.writeFile(
+		reference,
+		files['reference.md'] + '\n\n[Stale](#old) [Outside](../README.md)'
+	);
+	await assert.rejects(runNode([cli, 'check'], { cwd }), /#old/);
+	await assert.rejects(runNode([cli, 'build', '--strict'], { cwd }), /#old/);
+	const { stderr } = await build();
+	assert.match(stderr, /Warning: reference.md:.*#old/);
+	assert.match(stderr, /Warning: reference.md:.*README.md/);
+	const imported = await read('content/reference.html');
+	assert.match(imported, /<span>Stale<\/span> <span>Outside<\/span>/);
+	assert.doesNotMatch(imported, /href="(#old|\.\.\/README.md)"/);
 	await fs.writeFile(reference, files['reference.md']);
 	assert.deepEqual((await fs.readdir(cwd)).sort(), ['docs', 'site']);
 	await fs.writeFile(
 		path.join(cwd, 'markstatic.config.js'),
 		`export default {
-		site: {name: 'Our Manual', basePath: '/custom', language: 'de'},
+		site: {name: 'Our Manual', basePath: '/custom', language: 'de', repositoryUrl: 'https://github.com/acme/manual'},
+		imageRoot: 'public',
+		repositoryLinks: {example: 'example/', 'example/demo.html': 'example/demo.html'},
+		externalLinks: {'CHANGELOG.md': 'https://example.org/releases'},
+		fallbackImageAlts: {'README.md': {'https://example.org/logo.svg': 'Sponsor'}},
+		fragmentAliases: {'README.md#previous': '#just-one-page'},
+		redirects: {'/old-home': '/'},
 		theme: {preset: 'mono', background: 'grid', skeleton: 'pine'}
 	};`
 	);
@@ -435,14 +529,39 @@ async function exerciseManagedSite(cli, fixture) {
 	for (const [file, text] of Object.entries(files))
 		assert.equal(await fs.readFile(path.join(docs, file), 'utf8'), text);
 	const single = path.join(cwd, 'single');
-	await fs.mkdir(single);
-	await fs.writeFile(path.join(single, 'README.md'), '# Just one page');
+	await fs.mkdir(path.join(single, 'public'), { recursive: true });
+	await fs.writeFile(
+		path.join(single, 'README.md'),
+		'<h1 id="just-one-page">Just one page</h1>\n\n[Jump](#previous) [Folder](/example) [Demo](/example/demo.html)\n\n[Changes](CHANGELOG.md) ![](https://example.org/logo.svg)\n\n## One\n\n### Example\n\n## Two\n\n### Example'
+	);
+	await runNode([cli, 'check', 'single'], { cwd });
 	await runNode(
-		[cli, 'build', 'single', '--out-dir', 'site', '--theme', 'forest', '--name', 'Branded'],
+		[
+			cli,
+			'build',
+			'single',
+			'--strict',
+			'--out-dir',
+			'site',
+			'--theme',
+			'forest',
+			'--name',
+			'Branded'
+		],
 		{ cwd }
 	);
 	const singlePage = await read('index.html');
-	assert.match(singlePage, /Just one page/);
+	assert.match(await read('old-home.html'), /rel="canonical" href="\/custom\/"/);
+	assert.match(singlePage, /<title>Just one page \| Branded<\/title>/);
+	assert.match(singlePage, /id="example-1"/);
+	assert.match(singlePage, /href="#just-one-page">Jump/);
+	assert.match(singlePage, /href="https:\/\/example.org\/releases"/);
+	assert.match(singlePage, /alt="Sponsor"/);
+	assert.match(singlePage, /href="https:\/\/github.com\/acme\/manual\/tree\/HEAD\/example">Folder/);
+	assert.match(
+		singlePage,
+		/href="https:\/\/github.com\/acme\/manual\/blob\/HEAD\/example\/demo.html">Demo/
+	);
 	assert.match(singlePage, /lang="de"/);
 	assert.match(singlePage, /data-theme="pine"/);
 	assert.match(singlePage, /data-ms-theme="forest"/);
@@ -480,6 +599,7 @@ async function exerciseDevServer(cli, cwd, reference, header) {
 		assert.match(home, /<h1 id="manual">Manual/);
 		assert.match(home, /Portal for Our Manual/);
 		assert.match(home, /data-ms-theme="mono"/);
+		assert.match(await (await request('/old-home/?query=1')).text(), /rel="canonical" href="\/"/);
 		assert.equal((await request('/content/draft.md')).status, 404);
 		assert.equal((await request('/content/reference.md')).status, 404);
 		assert.equal(await (await request('/content/guides/diagram.png')).text(), 'diagram');

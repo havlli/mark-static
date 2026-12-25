@@ -8,6 +8,16 @@ order: 4
 
 Site-level settings live in `markstatic.config.js`. Managed sites can use the same file as standalone scaffolds. Omit `content.dir` to use `docs/` in a managed site.
 
+## Import an existing project
+
+Without a config, the managed CLI looks for `docs/` first. It can also find a single `documentation/`, `website/docs/`, `src/content/docs/`, `packages/docs/` or `static/content/` directory. Pass the Markdown folder explicitly to choose between multiple candidates. The CLI detects GitHub repository links from local Git or package metadata and looks for a single `public/` or `static/` image folder inside the docs. Use `--no-config` to disable detection.
+
+Run `npx mark-static import ./docs` for a read-only report. It checks proposed settings against published pages without running project configuration or plugins. Review the suggested titles, heading aliases, repository examples, image locations and redirects from `redirect_from` frontmatter. Add `--json` for the full list of errors and warnings. Use `--static-mdx` to include MDX as Markdown.
+
+After review, run `npx mark-static import ./docs --write` with the same options to create `markstatic.config.js` in the current directory. The command preserves existing files. Run `npx mark-static check` to identify any remaining issues. Once a config exists, it replaces automatic detection.
+
+## Project settings
+
 The managed CLI reads configuration from the working directory. Select another file with `--config path/to/project.mjs`. Its directory becomes the base for configured content and theme paths. Restart the preview after changing the config. Only use config, plugins and Svelte components you trust. Use `--no-config` to skip all three. See [Versions, Languages and Plugins](../Versions-Languages-and-Plugins/content.md) to add another documentation release, translate the interface or extend the build.
 
 ```js
@@ -122,4 +132,4 @@ For managed sites run `npx mark-static check`. In a scaffold, use the project sc
 pnpm docs:check
 ```
 
-The checker validates generated pages for missing titles, duplicate headings, missing image alt text, missing local assets, broken internal routes, and broken heading links.
+The checker validates generated pages for missing titles, duplicate sibling headings, missing image alt text, missing local assets, broken internal routes, and broken heading links.

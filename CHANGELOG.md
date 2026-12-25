@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Detect common documentation folders, GitHub source paths and local image roots for unconfigured sites. Review import settings and remaining diagnostics with `mark-static import` and save a new configuration with `--write`.
 - Search documentation with English questions. Rank sections by keyword rarity, coverage and proximity, and highlight the matching passage.
 - Rank titles and headings containing all search keywords in any order above scattered mentions. Correct typos in unfinished words and API names.
 - Add local fuzzy search for misspelled words and API names. When a query has no direct results, the search dialog labels the closest matches and links to their sections.

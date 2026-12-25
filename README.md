@@ -16,6 +16,31 @@ Open the local URL printed by the CLI. Edit a Markdown file to reload the previe
 
 During development, the compiler caches Markdown and rendered pages in memory. An edit updates navigation and search, checks links against the new headings and routes, and reuses unchanged HTML. Changing a slug also updates pages linking to it. Only new or changed content assets need copying. Restarting the server or running a production build starts fresh.
 
+## Import existing documentation
+
+Run `npx mark-static dev` from the project root. With no configuration file, the managed CLI prefers `docs/`. If it's missing, the CLI looks for a single `documentation/`, `website/docs/`, `src/content/docs/`, `packages/docs/` or `static/content/` directory. Pass a folder explicitly to resolve a tie or select another location.
+
+The CLI recognizes common documentation frameworks by their files and package metadata. It looks for a GitHub origin or a package repository, derives the repository path for nested docs, and uses a single `public/` or `static/` directory inside the Markdown folder for root-relative images. This works in memory for preview, checks, builds and export. An existing mark-static configuration takes precedence over detection. Use `--no-config` to skip detection, configuration, plugins and theme overrides.
+
+To see proposed settings and outstanding issues before changing anything, run the import command from the directory where you want the config.
+
+```bash
+npx mark-static import ./docs
+npx mark-static import ./docs --json
+```
+
+The report ignores existing project code, including mark-static and framework config files. It checks published Markdown, suggests titles from filenames, matches unambiguous heading variants, looks for local repository examples, and converts supported `redirect_from` frontmatter paths into checked redirects. It also checks common image locations such as `.vuepress/public` and `../website/static` for referenced images. Review these paths and the detected repository URL before publishing. The CLI makes no network requests during detection.
+
+After review, add `--write` to create `markstatic.config.js` in the working directory. Existing files are protected. The command can save a partial configuration while you work through the remaining diagnostics. Run `check` to enforce all warnings and errors.
+
+```bash
+npx mark-static import ./docs --write
+npx mark-static check
+npx mark-static build --strict
+```
+
+Use `--static-mdx` during both review and writing to include MDX files as static Markdown. JSX components and framework-specific templates may need a trusted transform. For an existing config, run the read-only report and merge the settings you want by hand. Use `--json` for all diagnostics and `--dry-run` to explicitly request the default read-only behavior.
+
 ## Build a static site
 
 ```bash

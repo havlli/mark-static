@@ -4,6 +4,7 @@ import { findPackageJSON } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { inspect, parseArgs } from 'node:util';
+import { defaultDirectory, detectImport } from './detect-import.mjs';
 
 const components = { header: 'Header', sidebar: 'Sidebar', search: 'SearchModal' };
 
@@ -63,19 +64,29 @@ export function normalizeBase(value = '') {
 	return base;
 }
 
+export async function resolveContent(dir) {
+	const content = await fs.realpath(dir).catch(() => null);
+	if (!content || !(await fs.stat(content)).isDirectory())
+		throw new Error(`Markdown directory not found: ${dir}`);
+	return content;
+}
+
 export async function loadProject(values, directory) {
 	if (values.config && values['no-config']) throw new Error('Choose --config or --no-config.');
 	const configFile = path.resolve(values.config ?? 'markstatic.config.js');
 	const useConfig = !values['no-config'] && (values.config || existsSync(configFile));
 	const root = useConfig ? path.dirname(configFile) : process.cwd();
-	const config = useConfig ? (await import(pathToFileURL(configFile).href)).default : {};
+	let config = useConfig ? (await import(pathToFileURL(configFile).href)).default : {};
 	if (!config || typeof config !== 'object' || Array.isArray(config))
 		throw new Error('The project config must export a default object.');
-	const configuredContent = path.resolve(root, config.content?.dir ?? 'docs');
-	const dir = path.resolve(directory ?? configuredContent);
-	const content = await fs.realpath(dir).catch(() => null);
-	if (!content || !(await fs.stat(content)).isDirectory())
-		throw new Error(`Markdown directory not found: ${dir}`);
+	const auto = !useConfig && !values['no-config'];
+	const configuredContent =
+		auto && directory === undefined
+			? defaultDirectory(root)
+			: path.resolve(root, config.content?.dir ?? 'docs');
+	const content = await resolveContent(path.resolve(directory ?? configuredContent));
+	const detected = auto && detectImport(content);
+	if (detected) config = detected.config;
 	const theme = {
 		preset: values.theme ?? config.theme?.preset ?? 'default',
 		background: values.background ?? config.theme?.background ?? 'aurora',
@@ -105,6 +116,7 @@ export async function loadProject(values, directory) {
 	return {
 		root,
 		content,
+		detected,
 		configuredContent,
 		standalone,
 		themeDir: values['no-config'] ? null : path.join(root, 'theme'),
