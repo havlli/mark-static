@@ -40,7 +40,7 @@
 			<i class="fa-solid fa-bars text-base mt-1 pl-1"></i>
 		</button>
 		<BaseAnchor
-			target={edition.prefix ? firstPageRoute : '/'}
+			target={edition.prefix ? (edition.overview?.route ?? firstPageRoute) : '/'}
 			classes="truncate text-lg sm:text-2xl font-heading-token font-bold underline decoration-double decoration-1 decoration-primary-500"
 		>
 			{siteName}

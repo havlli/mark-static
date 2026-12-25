@@ -71,6 +71,168 @@ test('reports broken anchors, links to drafts, missing files and private assets'
 	assert.doesNotMatch(JSON.stringify(manifest), /Invisible/);
 });
 
+test('chooses a useful start without inventing source pages or reordering navigation', async (t) => {
+	const options = await fixture(t, {
+		'advanced.md': '# Advanced',
+		'api.md': '# API',
+		'blog/quick-start.md': '# Getting started',
+		'faq.md': '# Frequently asked questions',
+		'guides/GettingStarted.md':
+			'---\nslug: setup\ndescription: Set up a workspace.\n---\n# First run',
+		'install.md': '# Installation',
+		'legacy.md': '# Old',
+		'more.md': '# Other topics',
+		'quick-start.md': '---\ndraft: true\n---\n# Private draft',
+		'usage.md': '# Usage'
+	});
+	options.config = { site: { name: 'Toolbox', description: 'Small tools' } };
+	const { manifest, html, errors } = await compileDocs(options);
+	assert.deepEqual(errors, []);
+	const edition = manifest.editions[0];
+	assert.equal(edition.firstPageRoute, '/content/guides/setup');
+	assert.equal(manifest.firstPageRoute, edition.firstPageRoute);
+	assert.equal(manifest.navigation[0].route, '/content/advanced');
+	assert.equal(edition.overview.title, 'Toolbox');
+	assert.equal(edition.overview.description, 'Small tools');
+	assert.deepEqual(edition.overview.links[0], {
+		title: 'First run',
+		description: 'Set up a workspace.',
+		route: edition.firstPageRoute
+	});
+	assert.equal(edition.overview.links.length, 7);
+	const routes = new Set(edition.overview.links.map((item) => item.route));
+	assert.equal(routes.size, 7);
+	assert.ok([...routes].every((route) => html.has(route)));
+	assert.equal(manifest.pages.length, 9);
+	assert.equal(manifest.searchIndex.length, 9);
+	assert.equal(html.has('/'), false);
+	assert.doesNotMatch(JSON.stringify(manifest), /Private draft/);
+
+	for (const homepage of [{ title: 'Custom splash' }, { useFirstPage: true }]) {
+		const custom = await compileDocs({ ...options, config: { homepage } });
+		assert.equal(custom.manifest.editions[0].overview, undefined);
+		assert.equal(custom.manifest.editions[0].useFirstPage, homepage.useFirstPage);
+		assert.equal(custom.manifest.firstPageRoute, edition.firstPageRoute);
+	}
+});
+
+test('a single article opens directly and a draft landing never supplies homepage text', async (t) => {
+	const options = await fixture(t, {
+		'README.md': '---\ndraft: true\ntitle: Secret\nhero:\n  tagline: Private\n---\n<Home />',
+		'guide.md': '# Guide\n\nRead this.'
+	});
+	const compile = createDocsCompiler({ ...options, config: { site: { name: 'Public' } } });
+	const single = (await compile()).manifest.editions[0];
+	assert.equal(single.firstPageRoute, '/content/guide');
+	assert.equal(single.useFirstPage, true);
+	assert.equal(single.overview, undefined);
+	const next = path.join(options.rootDir, 'docs/intro.md');
+	await fs.writeFile(next, '# Introduction');
+	const { manifest } = await compile([next]);
+	assert.equal(manifest.editions[0].overview.title, 'Public');
+	assert.equal(manifest.firstPageRoute, '/content/intro');
+	assert.doesNotMatch(JSON.stringify(manifest), /Secret|Private|README/);
+});
+
+test('honors author ordering and validates an explicit start against published sources', async (t) => {
+	const options = await fixture(t, {
+		'01.Concepts.md': '# Read me first',
+		'api.md': '---\nslug: reference\n---\n# API',
+		'start.md': '# Getting Started',
+		'draft.md': '---\ndraft: true\n---\n# Unpublished',
+		'empty.md': '---\ntitle: Empty\n---\n<Home />'
+	});
+	const build = async (startPage) => {
+		const homepage = startPage === undefined ? undefined : { startPage };
+		const { manifest } = await compileDocs({ ...options, config: { homepage } });
+		return manifest.editions[0];
+	};
+	assert.equal((await build()).firstPageRoute, '/content/concepts');
+	const chosen = await build('api.md');
+	assert.equal(chosen.firstPageRoute, '/content/reference');
+	assert.equal(chosen.overview.links[0].route, chosen.firstPageRoute);
+	for (const invalid of ['missing.md', 'draft.md', 'empty.md', '../api.md', 'https://example.org'])
+		await assert.rejects(build(invalid), /homepage.startPage/);
+	await fs.writeFile(path.join(options.rootDir, 'docs/last.md'), '---\norder: 0\n---\n# First');
+	assert.equal((await build()).firstPageRoute, '/content/last');
+	await fs.writeFile(path.join(options.rootDir, 'docs/README.md'), '# Welcome\n\nWritten by hand.');
+	const authored = await build('api.md');
+	assert.equal(authored.overview, undefined);
+	assert.equal(authored.firstPageRoute, '/content/reference');
+});
+
+test('an empty component homepage follows live changes without leaking draft or cached links', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'---\ntitle: Acme\ntitleTemplate: The manual\n---\n<script setup>unsafe()</script>\n\n<Home />',
+		'start.md': '---\ntitle: Getting Started\n---\n<!-- empty -->',
+		'guide/intro.md': '# Introduction\n\nRead this.',
+		'api.md': '# API'
+	});
+	options.config = {};
+	const compile = createDocsCompiler(options);
+	const { manifest, html } = await compile();
+	const home = manifest.editions[0].overview;
+	assert.equal(home.title, 'Acme');
+	assert.equal(home.description, 'The manual');
+	assert.deepEqual(
+		home.links.map((item) => item.route),
+		['/content/guide/intro', '/content/api']
+	);
+	assert.doesNotMatch(html.get('/'), /unsafe|Home/);
+	const intro = path.join(options.rootDir, 'docs/guide/intro.md');
+	await fs.writeFile(intro, '---\ndraft: true\n---\n# Secret');
+	const edited = await compile([intro]);
+	assert.equal(edited.stats.parsed, 1);
+	assert.equal(edited.manifest.firstPageRoute, '/content/api');
+	assert.doesNotMatch(JSON.stringify(edited.manifest), /Secret|guide\/intro/);
+	assert.deepEqual(edited.manifest, (await compileDocs(options)).manifest);
+	const index = path.join(options.rootDir, 'docs/index.md');
+	for (const body of [
+		'# Written\n\nRead this.',
+		'![Logo](logo.png)',
+		'---\nlayout: home\nhero:\n  name: Docs\n  tagline: Hello!\n---'
+	]) {
+		await fs.writeFile(index, body);
+		const result = await compile([index]);
+		assert.equal(result.manifest.editions[0].overview, undefined);
+		assert.equal(result.manifest.firstPageRoute, '/');
+	}
+	await fs.rm(index);
+	const missing = await compile([index]);
+	assert.equal(missing.manifest.editions[0].overview.links[0].route, '/content/api');
+	assert.deepEqual(missing.manifest, (await compileDocs(options)).manifest);
+});
+
+test('each edition chooses its own starting article and keeps recommendations local', async (t) => {
+	const options = await fixture(t, {
+		'intro.md': '# Introduction',
+		'graphql/quick-start.md': '# Quick start',
+		'de/_index.md': '---\ntitle: Handbuch\ndescription: Ein Beispiel\n---',
+		'de/api.md': '# API',
+		'de/los.md': '# Erste Schritte',
+		'v1/advanced.md': '# Advanced',
+		'v1/guide.md': '# Installation'
+	});
+	const config = { locales: ['en', 'de'], versions: ['current', 'v1'] };
+	const { manifest } = await compileDocs({ ...options, config });
+	const [main, de, old] = manifest.editions;
+	assert.equal(main.firstPageRoute, '/content/intro');
+	assert.equal(de.overview.route, '/content/de');
+	assert.equal(de.overview.description, 'Ein Beispiel');
+	assert.equal(de.firstPageRoute, '/content/de/los');
+	assert.deepEqual(
+		de.overview.links.map((item) => item.route),
+		['/content/de/los', '/content/de/api']
+	);
+	assert.equal(old.firstPageRoute, '/content/v1/guide');
+	assert.equal(old.overview, undefined);
+	await assert.rejects(
+		compileDocs({ ...options, config: { ...config, homepage: { startPage: 'de/los.md' } } }),
+		/homepage.startPage/
+	);
+});
+
 test('live preview marks unresolved resources without changing validation, assets or search', async (t) => {
 	const options = await fixture(t, {
 		'index.md': [

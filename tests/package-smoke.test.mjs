@@ -121,6 +121,39 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 	await t.test('previews unresolved links live and keeps the previous build separate', async () => {
 		await exerciseSourcePreview(cli, fixture);
 	});
+	await t.test('builds automatic homepages with edition and deployment paths', async () => {
+		const cwd = path.join(fixture, 'automatic home');
+		const content = path.join(cwd, 'docs');
+		await fs.mkdir(path.join(content, 'de'), { recursive: true });
+		await fs.writeFile(
+			path.join(cwd, 'markstatic.config.js'),
+			"export default { site: { name: 'Manual' }, locales: ['en', 'de'] };"
+		);
+		await fs.writeFile(path.join(content, 'api.md'), '# API\n\nThe reference.');
+		await fs.writeFile(
+			path.join(content, 'intro.md'),
+			'---\nslug: begin\ndescription: "Read <b>this</b> first."\n---\n# Getting Started'
+		);
+		await fs.writeFile(
+			path.join(content, 'de/index.md'),
+			'---\ntitle: Handbuch\n---\n<script setup>throw Error("UNSAFE")</script>\n\n<Home />'
+		);
+		await fs.writeFile(path.join(content, 'de/start.md'), '# Erste Schritte\n\nStarten Sie hier.');
+		await runNode([cli, 'build', '--base', '/book', '--strict'], { cwd });
+		const read = (file) => fs.readFile(path.join(cwd, 'build', file), 'utf8');
+		const root = await read('index.html');
+		assert.match(root, /<title>Manual<\/title>/);
+		assert.match(root, /class="ms-start" href="\/book\/content\/begin"/);
+		assert.match(root, /Read &lt;b.*this.*first\./);
+		assert.match(root, /class="ms-topic" href="\/book\/content\/api"/);
+		assert.doesNotMatch(root, /Hier starten|<b>this/);
+		const de = await read('content/de.html');
+		assert.match(de, /Hier starten/);
+		assert.match(de, /class="ms-start" href="\/book\/content\/de\/start"/);
+		assert.doesNotMatch(de, /UNSAFE|<Home|class="ms-topic"/);
+		assert.match(await read('content/de/start.html'), /<p>Starten Sie hier\.<\/p>/);
+		assert.deepEqual((await fs.readdir(content)).sort(), ['api.md', 'de', 'intro.md']);
+	});
 	await t.test('renders an existing Markdown folder without a scaffold', async () => {
 		await exerciseManagedSite(cli, fixture);
 	});

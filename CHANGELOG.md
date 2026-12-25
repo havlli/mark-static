@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Generate an overview for missing or empty documentation homepages. Choose an introductory article per edition, respect explicit ordering and support `homepage.startPage` for the default edition.
 - Preview a Markdown folder with `mark-static preview ./docs` or `dev`. Jump to unresolved links and image placeholders from a live report. Production validation and the built-site preview stay unchanged.
 - Group import issues by cause and destination. Use `--guide` to choose heading aliases, HTTPS mappings and image directories, or repeat `--accept-repair` with reviewed IDs to recheck selected changes before saving.
 - Render Hugo notices, tabs, steps, glossary terms and references, plus PyMdown slash blocks. Include local Markdown and highlighted source excerpts using Hugo, Typer and mdBook syntax.

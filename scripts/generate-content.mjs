@@ -8,6 +8,7 @@ import {
 	plainText
 } from '../src/lib/markdown/metadata.js';
 import { prepareMarkdown } from '../src/lib/markdown/render-content.js';
+import { planHomepage } from '../src/lib/markdown/homepage.js';
 import { createSearchEntry, searchBody } from '../src/lib/search.js';
 import { planEditions } from './editions.mjs';
 import { fileIncludes, resolveIncludeRoots } from './includes.mjs';
@@ -181,6 +182,9 @@ async function readDocument(context, file) {
 		body,
 		includes,
 		frontmatter: normalizeFrontmatter(data, source),
+		subtitle: [data.hero?.tagline, data.titleTemplate].find(
+			(text) => typeof text === 'string' && text.trim() && !text.includes(':title')
+		),
 		redirectFrom: data.redirect_from,
 		permalink: data.permalink,
 		variants: Array.isArray(data.params?.variants) ? data.params.variants : [],
@@ -320,6 +324,10 @@ function findFirstPageRoute(node) {
 }
 
 async function readNavigationNode(descriptor, context, parent) {
+	const ordered =
+		parent.ordered ||
+		descriptor.frontmatter.order !== undefined ||
+		/^\d+[ ._-]+/.test(descriptor.sourceSegment);
 	const nextSlugSegments = descriptor.home ? [] : [...parent.slugSegments, descriptor.slug];
 	const { prefix } = context.edition;
 	const slugPath = [prefix, ...nextSlugSegments].filter(Boolean).join('/');
@@ -434,6 +442,16 @@ async function readNavigationNode(descriptor, context, parent) {
 			);
 		context.keys?.set(page.translationKey, sourceContentPath);
 		await runPlugins(context, 'validatePage', page, sourceContentPath);
+		context.candidates.push({
+			page,
+			source: sourceContentPath,
+			fallbackTitle: document.fallbackTitle,
+			subtitle: document.subtitle,
+			// Check the sanitized output. Framework setup scripts and components
+			// can occupy an entire source file without displaying anything.
+			visible: prepared.sections.length > 0 || prepared.resources.length > 0,
+			ordered
+		});
 		context.pages.push(page);
 		context.searchIndex.push(createSearchEntry(page, prepared.sections));
 		context.documentsByRoute?.set(route, document);
@@ -442,6 +460,7 @@ async function readNavigationNode(descriptor, context, parent) {
 	for (const childDescriptor of childDescriptors) {
 		const child = await readNavigationNode(childDescriptor, context, {
 			breadcrumb,
+			ordered,
 			slugSegments: nextSlugSegments
 		});
 		if (child) children.push(child);
@@ -501,10 +520,10 @@ export async function createContentManifest(options = {}) {
 	const editions = [];
 	for (const { root, ...edition } of planned) {
 		context.edition = edition;
+		context.candidates = [];
 		context.editionRoot = root;
 		// A flat preview (--no-config) may contain all translations in one tree.
 		context.keys = config.locales || config.versions ? new Map() : null;
-		const start = context.pages.length;
 		const landing = await findLanding(context, root);
 		context.bannerTitle = undefined;
 		const home =
@@ -522,8 +541,12 @@ export async function createContentManifest(options = {}) {
 			if (node) navigation.push(node);
 		}
 
-		if (context.pages.length > start) {
-			editions.push({ ...edition, navigation, firstPageRoute: context.pages[start].route });
+		if (context.candidates.length) {
+			editions.push({
+				...edition,
+				navigation,
+				...planHomepage(context.candidates, edition, config)
+			});
 		} else if (!edition.prefix) {
 			const hint =
 				!config.staticMdx && context.stats?.mdxFiles
@@ -549,7 +572,7 @@ export async function createContentManifest(options = {}) {
 	return {
 		generatedAt: new Date(0).toISOString(),
 		contentDir: toPosixPath(path.relative(projectRoot, contentRoot)),
-		firstPageRoute: context.pages[0].route,
+		firstPageRoute: editions[0].firstPageRoute,
 		editions,
 		navigation: editions[0].navigation,
 		pages: context.pages,

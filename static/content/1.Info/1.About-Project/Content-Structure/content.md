@@ -8,6 +8,22 @@ order: 3
 
 Pass the content folder to `mark-static dev` or `mark-static build`. The default is `docs/`. Standalone projects use `static/content` by default. A landing page in the root becomes the homepage.
 
+## Automatic homepage
+
+When a folder has multiple articles and no homepage, mark-static builds an overview from the published pages. It also fills in landing pages that contain only metadata or unsupported components. A single article opens directly. A custom homepage configured for a site without a landing file keeps its layout.
+
+The **Start here** link favors introductory pages over advanced topics, release notes and troubleshooting. A numeric filename prefix or frontmatter order on the first entry takes priority. The overview lists up to six more topics. Each language and version uses its own pages.
+
+To pick the starting article for the default edition, use a source path relative to the content folder in `markstatic.config.js`. Links follow the page's actual slug and deployment path.
+
+```js
+export default {
+	homepage: { startPage: 'guides/setup.md' }
+};
+```
+
+Add `useFirstPage: true` to the homepage settings to open the article directly when there is no landing file. To write your own homepage, add an `index.md`. The preview picks up changes as you edit.
+
 ## Direct Markdown Pages
 
 For simple pages, drop `.md` files directly into the content tree:

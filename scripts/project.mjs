@@ -108,7 +108,6 @@ export async function loadProject(values, directory) {
 	const site = { ...config.site, name: values.name || config.site?.name || path.basename(content) };
 	if (site.language && !/^[a-zA-Z0-9-]+$/.test(site.language))
 		throw new Error('Invalid site language.');
-	const homepage = config.homepage ?? { useFirstPage: true };
 	const standalone =
 		!!useConfig &&
 		existsSync(path.join(root, 'scripts/generate-content.mjs')) &&
@@ -123,7 +122,7 @@ export async function loadProject(values, directory) {
 		config: {
 			site,
 			theme,
-			homepage,
+			homepage: config.homepage,
 			strict: config.strict,
 			staticMdx: config.staticMdx,
 			generatedDocs: config.generatedDocs,

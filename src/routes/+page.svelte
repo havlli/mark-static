@@ -20,7 +20,7 @@
 	const secondaryLabel = $derived(homepage.secondaryLabel || messages.viewSource);
 </script>
 
-{#if data.page}
+{#if data.page || docs().edition.overview}
 	<DocsLayout>
 		<ArticleLayout><Article {data} /></ArticleLayout>
 	</DocsLayout>

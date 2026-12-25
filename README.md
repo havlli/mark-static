@@ -194,7 +194,11 @@ For an unreleased checkout, run `pnpm pack --pack-destination /tmp` in the rende
 
 ## Markdown and assets
 
-For the homepage the compiler checks `content.md`, `index.md`, `README.md`, then Hugo's `_index.md`. It uses the same order for subfolder landing pages. Other Markdown files become separate pages. Without a homepage, the package-managed site shows the first page at the root.
+For the homepage the compiler checks `content.md`, `index.md`, `README.md`, then Hugo's `_index.md`. It uses the same order for subfolder landing pages. Other Markdown files become separate pages.
+
+With no landing file or custom homepage, a single article opens directly. For multiple articles, mark-static generates an overview with a **Start here** link and up to six other topics. An empty landing file or a framework component that produces no visible content also gets an overview. Existing Markdown, links, images and rendered heroes take priority. Preview and build use the same selection and leave the source files untouched.
+
+The starting page favors getting started guides, quick starts and introductions. An explicitly ordered first entry keeps its place. Set `homepage: { startPage: 'guides/setup.md' }` in `markstatic.config.js` to choose a published file by its path relative to the content folder. This sets the Documentation link and the suggested start without changing the sidebar or replacing an authored homepage. With no landing file, `homepage: { useFirstPage: true }` opens the selected article directly. Each version and language chooses from its own pages. The explicit path applies to the default edition.
 
 Set `staticMdx: true` in the site config to include `.mdx` files as Markdown. Folder landings prefer the `.md` names above, followed by their `.mdx` equivalents. The renderer never imports components or evaluates JavaScript expressions. Use a trusted Markdown plugin to turn project-specific JSX into static content. Give sibling pages distinct slugs if they share a filename stem.
 
