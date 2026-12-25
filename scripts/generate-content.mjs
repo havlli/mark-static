@@ -284,7 +284,11 @@ async function readChildDescriptors(context, absolutePath, landing) {
 
 	const groups = new Map();
 	for (const item of descriptors) {
-		if (item.isFile && !item.hasContent) continue;
+		// Only a published page or a folder leading to one can claim a slug.
+		// Keep the filtered children for navigation and any paired landing.
+		if (!item.isFile)
+			item.children = await readChildDescriptors(context, item.absolutePath, item.contentPath);
+		if (!item.hasContent && !item.children?.length) continue;
 		if (!groups.has(item.slug)) groups.set(item.slug, []);
 		groups.get(item.slug).push(item);
 	}
@@ -318,8 +322,13 @@ async function readChildDescriptors(context, absolutePath, landing) {
 			throw new Error(`Duplicate slug "${slug}" below ${parent}: ${names}`);
 		}
 		if (!folder.hasContent) {
-			// Walk the folder, but keep the file's metadata and relative asset base.
-			children.push({ ...file, isFile: false, absolutePath: folder.absolutePath });
+			// Keep the file's metadata and relative asset base for the folder.
+			children.push({
+				...file,
+				isFile: false,
+				absolutePath: folder.absolutePath,
+				children: folder.children
+			});
 		} else {
 			// Keep the directory landing and its descendants at their original URLs.
 			// Reserve every sibling before assigning a URL to the second page.
@@ -385,9 +394,7 @@ async function readNavigationNode(descriptor, context, parent) {
 		children
 	};
 
-	const childDescriptors = descriptor.isFile
-		? []
-		: await readChildDescriptors(context, descriptor.absolutePath, descriptor.contentPath);
+	const childDescriptors = descriptor.children ?? [];
 
 	if (isPageIncluded) {
 		// Prepare only published pages. The link checker and search share the

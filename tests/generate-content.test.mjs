@@ -97,6 +97,81 @@ test('uses index markdown files as folder landing pages', async () => {
 	assert.equal(manifest.navigation[0].children[0].route, child.route);
 });
 
+test('only folders with published pages reserve sibling slugs', async (t) => {
+	const contentDir = await createFixture();
+	t.after(() => fs.rm(contentDir, { recursive: true, force: true }));
+	await writeMarkdownFile(
+		contentDir,
+		['posts', 'launch.md'],
+		'---\nslug: api-guide\n---\n# Launch'
+	);
+	await writeMarkdownFile(contentDir, ['posts', 'API Guide', 'images', 'diagram.png'], 'image');
+	await writeMarkdownFile(
+		contentDir,
+		['posts', '01.api-guide', '.private', 'secret.md'],
+		'# Hidden'
+	);
+	await writeMarkdownFile(
+		contentDir,
+		['posts', 'api-guide', 'node_modules', 'index.md'],
+		'# Ignored'
+	);
+	await fs.symlink('../launch.md', path.join(contentDir, 'posts/api-guide/link.md'));
+	const manifest = await createContentManifest({ contentDir });
+	assert.deepEqual(
+		manifest.pages.map((p) => p.route),
+		['/content/posts/api-guide']
+	);
+	assert.equal(manifest.pages[0].sourcePath, 'posts/launch.md');
+	assert.equal(manifest.navigation[0].children.length, 1);
+	assert.equal(manifest.searchIndex[0].route, '/content/posts/api-guide');
+
+	await writeMarkdownFile(contentDir, ['posts', 'API Guide', 'deep', 'page.md'], '# Published');
+	await assert.rejects(
+		createContentManifest({ contentDir }),
+		/Duplicate slug "api-guide" below posts/
+	);
+});
+
+test('draft and MDX folders participate only when their pages are included', async (t) => {
+	const contentDir = await createFixture();
+	t.after(() => fs.rm(contentDir, { recursive: true, force: true }));
+	await writeMarkdownFile(contentDir, ['article.md'], '---\nslug: guide\n---\n# Guide');
+	await writeMarkdownFile(contentDir, ['guide', 'index.md'], '---\ndraft: true\n---\n# Draft');
+	await writeMarkdownFile(contentDir, ['guide', 'nested', 'intro.mdx'], '# Intro');
+	const options = { contentDir, includeDrafts: false, stats: { parsed: 0 } };
+	const manifest = await createContentManifest(options);
+	assert.equal(manifest.pages.length, 1);
+	assert.equal(options.stats.mdxFiles, 1);
+	assert.doesNotMatch(JSON.stringify(manifest), /Draft|Intro/);
+	await assert.rejects(
+		createContentManifest({ ...options, includeDrafts: true }),
+		/Duplicate slug "guide"/
+	);
+	await assert.rejects(
+		createContentManifest({ ...options, config: { staticMdx: true } }),
+		/Duplicate slug "guide"/
+	);
+});
+
+test('asset folders leave generated overview and dollar-sign routes available', async (t) => {
+	const contentDir = await createFixture();
+	t.after(() => fs.rm(contentDir, { recursive: true, force: true }));
+	await writeMarkdownFile(contentDir, ['guide.md'], '# Overview');
+	await writeMarkdownFile(contentDir, ['guide', 'index.md'], '# Guide');
+	await writeMarkdownFile(contentDir, ['guide-overview', 'photo.jpg'], 'photo');
+	await writeMarkdownFile(contentDir, ['state.md'], '# State');
+	await writeMarkdownFile(contentDir, ['$state.md'], '# Rune');
+	await writeMarkdownFile(contentDir, ['dollar-state', 'icon.svg'], 'icon');
+	const manifest = await createContentManifest({ contentDir });
+	assert.deepEqual(manifest.pages.map((p) => p.route).sort(), [
+		'/content/dollar-state',
+		'/content/guide',
+		'/content/guide-overview',
+		'/content/state'
+	]);
+});
+
 test('fails when sibling folders resolve to the same slug', async () => {
 	const contentDir = await createFixture();
 
