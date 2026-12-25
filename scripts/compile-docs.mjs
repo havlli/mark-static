@@ -497,7 +497,20 @@ function repairable(context, asset) {
 }
 
 function resolveResource(context, page, url, key, label, shortcode) {
-	if (isExternalUrl(url)) return url;
+	const resolved = isExternalUrl(url)
+		? url
+		: resolveLocalResource(context, page, url, key, label, shortcode);
+	// Prerendering parses even off-site URLs. Check the final destination
+	// here because a local-looking label can resolve to a remote reference.
+	if (typeof resolved !== 'string' || !isExternalUrl(resolved) || URL.canParse(resolved))
+		return resolved;
+	const source = sourceOf(page);
+	const reason = key === 'src' ? 'Invalid image URL' : 'Invalid link URL';
+	context.report('error', 'url', `${source}: ${reason}: ${resolved}`, source, resolved);
+	return context.preview ? { reason, severity: 'error', href: null, destination: resolved } : null;
+}
+
+function resolveLocalResource(context, page, url, key, label, shortcode) {
 	const { basePath, sources, routes, assets, contentRoot, staticRoot } = context;
 	const source = sourceOf(page);
 	const { raw, suffix, pathname, absolute, file, asset } = resourcePath(
@@ -976,7 +989,7 @@ export async function compileDocs(options, cache) {
 			const resolved = resolveResource(context, page, url, key, label, shortcode);
 			if (!resolved?.reason) return resolved;
 			if (!unresolved.has(page.route)) unresolved.set(page.route, { source, issues: [] });
-			const { reason, severity, href } = resolved;
+			const { reason, severity, href, destination } = resolved;
 			// Jump to a marker without claiming any real anchor or validating
 			// another broken link against a preview-only ID.
 			let id = attribs.id;
@@ -984,10 +997,14 @@ export async function compileDocs(options, cache) {
 				id = 'ms-unresolved-' + (i + 1);
 				while (result.anchors.has(id) || result.aliases.has(id)) id += '-';
 			}
-			unresolved.get(page.route).issues.push({ url, reason, severity, id });
+			unresolved.get(page.route).issues.push({ url: destination ?? url, reason, severity, id });
 			// Preserve the cached rendering when the same resource is still missing.
 			const previous = result.urls?.[i];
-			return previous?.reason === reason && previous.href === href ? previous : { ...resolved, id };
+			return previous?.reason === reason &&
+				previous.href === href &&
+				previous.destination === destination
+				? previous
+				: { ...resolved, id };
 		});
 		if (!result.urls || urls.some((url, i) => url !== result.urls[i])) {
 			// Cache HTML and link metadata, not a DOM for every page. Recreate

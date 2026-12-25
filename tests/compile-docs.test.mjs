@@ -51,6 +51,44 @@ test('resolves source files, folder landings, custom slugs, anchors and assets t
 	assert.deepEqual([...assets.keys()].sort(), ['file.pdf', 'img/flow chart.png']);
 });
 
+test('validates rendered URLs after sanitization and reference resolution in both modes', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Manual',
+			'[**Bad link**](https://bad.example:port/docs)',
+			'<img src="http://bad%5C%60/logo" alt="Logo">',
+			'[Reference](broken)',
+			'[broken]: https://example.org:90000/',
+			'[Mail](mailto:me@example.org) [Phone](tel:+123) [IPv6](http://[::1]:8080/)',
+			'[Valid](https://example.org/path%5C%60?q=1#fragment)',
+			'`https://example.org:port` [Removed](javascript:alert)',
+			'~~~md\n![sample](https://invalid:port/)\n~~~'
+		].join('\n\n'),
+		'draft.md': '---\ndraft: true\n---\n# Draft\n\n[Draft](https://draft:port/)'
+	});
+	const normal = await compileDocs(options);
+	assert.deepEqual(normal.errors, [
+		'index.md: Invalid link URL: https://bad.example:port/docs',
+		'index.md: Invalid image URL: http://bad%5C%60/logo',
+		'index.md: Invalid link URL: https://example.org:90000/'
+	]);
+	assert.deepEqual(normal.warnings, []);
+	const preview = await compileDocs({ ...options, preview: true });
+	assert.deepEqual(preview.errors, normal.errors);
+	assert.equal(preview.unresolved.get('/').issues.length, 3);
+	assert.match(preview.html.get('/'), /data-ms-unresolved="link"[^>]*><strong>Bad link<\/strong>/);
+	assert.match(innerText(parseDocument(preview.html.get('/'))), /Missing image — Logo/);
+	assert.equal(preview.unresolved.get('/').issues.at(-1).url, 'https://example.org:90000/');
+	for (const { html } of [normal, preview]) {
+		const page = html.get('/');
+		assert.doesNotMatch(page, /(?:src|href)="(?:https?:\/\/bad|https:\/\/example.org:90000)/);
+		assert.match(page, /href="mailto:me@example.org"/);
+		assert.match(page, /href="tel:\+123"/);
+		assert.ok(page.includes('href="http://[::1]:8080/"'));
+		assert.ok(page.includes('href="https://example.org/path%5C%60?q=1#fragment"'));
+	}
+});
+
 test('reports broken anchors, links to drafts, missing files and private assets', async (t) => {
 	const options = await fixture(t, {
 		'README.md':

@@ -902,6 +902,28 @@ test('prefix detection withholds ambiguous, relative, private and single-page ma
 	assert.deepEqual((await inspect()).repairSuggestions, []);
 });
 
+test('import, check and production reject the same malformed article URLs', async (t) => {
+	const { run, inspect } = await importFixture(t, {
+		'docs/index.md':
+			'# Start\n\n[Invalid](https://bad.example:port/) ![Logo](https://bad%5C%60/logo.png)'
+	});
+	const plan = await inspect();
+	assert.deepEqual(plan.errors, [
+		'index.md: Invalid link URL: https://bad.example:port/',
+		'index.md: Invalid image URL: https://bad%5C%60/logo.png'
+	]);
+	assert.equal(plan.issueGroups.length, 2);
+	assert.ok(plan.issueGroups.every((group) => group.kind === 'url' && group.action));
+	assert.deepEqual(plan.repairSuggestions, []);
+	for (const command of ['check', 'build']) {
+		await assert.rejects(run(command), ({ stderr }) => {
+			for (const error of plan.errors) assert.ok(stderr.includes(error), stderr);
+			assert.doesNotMatch(stderr, /prerender_invalid_url/);
+			return true;
+		});
+	}
+});
+
 test('individual import repairs are repeatable and scoped to the article and exact resource', async (t) => {
 	const source = [
 		'# Start',

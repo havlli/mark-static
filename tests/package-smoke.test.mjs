@@ -528,6 +528,11 @@ async function exerciseManagedSite(cli, fixture) {
 			);
 	}
 	const reference = path.join(docs, 'reference.md');
+	await fs.writeFile(reference, files['reference.md'] + '\n\n[Broken](https://example.org:bad/)');
+	const invalidUrl = /reference\.md: Invalid link URL: https:\/\/example\.org:bad\//;
+	await assert.rejects(runNode([cli, 'check'], { cwd }), invalidUrl);
+	await assert.rejects(build(), invalidUrl);
+	assert.equal(await read('index.html'), home);
 	await fs.writeFile(reference, '# Reference\n\n## Renamed');
 	await assert.rejects(build(), /heading link target not found/);
 	assert.equal(await read('index.html'), home);

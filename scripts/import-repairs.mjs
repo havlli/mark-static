@@ -2,6 +2,7 @@ import { hash } from 'node:crypto';
 import { imageSource, resolveImageRoot } from './compile-docs.mjs';
 
 const actions = {
+	url: 'Correct the URL or put example text in a code span.',
 	heading: 'Check the section name on the destination page or map the old ID in fragmentAliases.',
 	anchor:
 		'Check the matching definition or ID in the source. Restore the missing anchor with a standalone {#id} line.',

@@ -460,10 +460,10 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes) {
 				if (key === 'src' && !attribs.alt?.trim() && fallbackAlts?.has(original))
 					attribs.alt = fallbackAlts.get(original);
 				if (url?.reason) {
-					markUnresolved(links[i], original, url);
+					markUnresolved(links[i], url.destination ?? original, url);
 				} else if (url === null) {
 					// Keep the text and any anchor destination without a dead hyperlink.
-					delete attribs.href;
+					delete attribs[key];
 					if (!attribs.name) links[i].name = 'span';
 				} else {
 					attribs[key] = url;
