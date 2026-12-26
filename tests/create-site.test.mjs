@@ -2942,7 +2942,8 @@ test('imports Python API references from a matched workspace and makes a portabl
 	const page = [
 		'# Guide',
 		'::: acme.Client\n    options:\n        members: [run, region]',
-		'## ::: acme.Client.Options.timeout'
+		'## ::: acme.Client.Options.timeout',
+		'## ::: acme.Client.Options.__repr__'
 	].join('\n\n');
 	const { cwd, run, inspect } = await importFixture(t, {
 		'copy/index.md': page,
@@ -2957,6 +2958,8 @@ test('imports Python API references from a matched workspace and makes a portabl
 			'        timeout: int = 120',
 			'        """Maximum wait in seconds."""',
 			'        ignored: bool',
+			'        def __repr__(self):',
+			'            """Describe these options."""',
 			'    def __init__(self):',
 			'        self.region: str = "internal-value"',
 			'        """Client deployment region."""',
@@ -2974,7 +2977,8 @@ test('imports Python API references from a matched workspace and makes a portabl
 	assert.deepEqual(plan.config.pythonPackages, { acme: '../project/src/sdk/acme' });
 	assert.deepEqual(plan.apiRepairs, [
 		{ source: 'index.md', target: 'acme.Client', via: 'python' },
-		{ source: 'index.md', target: 'acme.Client.Options.timeout', via: 'python' }
+		{ source: 'index.md', target: 'acme.Client.Options.timeout', via: 'python' },
+		{ source: 'index.md', target: 'acme.Client.Options.__repr__', via: 'python' }
 	]);
 	assert.deepEqual([...plan.errors, ...plan.warnings, ...plan.contentIssues], []);
 	assert.doesNotMatch(JSON.stringify(plan), /API description|unreferenced|internal-value/);
@@ -2994,6 +2998,8 @@ test('imports Python API references from a matched workspace and makes a portabl
 	assert.match(generated, /Client deployment region/);
 	assert.match(generated, /acme\.Client\.Options\.timeout/);
 	assert.match(generated, /Maximum wait in seconds/);
+	assert.match(generated, /acme\.Client\.Options\.__repr__/);
+	assert.match(generated, /Describe these options/);
 	assert.doesNotMatch(generated, /internal-value|Options\.ignored/);
 	assert.equal(await exists(path.join(exported, 'static/content/acme')), false);
 	await fs.rename(path.join(cwd, 'project'), path.join(cwd, 'old'));
