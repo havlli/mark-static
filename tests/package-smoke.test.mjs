@@ -147,7 +147,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			await waitFor('/', Buffer.from(changed).toString('base64'));
 		});
 	});
-	await t.test('refreshes Python submodules and instance fields in a namespace', async () => {
+	await t.test('refreshes Python submodules, nested classes and instance fields', async () => {
 		const cwd = path.join(fixture, 'namespace');
 		const pkg = path.join(cwd, 'src/handlers/python');
 		await fs.mkdir(pkg, { recursive: true });
@@ -162,6 +162,9 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		const client = path.join(pkg, 'client.py');
 		const source = [
 			'class Client:',
+			'    class Options:',
+			'        timeout: int = 120',
+			'        """Maximum wait in seconds."""',
 			'    def __init__(self):',
 			'        self.region = "internal-value"',
 			'        """Preferred service region."""'
@@ -169,7 +172,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		await fs.writeFile(client, source);
 		await fs.writeFile(
 			path.join(cwd, 'docs/guide.md'),
-			'# Guide\n\n[Region][handlers.python.client.Client.region]'
+			'# Guide\n\n[Region][handlers.python.client.Client.region] [Wait][handlers.python.client.Client.Options.timeout]'
 		);
 		const plan = JSON.parse((await runNode([cli, 'import', '--write', '--json'], { cwd })).stdout);
 		assert.deepEqual(plan.config.pythonPackages, { handlers: '../src/handlers' });
@@ -178,15 +181,19 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		const home = await fs.readFile(path.join(cwd, 'build/index.html'), 'utf8');
 		assert.match(home, /id="handlers\.python\.client\.Client"/);
 		assert.match(home, /id="handlers\.python\.client\.Client\.region"/);
+		assert.match(home, /id="handlers\.python\.client\.Client\.Options\.timeout"/);
 		assert.doesNotMatch(home, /Secret|show_submodules|internal-value/);
 		const link = 'href="/#handlers.python.client.Client.region"';
+		const nested = 'href="/#handlers.python.client.Client.Options.timeout"';
 		const guide = await fs.readFile(path.join(cwd, 'build/content/guide.html'), 'utf8');
 		assert.ok(guide.includes(link));
+		assert.ok(guide.includes(nested));
 		const index = (await fs.readdir(path.join(cwd, 'build'))).find((f) =>
 			f.startsWith('mark-static-search')
 		);
 		const search = await fs.readFile(path.join(cwd, 'build', index), 'utf8');
 		assert.match(search, /Preferred service region/);
+		assert.match(search, /Maximum wait in seconds/);
 		assert.doesNotMatch(search, /internal-value/);
 		assert.equal(
 			(await fs.readdir(path.join(cwd, 'build'), { recursive: true })).some((file) =>
@@ -196,8 +203,19 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		);
 		await withServer(cli, cwd, ['dev'], async (request, waitFor) => {
 			await waitFor('/content/guide', link);
-			await fs.writeFile(client, source.replace('Preferred', 'Updated'));
+			await waitFor('/content/guide', nested);
+			await fs.writeFile(
+				client,
+				source.replace('Preferred', 'Updated').replace('timeout', 'delay')
+			);
 			await waitFor('/', 'Updated service region');
+			await waitFor('/', 'handlers.python.client.Client.Options.delay');
+			const changed = await waitFor(
+				'/content/guide',
+				'[Wait][handlers.python.client.Client.Options.timeout]'
+			);
+			assert.ok(changed.includes(link));
+			assert.ok(!changed.includes(nested));
 			const extra = path.join(pkg, 'extra.py');
 			await fs.writeFile(extra, 'def fetch(): pass');
 			await waitFor('/', 'handlers.python.extra.fetch');

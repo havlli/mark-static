@@ -2939,7 +2939,11 @@ test('generated API recovery declines unexpanded, draft, mismatched and ambiguou
 });
 
 test('imports Python API references from a matched workspace and makes a portable standalone export', async (t) => {
-	const page = '# Guide\n\n::: acme.Client\n    options:\n        members: [run, region]';
+	const page = [
+		'# Guide',
+		'::: acme.Client\n    options:\n        members: [run, region]',
+		'## ::: acme.Client.Options.timeout'
+	].join('\n\n');
 	const { cwd, run, inspect } = await importFixture(t, {
 		'copy/index.md': page,
 		'project/docs/index.md': page,
@@ -2949,6 +2953,10 @@ test('imports Python API references from a matched workspace and makes a portabl
 		'project/src/sdk/acme/client.py': [
 			'class Client:',
 			'    """API description."""',
+			'    class Options:',
+			'        timeout: int = 120',
+			'        """Maximum wait in seconds."""',
+			'        ignored: bool',
 			'    def __init__(self):',
 			'        self.region: str = "internal-value"',
 			'        """Client deployment region."""',
@@ -2964,7 +2972,10 @@ test('imports Python API references from a matched workspace and makes a portabl
 	await assert.rejects(run('check', 'project/docs', '--no-config'), /unavailable API reference/);
 	const plan = await inspect('copy', '--repository', 'project', '--write');
 	assert.deepEqual(plan.config.pythonPackages, { acme: '../project/src/sdk/acme' });
-	assert.deepEqual(plan.apiRepairs, [{ source: 'index.md', target: 'acme.Client', via: 'python' }]);
+	assert.deepEqual(plan.apiRepairs, [
+		{ source: 'index.md', target: 'acme.Client', via: 'python' },
+		{ source: 'index.md', target: 'acme.Client.Options.timeout', via: 'python' }
+	]);
 	assert.deepEqual([...plan.errors, ...plan.warnings, ...plan.contentIssues], []);
 	assert.doesNotMatch(JSON.stringify(plan), /API description|unreferenced|internal-value/);
 	await run('check');
@@ -2981,7 +2992,9 @@ test('imports Python API references from a matched workspace and makes a portabl
 	assert.match(generated, /API description/);
 	assert.match(generated, /acme.Client.region/);
 	assert.match(generated, /Client deployment region/);
-	assert.doesNotMatch(generated, /internal-value/);
+	assert.match(generated, /acme\.Client\.Options\.timeout/);
+	assert.match(generated, /Maximum wait in seconds/);
+	assert.doesNotMatch(generated, /internal-value|Options\.ignored/);
 	assert.equal(await exists(path.join(exported, 'static/content/acme')), false);
 	await fs.rename(path.join(cwd, 'project'), path.join(cwd, 'old'));
 	await runCli(['check'], { cwd: exported });
