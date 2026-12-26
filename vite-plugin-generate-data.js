@@ -105,7 +105,11 @@ export default function dataGenerator(options) {
 	const { site, theme, homepage, content } = config;
 	const publicConfig = JSON.stringify({ site, theme, homepage, content });
 	const contentRoot = path.resolve(rootDir, contentDir);
-	const compile = createDocsCompiler(options);
+	// A checkout may contain the build, dependencies and unrelated work.
+	// Watch individual companion files, including missing images, only.
+	const images = new Set();
+	const compile = createDocsCompiler({ ...options, watchImage: (file) => images.add(file) });
+	let watcher;
 	let previous;
 	let searchFiles = new Set();
 	let modules;
@@ -113,6 +117,7 @@ export default function dataGenerator(options) {
 	let lastReport = '';
 	let legacyPages = new Map();
 	async function refresh(changed = []) {
+		images.clear();
 		const {
 			manifest,
 			html,
@@ -124,6 +129,7 @@ export default function dataGenerator(options) {
 			unresolved,
 			contentIssues
 		} = await compile(changed);
+		if (images.size) watcher?.add([...images]);
 		if (options.build) {
 			assertValid(config.strict ? [...errors, ...warnings] : errors);
 			buildWarnings = linkWarnings;
@@ -227,9 +233,10 @@ export const unresolved = new Map(${JSON.stringify([...unresolved])});`
 			roots.push(...resolvePythonPackages(contentRoot, config.pythonPackages).values());
 			const imageRoot = resolveImageRoot(contentRoot, config.imageRoot);
 			if (imageRoot) roots.push(imageRoot);
-			server.watcher.add(roots);
+			watcher = server.watcher;
+			watcher.add([...roots, ...images]);
 			server.watcher.on('all', (event, file) => {
-				if (!roots.some((root) => inside(root, file))) return;
+				if (!images.has(file) && !roots.some((root) => inside(root, file))) return;
 				if (inside(path.join(rootDir, '.svelte-kit'), file)) return;
 				if (options.excludeDir && inside(options.excludeDir, file)) return;
 				pending.add(file);

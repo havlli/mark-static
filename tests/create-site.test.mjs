@@ -644,7 +644,11 @@ test('repository document imports use only published snippets and export them ou
 		'upstream/docs/changelog.md': changes,
 		'upstream/docs/license.md': license,
 		'upstream/zensical.toml': '',
-		'upstream/README.md': '# Guide\n\nShared overview',
+		'upstream/README.md':
+			'# Guide\n\nShared overview\n\n![Example](demo.svg) ![Diagram](diagram.png)',
+		'upstream/demo.svg': '<svg xmlns="http://www.w3.org/2000/svg"><title>Demo</title></svg>',
+		'upstream/diagram.png': 'diagram',
+		'upstream/unused.png': 'unused',
 		'upstream/CHANGELOG.md': '# Latest\n\nNew release',
 		'upstream/LICENSE': 'Public terms',
 		'upstream/NOTICE': 'unused',
@@ -657,12 +661,23 @@ test('repository document imports use only published snippets and export them ou
 	await assert.rejects(run('check', 'upstream/docs', '--no-config'), /README.md/);
 	const plan = await inspect('copy', '--repository', 'upstream', '--write');
 	assert.deepEqual(plan.config.repositoryIncludes, { dir: '../upstream', files });
+	assert.equal(plan.repositoryRecovery.images, 2);
+	assert.match(plan.notes.join(' '), /demo.svg, diagram.png/);
 	assert.deepEqual([...plan.errors, ...plan.warnings, ...plan.contentIssues], []);
 	assert.match(plan.notes.join(' '), /Review repositoryIncludes/);
 	await run('check');
 	await run('eject', 'exported');
 	const exported = path.join(cwd, 'exported');
-	assert.deepEqual((await fs.readdir(path.join(exported, 'includes/repository'))).sort(), files);
+	assert.deepEqual((await fs.readdir(path.join(exported, 'includes/repository'))).sort(), [
+		...files,
+		'demo.svg'
+	]);
+	assert.equal(await exists(path.join(exported, 'static/content/demo.svg')), false);
+	assert.equal(await exists(path.join(exported, 'static/content/unused.png')), false);
+	assert.equal(
+		await fs.readFile(path.join(exported, 'static/content/diagram.png'), 'utf8'),
+		'diagram'
+	);
 	assert.equal(await exists(path.join(exported, 'static/content/README.md')), false);
 	assert.equal(await fs.readFile(path.join(exported, 'static/content/index.md'), 'utf8'), home);
 	await fs.rename(path.join(cwd, 'upstream'), path.join(cwd, 'removed'));

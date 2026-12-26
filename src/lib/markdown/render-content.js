@@ -51,7 +51,7 @@ const sanitizeRenderedMarkdown = (html) =>
 			hr: ['id'],
 			strong: ['id'],
 			details: ['id', 'open'],
-			img: ['src', 'alt', 'title', 'width', 'height', 'loading'],
+			img: ['src', 'alt', 'title', 'width', 'height', 'loading', 'data-ms-image'],
 			pre: ['class'],
 			span: ['class', 'id', 'data-ms-api'],
 			div: ['id', 'data-ms-notice', 'data-ms-tabs', 'data-ms-panel', 'data-ms-default'],
@@ -229,12 +229,34 @@ function countEscapedApis(token, counts) {
 	}
 }
 
-function createParser(includeExtension, refs, api, literalTitles, escapedApis) {
+// Mark only images rendered by a repository document, including raw HTML
+// images. Never grant the surrounding article access to the same directory.
+function markImages(html, marker) {
+	const root = parseDocument(html, { withStartIndices: true });
+	let offset = 0;
+	const pieces = [];
+	for (const node of findAll((el) => el.name === 'img' && el.attribs.src, root.children)) {
+		const end = node.startIndex + 4;
+		pieces.push(html.slice(offset, end), ' data-ms-image="' + marker + '"');
+		offset = end;
+	}
+	return pieces.join('') + html.slice(offset);
+}
+
+function createParser(includeExtension, refs, api, literalTitles, escapedApis, images) {
 	const slugger = new GithubSlugger();
 	const explicit = new Set();
 	return new Marked(highlight, {
 		extensions: [
-			docsBlock,
+			{
+				...docsBlock,
+				renderer(token) {
+					const html = docsBlock.renderer.call(this, token);
+					if (!token.repositoryFile) return html;
+					images.marker ??= globalThis.crypto.randomUUID();
+					return markImages(html, images.marker);
+				}
+			},
 			{ name: 'blockquote', renderer: renderQuote },
 			...(includeExtension ? [includeExtension] : [])
 		],
@@ -557,7 +579,8 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 	);
 	const literalTitles = new Map();
 	const escapedApis = new Map();
-	const parser = createParser(extension, tokenizer.refs, api, literalTitles, escapedApis);
+	const images = {};
+	const parser = createParser(extension, tokenizer.refs, api, literalTitles, escapedApis, images);
 	const html = await parser.parse(body, { tokenizer });
 	const document = parseDocument(sanitizeRenderedMarkdown(html));
 	const anchors = new Set();
@@ -566,6 +589,7 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 			attribs.id ||
 			attribs.name ||
 			attribs.src ||
+			attribs['data-ms-image'] !== undefined ||
 			attribs.href ||
 			attribs['data-ms-panel'] ||
 			attribs['data-ms-api'] !== undefined,
@@ -573,7 +597,10 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 	);
 	deduplicateIds(elements);
 	const { apiTargets, apiLinks, renderApiLinks } = api.collect(elements);
+	const repositoryImages = new Set();
 	const links = elements.filter(({ attribs }) => {
+		if (images.marker && attribs['data-ms-image'] === images.marker) repositoryImages.add(attribs);
+		delete attribs['data-ms-image'];
 		if (attribs.id) anchors.add(attribs.id);
 		if (attribs.name) anchors.add(attribs.name);
 		return attribs.src || attribs.href;
@@ -593,7 +620,7 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 		const label = key === 'href' && !isExternalUrl(url) ? clean(innerText(node)) : undefined;
 		const shortcode = attribs['data-ms-ref'] === 'true';
 		delete attribs['data-ms-ref'];
-		return { key, url, attribs, label, shortcode };
+		return { key, url, attribs, label, shortcode, repositoryImage: repositoryImages.has(attribs) };
 	});
 	const { headings, headingGroups, sections } = indexSections(document);
 	return {

@@ -224,15 +224,25 @@ async function copySite(targetDir, project, config) {
 	const python = new Map();
 	const documents = [];
 	const repositoryDir = '../../includes/repository';
-	for (const { absolute, prefix, apiPackage, repositoryFile, relative } of external.values()) {
-		if (repositoryFile) documents.push(repositoryFile);
-		else if (apiPackage) python.set(apiPackage, '../../api-sources/' + apiPackage);
-		else if (!roots.has(prefix)) roots.set(prefix, '../../includes/' + roots.size);
-		const dir = repositoryFile
-			? repositoryDir
-			: apiPackage
-				? python.get(apiPackage)
-				: roots.get(prefix);
+	for (const {
+		absolute,
+		prefix,
+		apiPackage,
+		repositoryFile,
+		repositoryImage,
+		relative
+	} of external.values()) {
+		let dir;
+		if (repositoryFile || repositoryImage) {
+			dir = repositoryDir;
+			if (repositoryFile) documents.push(repositoryFile);
+		} else if (apiPackage) {
+			dir = '../../api-sources/' + apiPackage;
+			python.set(apiPackage, dir);
+		} else {
+			if (!roots.has(prefix)) roots.set(prefix, '../../includes/' + roots.size);
+			dir = roots.get(prefix);
+		}
 		const destination = path.join(targetDir, defaultContentDir, dir, relative);
 		await fs.mkdir(path.dirname(destination), { recursive: true });
 		await fs.copyFile(absolute, destination);

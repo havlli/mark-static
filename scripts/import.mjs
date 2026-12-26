@@ -407,6 +407,12 @@ export async function planImport(
 			'Review Python signatures and docstrings before publishing. Static references cover declared members and explicit re-exports. Use --generated-docs for inherited or runtime-generated APIs.'
 		);
 	const { manifest, errors, warnings } = compiled;
+	if (compiled.repositoryImages.size)
+		notes.add(
+			'Review images referenced by repository documents before publishing: ' +
+				[...compiled.repositoryImages.keys()].join(', ') +
+				'.'
+		);
 	onManifest?.(manifest);
 	const recoveryHint = !repository && repositoryHint(compiled);
 	return {

@@ -308,7 +308,7 @@ export function fileIncludes(context, source, body) {
 				stack.push(identity);
 				const tokens = blocks(lexer, text + '\n');
 				stack.pop();
-				return { type: 'docsBlock', raw, kind: 'plain', tokens };
+				return { type: 'docsBlock', raw, kind: 'plain', tokens, repositoryFile };
 			}
 			const ext = path.posix.extname(name).slice(1).toLowerCase();
 			const lang = { py: 'python', rs: 'rust', js: 'javascript', ts: 'typescript' }[ext] || ext;
@@ -392,5 +392,13 @@ export function fileIncludes(context, source, body) {
 			}
 		};
 	}
-	return { extension, files, warnings, errors, missingRoots, apiSymbols };
+	return {
+		extension,
+		files,
+		warnings,
+		errors,
+		missingRoots,
+		apiSymbols,
+		repositoryRoot: repositoryIncludes?.root
+	};
 }

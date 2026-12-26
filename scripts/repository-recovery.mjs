@@ -145,7 +145,7 @@ export function detectRepository(content, repository) {
 export function recoveryReport(root, content, detected, compiled) {
 	const { source, projectRoot, matchedSource, config } = detected;
 	if (!projectRoot) return;
-	const { assets, companionFiles, pages } = compiled;
+	const { assets, companionFiles, repositoryImages, pages } = compiled;
 	const url = config.site.repositoryUrl;
 	let links = 0;
 	if (url) {
@@ -160,7 +160,11 @@ export function recoveryReport(root, content, detected, compiled) {
 		directory: relativeDir(root, projectRoot),
 		path: relativeDir(projectRoot, source),
 		matchedSource,
-		images: [...assets.values()].filter((file) => !file.startsWith(content + path.sep)).length,
+		images: new Set(
+			[...assets.values(), ...repositoryImages.values()].filter(
+				(file) => !file.startsWith(content + path.sep)
+			)
+		).size,
 		examples: companionFiles.size,
 		links
 	};

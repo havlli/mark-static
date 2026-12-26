@@ -1,3 +1,5 @@
+import { isUtf8 } from 'node:buffer';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { URL } from 'node:url';
 import { slug } from 'github-slugger';
@@ -271,6 +273,49 @@ function resolveAsset(context, source, url, key, resource) {
 	if (!output) return;
 	context.onImageRepair?.({ source, from: url, to: output, asset });
 	return { output, file: path.join(contentRoot, output) };
+}
+
+// Only a relative image inside a recovered document can refer to its
+// companions. Do not retry traversal, normalized aliases or arbitrary trees.
+function repositoryImage(context, source, url, { raw, asset, suffix }) {
+	const root = context.prepared.get(source).includes?.repositoryRoot;
+	if (
+		!root ||
+		!imageExtension.test(asset) ||
+		!absent(context.contentRoot, asset) ||
+		context.linkRepairs.has(JSON.stringify([source, 'image', url]))
+	)
+		return;
+	const name = referenceTail(raw);
+	if (
+		!name ||
+		decode(raw.replace(/^\.\//, '')) !== name ||
+		(name.includes('/') && !/^(?:assets|images|img|media)\//.test(name))
+	)
+		return;
+	const file = path.join(root, name);
+	const stat = publicEntry(root, name);
+	if (stat?.isFile() || absent(root, name)) context.watchImage?.(file);
+	if (!stat?.isFile()) return;
+	let data;
+	if (/\.svg$/i.test(name)) {
+		// An external SVG must never become a same-origin document. Embed
+		// only in the image context, after normal HTML sanitization.
+		if (stat.size > 1024 * 1024 || stat.size > context.svgRemaining) return;
+		const bytes = readFileSync(file);
+		if (!isUtf8(bytes) || bytes.includes(0)) return;
+		const svg = bytes.toString();
+		if (
+			!/^\s*(?:<\?xml[^>]*>\s*)?<svg[\s>]/i.test(svg) ||
+			/<(?:script|foreignObject)\b|\son\w+\s*=|<!DOCTYPE/i.test(svg)
+		)
+			return;
+		context.svgRemaining -= bytes.length;
+		const fragment = suffix.includes('#') ? suffix.slice(suffix.indexOf('#')) : '';
+		data = 'data:image/svg+xml;base64,' + bytes.toString('base64') + fragment;
+	}
+	context.repositoryImages.set(name, file);
+	return { file, output: asset, data };
 }
 
 function missingLanding(context, raw, file, asset, absolute) {
@@ -621,10 +666,9 @@ function repairable(context, asset) {
 	);
 }
 
-function resolveResource(context, page, url, key, label, shortcode) {
-	const resolved = isExternalUrl(url)
-		? url
-		: resolveLocalResource(context, page, url, key, label, shortcode);
+function resolveResource(context, page, resource) {
+	const { url, key } = resource;
+	const resolved = isExternalUrl(url) ? url : resolveLocalResource(context, page, resource);
 	// Prerendering parses even off-site URLs. Check the final destination
 	// here because a local-looking label can resolve to a remote reference.
 	if (typeof resolved !== 'string' || !isExternalUrl(resolved) || URL.canParse(resolved))
@@ -635,7 +679,11 @@ function resolveResource(context, page, url, key, label, shortcode) {
 	return context.preview ? { reason, severity: 'error', href: null, destination: resolved } : null;
 }
 
-function resolveLocalResource(context, page, url, key, label, shortcode) {
+function resolveLocalResource(
+	context,
+	page,
+	{ url, key, label, shortcode, repositoryImage: fromRepository }
+) {
 	const { basePath, sources, routes, assets, contentRoot, staticRoot } = context;
 	const source = sourceOf(page);
 	const resource = resourcePath(source, url, contentRoot, key, context.linkRepairs);
@@ -787,7 +835,13 @@ function resolveLocalResource(context, page, url, key, label, shortcode) {
 		if (absolute && route === '/content') return basePath + route + suffix;
 	}
 
-	const resolved = resolveAsset(context, source, url, key, resource);
+	const resolved =
+		resolveAsset(context, source, url, key, resource) ??
+		(fromRepository &&
+			key === 'src' &&
+			!absolute &&
+			repositoryImage(context, source, url, resource));
+	if (resolved?.data) return resolved.data;
 	if (resolved?.static) return basePath + url;
 	if (resolved) {
 		const { output } = resolved;
@@ -908,12 +962,16 @@ export async function collectContentFiles(
 	externalIncludes
 ) {
 	const cache = createCache();
-	const { assets, errors } = await compileDocs(
+	const { assets, repositoryImages, errors } = await compileDocs(
 		{ rootDir, contentDir, config, pluginRoot, includeDrafts: false },
 		cache
 	);
 	assertValid(errors);
 	const files = new Map(assets);
+	for (const [relative, absolute] of repositoryImages) {
+		if (/\.svg$/i.test(relative))
+			externalIncludes?.set('image:' + relative, { absolute, relative, repositoryImage: true });
+	}
 	const context = {
 		contentRoot: contentDir,
 		staticRoot: path.join(rootDir, 'static'),
@@ -1024,6 +1082,7 @@ export async function compileDocs(options, cache) {
 		staticRoot: options.staticRoot ?? path.join(options.rootDir, 'static'),
 		onMissing: options.onMissing,
 		onImageRepair: options.onImageRepair,
+		watchImage: options.watchImage,
 		repository: repositoryBase(options.config?.site?.repositoryUrl),
 		repositoryLinks: repositoryLinks(options.config?.repositoryLinks),
 		externalLinks: externalLinks(options.config?.externalLinks),
@@ -1034,6 +1093,7 @@ export async function compileDocs(options, cache) {
 		prepared,
 		documentsByRoute,
 		assets: new Map(),
+		repositoryImages: new Map(),
 		record,
 		report
 	};
@@ -1237,10 +1297,12 @@ export async function compileDocs(options, cache) {
 			}
 		}
 		const alts = imageAlts.get(source);
-		const urls = result.resources.map(({ url, key, attribs, label, shortcode }, i) => {
+		context.svgRemaining = 4 * 1024 * 1024;
+		const urls = result.resources.map((resource, i) => {
+			const { url, key, attribs } = resource;
 			if (key === 'src' && !attribs.alt?.trim() && !alts?.has(url))
 				report('warning', 'alt', `${source}: image is missing alt text: ${url}`, source);
-			const resolved = resolveResource(context, page, url, key, label, shortcode);
+			const resolved = resolveResource(context, page, resource);
 			if (!resolved?.reason) return resolved;
 			if (!unresolved.has(page.route)) unresolved.set(page.route, { source, issues: [] });
 			const { reason, severity, href, destination } = resolved;
@@ -1313,6 +1375,7 @@ export async function compileDocs(options, cache) {
 		html,
 		redirects,
 		assets: context.assets,
+		repositoryImages: context.repositoryImages,
 		errors,
 		warnings,
 		linkWarnings: [...linkWarnings],

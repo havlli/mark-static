@@ -3628,6 +3628,83 @@ test('repository snippets keep wrapper headings, sections, fences and incrementa
 	assert.match((await compile([local])).html.get('/'), /Updated manual/);
 });
 
+test('repository images follow rendered snippets, local overrides and edits without exposing SVG documents', async (t) => {
+	const svg = '<svg xmlns="http://www.w3.org/2000/svg"><title>Demo</title></svg>';
+	const options = await fixture(t, {
+		'guide/start.md': '# Start\n\n--8<-- "README.md"\n\n![Local](logo.png)',
+		'guide/logo.png': 'local',
+		'../README.md': [
+			'![Animation](./demo.svg#screen)',
+			'<img src="images/a%20b.png?v=2#dark" alt="Example">',
+			'![Local](logo.png)',
+			'`![Unused](ignore.png)`'
+		].join('\n\n'),
+		'../demo.svg': svg,
+		'../images/a b.png': 'source',
+		'../logo.png': 'external',
+		'../ignore.png': 'unused'
+	});
+	options.config = { repositoryIncludes: { dir: '..', files: ['README.md'] } };
+	const watched = new Set();
+	const compile = createDocsCompiler({ ...options, watchImage: (file) => watched.add(file) });
+	const result = await compile();
+	const html = result.html.get('/content/guide/start');
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	assert.match(html, /src="\/manual\/content\/guide\/images\/a%20b.png\?v=2#dark"/);
+	assert.match(html, /src="data:image\/svg\+xml;base64,[^"]+#screen"/);
+	assert.doesNotMatch(html, /data-ms-image|<svg|Demo/);
+	assert.equal(
+		result.assets.get('guide/logo.png'),
+		path.join(options.rootDir, 'docs/guide/logo.png')
+	);
+	assert.deepEqual([...result.repositoryImages.keys()], ['demo.svg', 'images/a b.png']);
+	assert.deepEqual(watched, new Set(result.repositoryImages.values()));
+	const file = path.join(options.rootDir, 'demo.svg');
+	await fs.writeFile(file, svg.replace('Demo', 'New'));
+	const updated = await compile([file]);
+	assert.notEqual(updated.html.get('/content/guide/start'), html);
+	await fs.rm(file);
+	assert.match((await compile([file])).errors.join(), /demo.svg/);
+	await fs.writeFile(file, svg);
+	assert.deepEqual((await compile([file])).errors, []);
+});
+
+test('repository images reject forged markers, active SVG, hidden paths, traversal and symlinks', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Manual\n\n--8<-- "README.md"\n\n<img src="private.png" alt="Fake" data-ms-image="true">',
+		'../README.md': [
+			'![Active](active.svg)',
+			'![Binary](binary.svg)',
+			'![Linked](images/hidden.png)',
+			'![Outside](../private.png)',
+			'![Traversal](other/../private.png)',
+			'![Absolute](/private.png)',
+			'![Directory](other/private.png)',
+			'![Hidden](.secret.png)',
+			'[Download](private.png)',
+			'![Hidden](images%2Fhidden.png)'
+		].join('\n\n'),
+		'../active.svg': '<svg onload="bad()"><script>bad()</script></svg>',
+		'../binary.svg': 'secret\x00',
+		'../private.png': 'secret',
+		'../other/private.png': 'secret',
+		'../.secret.png': 'secret',
+		'../other/hidden.png': 'secret'
+	});
+	await fs.symlink(
+		path.join(options.rootDir, 'other'),
+		path.join(options.rootDir, 'images'),
+		'junction'
+	);
+	options.config = { repositoryIncludes: { dir: '..', files: ['README.md'] } };
+	const result = await compileDocs(options);
+	assert.equal(result.repositoryImages.size, 0);
+	assert.equal(result.assets.size, 0);
+	assert.match(result.errors.join(), /private.png/);
+	assert.doesNotMatch(result.html.get('/'), /data-ms-image|data:image|<script/);
+});
+
 test('repository snippets restrict filenames, drafts, cycles, traversal and symlinks', async (t) => {
 	const options = await fixture(t, {
 		'index.md': [
