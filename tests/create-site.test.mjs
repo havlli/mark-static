@@ -2835,7 +2835,7 @@ test('heading import reports unsupported API member options and omitted exports 
 	});
 	const plan = await inspect();
 	assert.deepEqual(plan.config.pythonPackages, { kit: '../kit' });
-	const unsupported = ['show_submodules', 'inherited_members'];
+	const unsupported = ['inherited_members'];
 	assert.deepEqual(plan.apiRepairs, [
 		{ source: 'index.md', target: 'kit', via: 'python', missing: ['kit.missing'], unsupported }
 	]);
@@ -2853,9 +2853,9 @@ test('heading import reports unsupported API member options and omitted exports 
 		plan.issueGroups.find((item) => item.kind === 'api-option').action,
 		/generated-docs/
 	);
-	assert.match((await run('import', '--guide')).stdout, /2 unsupported API options/);
+	assert.match((await run('import', '--guide')).stdout, /1 unsupported API option/);
 	await fs.writeFile(path.join(cwd, 'kit/__init__.py'), 'class Client: pass');
-	await assert.rejects(run('check'), /unsupported API option: show_submodules for kit/);
+	await assert.rejects(run('check'), /unsupported API option: inherited_members for kit/);
 	await assert.rejects(run('build', '--strict'), /unsupported API option/);
 	await fs.writeFile(
 		path.join(cwd, 'docs/index.md'),

@@ -4506,6 +4506,138 @@ test('Python API references honor constructor filters, member suppression and li
 	assert.match(html.get('/content/module'), /pkg.Class.render/);
 });
 
+test('show_submodules renders nested packages, their exports and callable classes once', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Guide\n\n[Fetch][demo.tools.http.Client.__call__] [More](api.md#demo.tools.http)',
+		'api.md':
+			'## ::: demo\n    options:\n        show_submodules: true\n        summary: { modules: true }',
+		'demo/__init__.py': '__all__ = ["tools", "open"]\nfrom . import tools\ndef open(): pass',
+		'demo/tools/__init__.py': '"""Tools. See [HTTP][demo.tools.http]."""',
+		'demo/tools/http.py': 'from .._impl import Client\n__all__ = ["Client"]\ndef omitted(): pass',
+		'demo/_impl.py': [
+			'raise RuntimeError("never run")',
+			'class Client:',
+			'    def __call__(self, path: str):',
+			'        """Fetch a remote document."""',
+			'        return secret_implementation()',
+			'    def _internal(self): pass'
+		].join('\n'),
+		'demo/zulu.py': 'def last(): pass',
+		'demo/alpha.py': 'def first(): pass',
+		'demo/_private/__init__.py': 'class Hidden: pass',
+		'demo/__main__.py': 'class Hidden: pass',
+		'demo/bad-name.py': 'class Hidden: pass',
+		'demo/data/helper.py': 'class Hidden: pass'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	const api = result.html.get('/content/api');
+	assert.equal(api.match(/id="demo\.tools"/g).length, 1);
+	assert.match(api, /<h3 id="demo.tools">/);
+	assert.match(api, /<h4 id="demo.tools.http">/);
+	assert.match(api, /<h5 id="demo.tools.http.Client">/);
+	assert.match(api, /<h6 id="demo.tools.http.Client.__call__">/);
+	assert.match(api, /href="#demo.tools.http">HTTP/);
+	assert.match(api, /href="#demo.tools"><code>tools/);
+	assert.doesNotMatch(
+		api,
+		/href="#demo.open"|omitted|Hidden|_internal|never run|secret_implementation/
+	);
+	assert.match(api, /id="demo.alpha.first"[\s\S]*id="demo.zulu.last"/);
+	assert.match(
+		result.html.get('/'),
+		/href="\/manual\/content\/api#demo.tools.http.Client.__call__">Fetch/
+	);
+	assert.match(JSON.stringify(result.manifest.searchIndex), /Fetch a remote document/);
+	assert.equal(result.assets.size, 0);
+});
+
+test('submodule expansion is opt-in and respects member selection, filters and missing exports', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# ::: kit',
+		'hidden.md': '# ::: kit\n    options:\n        show_submodules: true\n        members: false',
+		'selected.md':
+			'# ::: kit\n    options:\n        show_submodules: true\n        members: [util]',
+		'filtered.md':
+			'# ::: kit\n    options:\n        show_submodules: true\n        filters: ["!^skip"]',
+		'invalid.md': '# ::: kit\n    options:\n        show_submodules: "false"',
+		'kit/__init__.py': '"""Kit."""\ndef run(): pass',
+		'kit/util.py': 'def open(): pass',
+		'kit/skip.py': 'def hidden(): pass',
+		'kit/child/__init__.py': '__all__ = ["missing", "skip_me", "other"]\ndef other(): pass'
+	});
+	const { html, contentIssues } = await compileDocs(options);
+	for (const route of ['/', '/content/hidden', '/content/invalid'])
+		assert.doesNotMatch(html.get(route), /kit\.(util|skip|child)/);
+	assert.doesNotMatch(html.get('/content/hidden'), /kit.run/);
+	assert.match(html.get('/content/selected'), /id="kit.util.open"/);
+	assert.doesNotMatch(html.get('/content/selected'), /kit\.(run|child|skip)/);
+	assert.match(html.get('/content/filtered'), /id="kit.child.other"/);
+	assert.doesNotMatch(html.get('/content/filtered'), /skip/);
+	assert.deepEqual(contentIssues, [
+		{ source: 'filtered.md', kind: 'api-reference', target: 'kit.child.missing', occurrences: 1 },
+		{
+			source: 'invalid.md',
+			kind: 'api-option',
+			target: 'kit',
+			option: 'show_submodules',
+			occurrences: 1
+		}
+	]);
+});
+
+test('submodule discovery skips symlinks and nested checkouts and reports ambiguous or cyclic exports', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# ::: kit\n    options:\n        show_submodules: true',
+		'kit/__init__.py': '"""Kit."""',
+		'kit/both.py': 'class Hidden: pass',
+		'kit/both/__init__.py': 'class Hidden: pass',
+		'kit/nested/.git/config': '',
+		'kit/nested/__init__.py': 'class Hidden: pass',
+		'kit/child/__init__.py': 'from . import loop\n__all__ = ["loop"]',
+		'../outside/__init__.py': 'class Hidden: pass'
+	});
+	const kit = path.join(options.rootDir, 'docs/kit');
+	const outside = path.join(options.rootDir, 'outside');
+	await fs.symlink(outside, path.join(kit, 'linked'), 'junction');
+	await fs.symlink(path.join(outside, '__init__.py'), path.join(kit, 'secret.py'));
+	const result = await compileDocs(options);
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		['kit.both', 'kit.child.loop']
+	);
+	assert.doesNotMatch(result.html.get('/'), /Hidden|kit\.(nested|linked|secret)/);
+});
+
+test('adding, editing and removing submodules refreshes the API page and its readers', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# ::: pkg\n    options:\n        show_submodules: true',
+		'guide.md': '# Guide\n\n[Run][pkg.extra.run]',
+		'../src/pkg/__init__.py': '"""Public package."""',
+		'../src/pkg/nested/helper.py': 'def test(): pass'
+	});
+	options.config = { pythonPackages: { pkg: '../src/pkg' } };
+	const compile = createDocsCompiler(options);
+	const dir = path.join(options.rootDir, 'src/pkg');
+	const file = path.join(dir, 'extra.py');
+	const init = path.join(dir, 'nested/__init__.py');
+	const original = await compile();
+	assert.doesNotMatch(original.html.get('/'), /pkg.nested/);
+	await fs.writeFile(file, 'def run(): pass');
+	await fs.writeFile(init, '"""Nested."""');
+	const added = await compile([file, init]);
+	assert.match(added.html.get('/content/guide'), /href="\/manual\/#pkg.extra.run"/);
+	assert.match(added.html.get('/'), /id="pkg.nested.helper.test"/);
+	await fs.writeFile(file, 'def run():\n    """New description."""');
+	const changed = await compile([file]);
+	assert.match(changed.html.get('/'), /New description/);
+	assert.deepEqual(changed.html, (await compileDocs(options)).html);
+	await fs.unlink(file);
+	await fs.unlink(init);
+	assert.deepEqual((await compile([file, init])).html, original.html);
+});
+
 test('literal exports validate selected members and resolve one local wildcard without executing Python', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '# ::: tools',

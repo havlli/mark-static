@@ -180,15 +180,17 @@ function filterMatches(filter, key) {
 	return pattern.endsWith('$') ? key.endsWith(term) : key.includes(term);
 }
 
-function selected(object, options) {
+function selected(object, options, modules = []) {
 	if (Array.isArray(options.members)) return [...new Set(options.members)];
 	if (!object.members || options.members === false) return [];
 	const names =
 		object.exports ?? [...object.members].filter(([, item]) => !item.alias).map(([key]) => key);
 	const filters = options.filters ?? [];
-	return [...new Set(names)].filter((key) => {
-		if (!filters.length) return !key.startsWith('_') || key === '__init__';
-		let keep = filters[0].startsWith('!') && (!key.startsWith('_') || key === '__init__');
+	return [...new Set([...names, ...modules])].filter((key) => {
+		const visible =
+			!key.startsWith('_') || key === '__init__' || (!object.module && key === '__call__');
+		if (!filters.length) return visible;
+		let keep = filters[0].startsWith('!') && visible;
 		for (const filter of filters) {
 			if (filterMatches(filter, key)) keep = !filter.startsWith('!');
 		}
@@ -210,7 +212,7 @@ function signatureHtml(value, api) {
 	return html + escapeHtml(signature.slice(start));
 }
 
-function pythonHtml(ref, resolve, { wholePage, heading, budget, api }) {
+function pythonHtml(ref, { resolve, submodules }, { wholePage, heading, budget, api }) {
 	const { target, raw } = ref;
 	const options = settings(raw);
 	if (!options || budget <= 0) return;
@@ -233,7 +235,7 @@ function pythonHtml(ref, resolve, { wholePage, heading, budget, api }) {
 	const missing = [];
 	let text = '';
 	let count = 0;
-	function append(value, path, depth, children) {
+	function append(value, path, depth) {
 		if (++count > 2048 || text.length > budget) return false;
 		const title =
 			(depth === level && options.show_root_full_path !== false) ||
@@ -262,19 +264,41 @@ function pythonHtml(ref, resolve, { wholePage, heading, budget, api }) {
 		}
 		const start = text.length;
 		const summary = [];
-		for (const child of children) {
+		const selection = depth === level ? options : value.module ? { filters: options.filters } : {};
+		let modules;
+		if (
+			options.show_submodules === true &&
+			value.directory &&
+			selection.members !== false &&
+			selection.members?.length !== 0
+		) {
+			modules = submodules(value);
+			if (!modules) return false;
+		}
+		for (const child of selected(value, selection, modules)) {
 			const full = path + '.' + child;
 			let member = value.members?.get(child);
-			if (member?.alias || (!member && value.module)) member = resolve(full.split('.'));
-			if (!member || member.module) {
-				if (depth === level && (Array.isArray(options.members) || value.exports))
+			if (member?.alias || (!member && value.module)) member = resolve([...value.module, child]);
+			// A re-export can point back to an ancestor or into private source.
+			// Recurse only into a physical child of the current package.
+			if (
+				!member ||
+				(member.module &&
+					(!modules?.has(child) || member.qualified !== value.qualified + '.' + child))
+			) {
+				if (Array.isArray(selection.members) || value.exports || modules?.has(child))
 					missing.push(full);
 				continue;
 			}
-			if (!append(member, full, depth + 1, depth === level ? selected(member, {}) : []))
-				return false;
+			if (!append(member, full, depth + 1)) return false;
 			if (options.summary && api) {
-				const kind = member.members ? 'classes' : member.parameters ? 'functions' : 'attributes';
+				const kind = member.module
+					? 'modules'
+					: member.members
+						? 'classes'
+						: member.parameters
+							? 'functions'
+							: 'attributes';
 				if (options.summary === true || options.summary[kind] === true)
 					summary.push(api.link(full, '<code>' + escapeHtml(child) + '</code>'));
 			}
@@ -283,15 +307,18 @@ function pythonHtml(ref, resolve, { wholePage, heading, budget, api }) {
 			text = text.slice(0, start) + '<p>' + summary.join(' · ') + '</p>\n' + text.slice(start);
 		return text.length <= budget;
 	}
-	if (!append(object, target, level, selected(object, options))) return;
+	if (!append(object, target, level)) return;
 	if (!object.doc && !object.signature && count === 1 && !missing.length) return;
 	ref.via = 'python';
 	if (missing.length) ref.missing = missing;
-	// Report requests for additional declarations separately from specific
-	// missing symbols. We cannot enumerate a runtime class hierarchy or a
-	// package's submodules from its declared members.
+	// Report unsupported settings separately from specific missing symbols.
 	const unsupported = [];
-	if (object.module && options.show_submodules) unsupported.push('show_submodules');
+	if (
+		object.module &&
+		options.show_submodules != null &&
+		typeof options.show_submodules !== 'boolean'
+	)
+		unsupported.push('show_submodules');
 	if (
 		options.members !== false &&
 		options.members?.length !== 0 &&
@@ -302,8 +329,8 @@ function pythonHtml(ref, resolve, { wholePage, heading, budget, api }) {
 	return text;
 }
 
-export function renderApiReference(ref, onReference, resolve, context) {
-	let text = pythonHtml(ref, resolve, context) ?? '';
+export function renderApiReference(ref, onReference, python, context) {
+	let text = pythonHtml(ref, python, context) ?? '';
 	const unavailable = ref.missing ?? (ref.via ? [] : [ref.target]);
 	// A dynamically populated module may have hundreds of missing exports.
 	// Keep the full list in the review report without burying the article.

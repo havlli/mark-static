@@ -939,8 +939,12 @@ function resolveLocalResource(
 function invalidate(cache, file) {
 	for (const [source, doc] of cache.documents) {
 		if (!doc.includes) continue;
-		for (const { absolute: input } of doc.includes.files.values()) {
-			if (input === file || input.startsWith(file + path.sep)) {
+		for (const { absolute: input, submodules } of doc.includes.files.values()) {
+			if (
+				input === file ||
+				input.startsWith(file + path.sep) ||
+				(submodules && file.startsWith(input + path.sep))
+			) {
 				cache.documents.delete(source);
 				break;
 			}

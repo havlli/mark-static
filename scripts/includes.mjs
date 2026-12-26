@@ -153,7 +153,7 @@ export function fileIncludes(context, source, body) {
 	const { contentRoot, includeRoots, repositoryIncludes, includeDrafts, editionRoot } = context;
 	const files = new Map();
 	const apiSymbols = new Set();
-	const resolvePython = pythonResolver(context, files);
+	const python = pythonResolver(context, files);
 	const warnings = new Set();
 	const errors = new Set();
 	const missingRoots = new Map();
@@ -336,7 +336,7 @@ export function fileIncludes(context, source, body) {
 							onReference?.({ ...ref, via: 'generated' });
 							return { type: 'docsBlock', kind: 'plain', raw: ref.raw, tokens };
 						}
-						const token = renderApiReference(ref, onReference, resolvePython, {
+						const token = renderApiReference(ref, onReference, python, {
 							api,
 							wholePage: body.trim() === ref.raw,
 							heading: this.lexer.tokens.findLast((t) => t.type === 'heading')?.text,

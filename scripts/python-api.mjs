@@ -249,17 +249,42 @@ function parseModule(text, parts, isPackage) {
 // and misses on each reader so incremental edits invalidate the right pages.
 export function pythonResolver(context, files) {
 	const { contentRoot, pythonPackages, pythonModules } = context;
+	function entries(dir) {
+		if (!context.pythonDirectories.has(dir)) {
+			const listing = readdirSync(dir, { withFileTypes: true });
+			context.pythonDirectories.set(dir, new Map(listing.map((entry) => [entry.name, entry])));
+		}
+		return context.pythonDirectories.get(dir);
+	}
 	// A module name must also match on a case-insensitive filesystem.
 	function exact(root, file) {
 		let dir = root;
 		for (const part of file.split('/')) {
-			if (!context.pythonDirectories.has(dir))
-				context.pythonDirectories.set(dir, new Set(readdirSync(dir)));
-			const entries = context.pythonDirectories.get(dir);
-			if ((dir !== root && entries.has('.git')) || !entries.has(part)) return false;
+			const names = entries(dir);
+			if ((dir !== root && names.has('.git')) || !names.has(part)) return false;
 			dir = path.join(dir, part);
 		}
 		return true;
+	}
+	// Only enumerate an initializer's own directory. Each selected name still
+	// goes through normal resolution, including ambiguity and input limits.
+	function submodules({ directory }) {
+		const names = new Set();
+		files.set(directory, { absolute: directory, submodules: true });
+		for (const entry of entries(directory).values()) {
+			const file = entry.name;
+			if (file.startsWith('_') || file === 'node_modules') continue;
+			if (entry.isFile() && file.endsWith('.py') && identifier.test(file.slice(0, -3)))
+				names.add(file.slice(0, -3));
+			if (entry.isDirectory() && identifier.test(file)) {
+				const child = path.join(directory, file);
+				if (!publicEntry(directory, file + '/__init__.py')?.isFile()) continue;
+				const listing = entries(child);
+				if (!listing.has('.git') && listing.get('__init__.py')?.isFile()) names.add(file);
+			}
+			if (names.size > 2048) return;
+		}
+		return new Set([...names].sort());
 	}
 	const seen = new Set();
 	let bytes = 0;
@@ -288,7 +313,10 @@ export function pythonResolver(context, files) {
 		if (!pythonModules.has(key)) {
 			const data = readFileSync(absolute);
 			if (!isUtf8(data) || data.includes(0)) return;
-			pythonModules.set(key, parseModule(data.toString(), parts, file.endsWith('__init__.py')));
+			const isPackage = path.basename(file) === '__init__.py';
+			const value = parseModule(data.toString(), parts, isPackage);
+			if (isPackage) value.directory = path.dirname(absolute);
+			pythonModules.set(key, value);
 		}
 		input.included = true;
 		return pythonModules.get(key);
@@ -330,5 +358,5 @@ export function pythonResolver(context, files) {
 			return value;
 		}
 	}
-	return resolve;
+	return { resolve, submodules };
 }
