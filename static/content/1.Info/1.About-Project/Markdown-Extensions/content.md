@@ -126,7 +126,7 @@ Run `npx mark-static build`.
 
 ## Python API directives
 
-Use a mkdocstrings block to document a Python module, class, function or method. Put the qualified name on its own line. Indent settings by four spaces.
+Use a mkdocstrings block to document a Python module, class, function, method or attribute. Put the qualified name on its own line. Indent settings by four spaces.
 
 ```md
 # Client reference
@@ -143,6 +143,24 @@ The example renders the class at level two and the two methods at level three in
 Use `members: false` to omit children. A module uses literal `__all__` exports when available. Otherwise the compiler lists public declarations. Literal constructor filters such as `filters: ["__init__"]` also work. When a package names an export in `__all__` and has a single local wildcard import, the compiler can follow a direct declaration in that module. It skips competing wildcard sources and external packages.
 
 Run `npx mark-static import ./docs --json` to review `pythonPackages` and `apiRepairs`. For a copied folder, add `--repository ../upstream` to use a matching local checkout. To set the package location yourself, add `pythonPackages: { acme: '../src/acme' }` to your config. Paths start at the Markdown root.
+
+### Document instance attributes
+
+The compiler finds fields declared directly on the instance in `__init__`. Give the field a type annotation, a literal docstring immediately after the assignment, or both.
+
+```python
+class Client:
+    def __init__(self, region: str):
+        self.region: str = region
+        """Region used for new connections."""
+
+        self.retries = 0
+        """Number of retries since the last successful connection."""
+```
+
+In the `acme` package, `::: acme.Client` includes both fields. Use `members: [region]` to select one, or `::: acme.Client.region` to give it its own page. Link to it with `[Region][acme.Client.region]`. The name, annotation and description are searchable. The assigned expression stays out of the reference.
+
+Class declarations, methods and properties take precedence. A constructor field can supply a missing annotation or description for a class attribute. Names starting with an underscore are hidden by default. The compiler skips chained assignments, unpacking, nested blocks and assignments in other methods. For an unannotated field without its own docstring, a class docstring's `Attributes` section can still provide a link target.
 
 ### Include Python submodules
 

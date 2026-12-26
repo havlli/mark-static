@@ -175,6 +175,8 @@ Use one to six leading hashes to set the API heading level. For example, `## :::
 
 The compiler reads local Python declarations without running Python or installing the documented package. It extracts signatures, docstrings, declared members and explicit re-exports within a package. Qualified names such as `#acme.Client.connect` work as fragment targets. See [Python API directives](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#python-api-directives) for member selection and limits.
 
+For instance attributes, add a type annotation to a direct assignment in `__init__` or put a docstring on the next line. For example, `self.region: str = region` makes `acme.Client.region` searchable and linkable without publishing the assigned value. You can also document the field on its own with `::: acme.Client.region`.
+
 Link to a documented symbol from any guide or docstring with `[connect][acme.Client.connect]` or `[acme.Client.connect][]`. The link follows the published page and anchor in the current version and language. Explicit Markdown definitions take precedence. If the destination is missing or ambiguous, the guide keeps the original markup and the docstring keeps the formatted label.
 
 The CLI looks for packages with `__init__.py` beside a recognized `docs/` or `documentation/` tree and under `src/`. It also checks Python workspace projects with their own `pyproject.toml`, including `packages/*/src/`. A namespace directory under `src/` can omit its initializer. For example, `src/handlers/python/__init__.py` supplies `handlers.python`.
