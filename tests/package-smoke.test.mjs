@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -118,6 +119,34 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		nodeModulesLinkType
 	);
 	const cli = path.join(packageDir, 'scripts/create-site.mjs');
+	await t.test('builds and refreshes only referenced repository documents and images', async () => {
+		const cwd = path.join(fixture, 'repository');
+		await fs.mkdir(path.join(cwd, 'docs'), { recursive: true });
+		await fs.writeFile(path.join(cwd, 'mkdocs.yml'), 'site_name: Test');
+		await fs.writeFile(path.join(cwd, 'docs/index.md'), '--8<-- "README.md"');
+		const readme = path.join(cwd, 'README.md');
+		const demo = path.join(cwd, 'demo.svg');
+		const image = '<svg xmlns="http://www.w3.org/2000/svg"><title>Animation</title></svg>';
+		await fs.writeFile(readme, '# Overview\n\n![Demo](demo.svg) ![Diagram](diagram.png)');
+		await fs.writeFile(demo, image);
+		await fs.writeFile(path.join(cwd, 'diagram.png'), 'diagram');
+		await fs.writeFile(path.join(cwd, 'unused.png'), 'not published');
+		await runNode([cli, 'build', '--base', '/book', '--strict'], { cwd });
+		const home = await fs.readFile(path.join(cwd, 'build/index.html'), 'utf8');
+		assert.match(home, /src="\/book\/content\/diagram.png"/);
+		assert.match(home, /src="data:image\/svg\+xml;base64,/);
+		assert.doesNotMatch(home, /data-ms-image|--8&lt;--/);
+		assert.deepEqual(await fs.readdir(path.join(cwd, 'build/content')), ['diagram.png']);
+		await withServer(cli, cwd, ['dev'], async (request, waitFor) => {
+			await waitFor('/', 'Overview');
+			assert.equal((await request('/content/demo.svg')).status, 404);
+			await fs.appendFile(readme, '\n\nUpdated repository snippet');
+			await waitFor('/', 'Updated repository snippet');
+			const changed = image.replace('Animation', 'Updated');
+			await fs.writeFile(demo, changed);
+			await waitFor('/', Buffer.from(changed).toString('base64'));
+		});
+	});
 	await t.test('previews unresolved links live and keeps the previous build separate', async () => {
 		await exerciseSourcePreview(cli, fixture);
 	});
