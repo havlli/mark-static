@@ -4137,6 +4137,11 @@ test('fidelity checks distinguish unexpanded API headings from code and ordinary
 			'# Manual',
 			'<h2 id="pkg.Service">::: pkg.Service</h2>',
 			'<div>\n::: pkg.Service\n</div>',
+			'<div>\n## ::: pkg.Service\n</div>',
+			'\\::: pkg.Service',
+			'## \\::: pkg.escaped',
+			'**Example** ::: pkg.prose',
+			'## ::: pkg.name **in a sentence**',
 			'## ::: pkg {#package}',
 			'~~~python\n## ::: pkg.example\n~~~',
 			'    ## ::: pkg.indented',
@@ -4153,7 +4158,7 @@ test('fidelity checks distinguish unexpanded API headings from code and ordinary
 	assert.equal(result.warnings.length, 1);
 	assert.match(result.warnings[0], /unexpanded API directive: pkg.Service, pkg/);
 	assert.deepEqual(result.contentIssues, [
-		{ source: 'index.md', kind: 'api-directive', target: 'pkg.Service', occurrences: 2 },
+		{ source: 'index.md', kind: 'api-directive', target: 'pkg.Service', occurrences: 3 },
 		{ source: 'index.md', kind: 'api-directive', target: 'pkg', occurrences: 1 }
 	]);
 	assert.deepEqual(

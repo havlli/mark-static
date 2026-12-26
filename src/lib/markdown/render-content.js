@@ -216,7 +216,20 @@ function renderIpLiteral(renderer, token) {
 	return Renderer.prototype[token.type].call(renderer, token).replace(encodeURI(host), host);
 }
 
-function createParser(includeExtension, refs, api, literalTitles) {
+// Escaped punctuation and a missed directive look identical in rendered
+// text. Count the escaped lines once, on blocks containing inline tokens.
+function countEscapedApis(token, counts) {
+	if (!token.tokens || !['heading', 'paragraph', 'text'].includes(token.type)) return;
+	if (!token.text?.includes('\\') || !token.text.includes(':::')) return;
+	for (const line of token.text.split('\n')) {
+		const literal = /^ {0,3}\\([#:].*)$/.exec(line)?.[1];
+		const ref = literal && apiDirective(literal);
+		if (ref && (ref.depth || token.type === 'heading' || ref.target.includes('.')))
+			counts.set(ref.target, (counts.get(ref.target) ?? 0) + 1);
+	}
+}
+
+function createParser(includeExtension, refs, api, literalTitles, escapedApis) {
 	const slugger = new GithubSlugger();
 	const explicit = new Set();
 	return new Marked(highlight, {
@@ -226,6 +239,7 @@ function createParser(includeExtension, refs, api, literalTitles) {
 			...(includeExtension ? [includeExtension] : [])
 		],
 		walkTokens(token) {
+			countEscapedApis(token, escapedApis);
 			if (token.type === 'strong' && token.id) explicit.add(token.id);
 			if (token.type !== 'heading') return;
 			const { id, tokens, ...attrs } = splitHeading(token);
@@ -457,7 +471,7 @@ function headingAliases(elements, anchors, headings, allowAlias, literalTitles) 
 
 // Inspect the sanitized article before adding preview markers or aliases. Code
 // and images are content, but examples and attributes are not template calls.
-function inspectArticle(document) {
+function inspectArticle(document, escapedApis) {
 	const templateCalls = new Map();
 	const apiDirectives = [];
 	let imports = 0;
@@ -469,10 +483,15 @@ function inspectArticle(document) {
 			// Raw HTML or unsupported heading syntax can bypass block expansion.
 			// Only inspect standalone lines, outside literal examples.
 			if (text.includes(':::')) {
-				for (const line of text.split('\n')) {
+				const lines = text.split('\n');
+				for (const [i, line] of lines.entries()) {
+					if ((i === 0 && node.prev) || (i === lines.length - 1 && node.next)) continue;
 					const ref = apiDirective(line);
-					if (ref && !ref.depth && (isHeading(node.parent) || ref.target.includes('.')))
-						apiDirectives.push(ref.target);
+					if (!ref || (!ref.depth && !isHeading(node.parent) && !ref.target.includes('.')))
+						continue;
+					const escaped = escapedApis.get(ref.target);
+					if (escaped) escapedApis.set(ref.target, escaped - 1);
+					else apiDirectives.push(ref.target);
 				}
 			}
 			if (text.includes('{{')) {
@@ -505,15 +524,17 @@ function inspectArticle(document) {
 export function hasApiContent(markdown) {
 	const parser = new Marked({ extensions: [docsBlock] });
 	const tokens = parser.lexer(markdown);
+	const escapedApis = new Map();
 	let unexpanded = false;
 	parser.walkTokens(tokens, (token) => {
+		countEscapedApis(token, escapedApis);
 		if (token.type === 'heading' || token.type === 'paragraph') {
 			if (apiDirective(token.raw)) unexpanded = true;
 		}
 	});
 	if (unexpanded) return false;
 	const document = parseDocument(sanitizeRenderedMarkdown(parser.parser(tokens)));
-	if (inspectArticle(document).apiDirectives.length) return false;
+	if (inspectArticle(document, escapedApis).apiDirectives.length) return false;
 	return indexSections(document).sections.some(({ text, code }) => text || code);
 }
 
@@ -535,9 +556,9 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 		(target) => fencedApis.push(target)
 	);
 	const literalTitles = new Map();
-	const html = await createParser(extension, tokenizer.refs, api, literalTitles).parse(body, {
-		tokenizer
-	});
+	const escapedApis = new Map();
+	const parser = createParser(extension, tokenizer.refs, api, literalTitles, escapedApis);
+	const html = await parser.parse(body, { tokenizer });
 	const document = parseDocument(sanitizeRenderedMarkdown(html));
 	const anchors = new Set();
 	const elements = findAll(
@@ -577,7 +598,7 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 	const { headings, headingGroups, sections } = indexSections(document);
 	return {
 		anchors,
-		article: inspectArticle(document),
+		article: inspectArticle(document, escapedApis),
 		unavailable,
 		apiReferences,
 		fencedApis,
