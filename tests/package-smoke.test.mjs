@@ -131,7 +131,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		);
 		await fs.writeFile(
 			path.join(content, 'api.md'),
-			'# API\n\nThe reference.\n\n| Example |\n| --- |\n| Prefix(\\`http://example.org\\`) |\n\n::: sdk.Client'
+			'# API\n\nThe reference.\n\n| Example |\n| --- |\n| Prefix(\\`http://example.org\\`) |\n\n### ::: sdk.Client\n    options:\n        heading_level: 2'
 		);
 		await fs.writeFile(
 			path.join(content, 'sdk.py'),
@@ -155,8 +155,9 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		);
 		const api = await read('content/api.html');
 		assert.match(api, /href="#sdk.Client.run">run<\/a>/);
-		assert.match(api, /id="sdk.Client.run"/);
-		assert.doesNotMatch(api, /data-ms-api/);
+		assert.match(api, /<h3 id="sdk.Client">/);
+		assert.match(api, /<h4 id="sdk.Client.run">/);
+		assert.doesNotMatch(api, /data-ms-api|::: sdk.Client|heading_level/);
 		assert.match(
 			await read('content/api.html'),
 			/Prefix\(`<a href="http:\/\/example.org"[^>]*>http:\/\/example.org<\/a>`\)/
@@ -795,6 +796,18 @@ async function exerciseSourcePreview(cli, fixture) {
 			const blank = await waitFor('/content/more', 'Empty article after rendering');
 			assert.match(blank, /1 on this page · 1 in total/);
 			assert.doesNotMatch(blank, /missing\.rs|Unexpanded template call/);
+			await fs.writeFile(path.join(folder, 'sdk.py'), 'class Client: pass');
+			await fs.writeFile(
+				more,
+				'# ::: sdk\n    options:\n        show_submodules: true\n        inherited_members: true\n\n## ::: sdk.missing'
+			);
+			const partial = await waitFor('/content/more', 'Unsupported API option');
+			assert.match(partial, /3 on this page · 3 in total/);
+			assert.match(partial, /show_submodules/);
+			assert.match(partial, /inherited_members/);
+			assert.match(partial, /Unavailable API reference/);
+			assert.match(partial, /<h2 id="sdk.Client">/);
+			assert.doesNotMatch(partial, /::: sdk/);
 			const links = Array.from({ length: 24 }, (_, i) => `[Item](lost-${i}.md)`);
 			await fs.writeFile(more, '# More\n\n' + links.join(' '));
 			const large = await waitFor('/content/more', '24 on this page');
