@@ -131,23 +131,33 @@ Use a mkdocstrings block to document a Python module, class, function or method.
 ```md
 # Client reference
 
-::: acme.Client
+## ::: acme.Client
     options:
-        heading_level: 2
         members: [connect, close]
 
 [Connect to the server](#acme.Client.connect)
 ```
 
-With a matching `acme` package, readers can search the rendered signatures and descriptions. The example lists two methods in the requested order. Use `members: false` to omit children. A module uses literal `__all__` exports when available. Otherwise the compiler lists public declarations. Literal constructor filters such as `filters: ["__init__"]` also work. Fenced directives stay literal.
+The example renders the class at level two and the two methods at level three in the requested order. Readers can search their signatures and descriptions. Use one to six hashes to set the root level. They override `heading_level` in the options. Children stop at level six. A plain block such as `::: acme.Client` also works with `heading_level`. Use `show_root_heading: false` to hide the root heading while keeping its anchor.
+
+Use `members: false` to omit children. A module uses literal `__all__` exports when available. Otherwise the compiler lists public declarations. Literal constructor filters such as `filters: ["__init__"]` also work. When a package names an export in `__all__` and has a single local wildcard import, the compiler can follow a direct declaration in that module. It skips competing wildcard sources and external packages.
 
 Run `npx mark-static import ./docs --json` to review `pythonPackages` and `apiRepairs`. For a copied folder, add `--repository ../upstream` to use a matching local checkout. To set the package location yourself, add `pythonPackages: { acme: '../src/acme' }` to your config. Paths start at the Markdown root.
 
 The compiler reads UTF-8 Python files up to 1 MiB each and 8 MiB per article. It never imports Python packages. Docstrings support Markdown formatting. HTML stays escaped, ordinary URLs and images become labels, and include directives stay inert. Review signatures and docstrings before publishing.
 
-This is a static subset of mkdocstrings. Inheritance, runtime-generated objects, custom handlers and template styling can require the original generator. Supply its rendered Markdown from the same release with `--generated-docs ./generated`. The importer checks relative paths and surrounding text. For a directive that fills an entire page, the generated page needs a heading naming the same symbol. Review the saved Markdown before publishing.
+This is a static subset of mkdocstrings. Inheritance, runtime-generated objects, custom handlers and template styling can require the original generator. Supply its rendered Markdown from the same release with `--generated-docs ./generated`. The importer checks relative paths and surrounding text. For a directive that fills an entire page, the generated page needs a heading naming the same symbol. A replacement needs visible text or code beyond its headings. Changing the directive's level or settings invalidates a saved match.
 
-Missing symbols and explicitly requested members appear in preview and in `contentIssues` as `api-reference`. Run `npx mark-static check` to catch them before deploying.
+### Review API coverage
+
+Check `contentIssues` in the import report and review the affected articles in preview.
+
+- `api-reference` identifies an unavailable symbol, selected member or declared export. The `missing` list in `apiRepairs` names missing members of a partially rendered block.
+- `api-option` identifies a request for `show_submodules` or `inherited_members` that static declarations cannot satisfy. Check `unsupported` in `apiRepairs`. Document the additional symbols explicitly or supply generated Markdown.
+- `api-directive` identifies unexpanded syntax in the rendered article. Put a directive on its own line outside raw HTML. Wrap literal examples in code.
+- `api-fence` identifies a possible directive inside an unclosed code fence. Close the example before the directive. Code stays literal, and the compiler never loads Python from a fenced directive.
+
+Ordinary builds warn. Run `npx mark-static check` or `npx mark-static build --strict` to stop on warnings. A clean check cannot prove that a dynamic API matches the original site.
 
 ### Link to an API from a guide or docstring
 

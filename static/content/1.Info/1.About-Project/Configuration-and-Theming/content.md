@@ -236,6 +236,7 @@ The checker validates generated pages for missing titles, duplicate sibling head
 Run `npx mark-static import ./docs --json` to review `contentIssues` after repairs. Each entry includes a source file, kind and occurrence count. Check its target when present. Multiple occurrences can share one warning.
 
 - A `removed-link` leaves its label as text. A `page-fallback` still opens the destination page but loses the requested section.
+- For missing Python symbols, unsupported member options, unexpanded directives or unclosed code fences, [review API coverage](../Markdown-Extensions/content.md#review-api-coverage).
 - An `unavailable-include` leaves a placeholder. Check the original file, selected lines and trusted `includeRoots`.
 - An `empty-article` has no visible text or image. A generated overview with links counts as content.
 - A `template-call` such as `{{ install() }}` or an `mdx-import` appears as prose. Generate static Markdown before importing, or put literal examples in code.

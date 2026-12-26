@@ -60,7 +60,10 @@ An article can have valid links and still be missing its examples or instruction
 | `removed-link`        | The label lost its destination. Restore the heading, supply repository metadata or review the link with `--guide`.                         |
 | `page-fallback`       | The link still opens the page but lost its section. Check the original fragment.                                                           |
 | `unavailable-include` | An example or included file could not be expanded. Check the path, selector and trusted `includeRoots`.                                    |
-| `api-reference`       | A Python API directive or requested member could not be resolved. Check the package version or supply generated Markdown.                  |
+| `api-reference`       | A symbol, selected member or literal Python export is missing. Check the package version or supply generated Markdown.                     |
+| `api-directive`       | An API directive is visible in the rendered article. Move it out of raw HTML or put literal examples in code.                              |
+| `api-fence`           | A source example may have swallowed a directive. Check for a missing closing fence.                                                        |
+| `api-option`          | A request for inherited members or submodules needs explicit declarations or generated Markdown. Inspect `option` and `target`.            |
 | `empty-article`       | No text or image remains after rendering. Replace unsupported components with Markdown. A generated overview with links counts as content. |
 | `template-call`       | A call such as `{{ install() }}` appears in the article. Expand it upstream or put literal examples in code.                               |
 | `mdx-import`          | Static MDX still displays an import statement. Convert the affected components to Markdown.                                                |
@@ -164,7 +167,9 @@ Review the proposed aliases before saving. Validation confirms that a local dest
 
 ### Recover Python API directives
 
-For mkdocstrings blocks such as `::: acme.Client`, run `npx mark-static import ./docs --json` in the matching Python project. For a copied manual, add `--repository ../upstream`. Inspect `apiRepairs` for the page, symbol and recovery method (`python` or `generated`). An entry with `missing` has only partial coverage. Preview identifies unavailable symbols and `check` and `build --strict` catch them.
+For mkdocstrings blocks such as `::: acme.Client` or `## ::: acme.Client`, run `npx mark-static import ./docs --json` in the matching Python project. For a copied manual, add `--repository ../upstream`. Inspect `apiRepairs` for the page, symbol and recovery method (`python` or `generated`). An entry with `missing` names unavailable members. An entry with `unsupported` lists options that may affect coverage. Preview shows these issues and both `check` and `build --strict` fail on them.
+
+Use one to six leading hashes to set the API heading level. For example, `## ::: acme` renders the package at level two and its public declarations at level three. The hashes take precedence over `heading_level`. Indent the options by four spaces as usual.
 
 The compiler reads local Python declarations without running Python or installing the documented package. It extracts signatures, docstrings, declared members and explicit re-exports within a package. Qualified names such as `#acme.Client.connect` work as fragment targets. See [Python API directives](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#python-api-directives) for member selection and limits.
 

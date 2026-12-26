@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Render heading-level mkdocstrings directives such as `## ::: acme.Client`. Preserve the requested depth in navigation and search, and resolve declared exports from a single local wildcard import.
+- Check API coverage during import, preview and builds. Report missing exports, unsupported member options, visible directives and possible directives inside unclosed code fences. Reject generated replacements that contain only headings or hidden content.
 - Link Python API symbols in Markdown guides, docstrings, signatures and member summaries. Resolve links against published anchors in the current version and language, and refresh them when a target moves or disappears.
 - Detect mkdocstrings API directives and render Python signatures, docstrings and selected members from local source or matching generated Markdown. Review `apiRepairs` during import and catch unresolved symbols in preview, checks and strict builds.
 
