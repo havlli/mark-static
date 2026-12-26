@@ -159,7 +159,7 @@ function codeTab(code, index) {
 	return { type: 'panel', label: label || code.lang || String(index + 1), tokens: [code] };
 }
 
-function escape(text) {
+export function escapeHtml(text) {
 	return text
 		.replaceAll('&', '&amp;')
 		.replaceAll('<', '&lt;')
@@ -169,7 +169,7 @@ function escape(text) {
 
 function notice(kind, title, body, id) {
 	const label = title || kind[0].toUpperCase() + kind.slice(1);
-	const anchor = id ? ` id="${escape(id)}"` : '';
+	const anchor = id ? ` id="${escapeHtml(id)}"` : '';
 	if (kind === 'details') return `<details${anchor}><summary>${label}</summary>${body}</details>\n`;
 	return `<div data-ms-notice="${kind}"${anchor}><strong>${label}</strong>\n${body}</div>\n`;
 }
@@ -279,8 +279,8 @@ export const docsBlock = {
 
 		const panels = tokens.map(({ label, value, selected, tokens }) => {
 			const active = selected ? ' data-ms-default="true"' : '';
-			return `<div data-ms-panel="${escape(value || label)}"${active}><strong>${escape(label)}</strong>\n${this.parser.parse(tokens)}</div>`;
+			return `<div data-ms-panel="${escapeHtml(value || label)}"${active}><strong>${escapeHtml(label)}</strong>\n${this.parser.parse(tokens)}</div>`;
 		});
-		return `<div data-ms-tabs="${escape(group || '')}">${panels.join('\n')}</div>\n`;
+		return `<div data-ms-tabs="${escapeHtml(group || '')}">${panels.join('\n')}</div>\n`;
 	}
 };

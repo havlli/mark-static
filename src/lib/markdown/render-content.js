@@ -7,12 +7,13 @@ import { render } from 'dom-serializer';
 import sanitizeHtml from 'sanitize-html';
 import GithubSlugger, { slug } from 'github-slugger';
 import { headingTitle, MarkdownTokenizer, parseMarkdown, splitHeading } from './metadata.js';
-import { docsBlock, renderQuote } from './blocks.js';
+import { docsBlock, escapeHtml, renderQuote } from './blocks.js';
 
 export function isExternalUrl(url) {
 	return /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(url);
 }
 
+const headingAttrs = ['id', 'class', 'title', 'lang', 'dir', 'aria-label'];
 const sanitizeRenderedMarkdown = (html) =>
 	sanitizeHtml(html, {
 		allowedTags: sanitizeHtml.defaults.allowedTags.concat([
@@ -40,13 +41,14 @@ const sanitizeRenderedMarkdown = (html) =>
 			...sanitizeHtml.defaults.allowedAttributes,
 			a: ['href', 'id', 'name', 'target', 'rel', 'title', 'data-ms-ref'],
 			code: ['class'],
-			h1: ['id'],
-			h2: ['id'],
-			h3: ['id'],
-			h4: ['id'],
-			h5: ['id'],
-			h6: ['id'],
+			h1: headingAttrs,
+			h2: headingAttrs,
+			h3: headingAttrs,
+			h4: headingAttrs,
+			h5: headingAttrs,
+			h6: headingAttrs,
 			hr: ['id'],
+			strong: ['id'],
 			details: ['id'],
 			img: ['src', 'alt', 'title', 'width', 'height', 'loading'],
 			pre: ['class'],
@@ -120,6 +122,20 @@ function reference(src, prefix, tokenize, refs) {
 
 class DocsTokenizer extends MarkdownTokenizer {
 	refs = new Map();
+
+	// Option lists in Python-Markdown use bold terms as fragment targets.
+	emStrong(src, ...args) {
+		const token = super.emStrong(src, ...args);
+		if (token?.type !== 'strong') return token;
+		const anchor = /^\{:?[ \t]*#([\p{L}\p{M}\p{N}_.:-]+)[ \t]*\}/u.exec(
+			src.slice(token.raw.length)
+		);
+		if (anchor) {
+			token.raw += anchor[0];
+			token.id = anchor[1];
+		}
+		return token;
+	}
 
 	link(src) {
 		return (
@@ -196,12 +212,13 @@ function createParser(includeExtension, refs) {
 			...(includeExtension ? [includeExtension] : [])
 		],
 		walkTokens(token) {
+			if (token.type === 'strong' && token.id) explicit.add(token.id);
 			if (token.type !== 'heading') return;
-			const { id, tokens } = splitHeading(token);
-			if (!id) return;
+			const { id, tokens, ...attrs } = splitHeading(token);
 			token.id = id;
 			token.tokens = tokens;
-			explicit.add(id);
+			token.attrs = attrs;
+			if (id) explicit.add(id);
 		},
 		renderer: {
 			image(token) {
@@ -214,13 +231,20 @@ function createParser(includeExtension, refs) {
 					.call(this, { ...token, href })
 					.replace(/^<a /, '<a data-ms-ref="true" ');
 			},
-			heading({ tokens, depth, id }) {
+			strong({ tokens, id }) {
+				if (!id) return false;
+				return `<strong id="${id}">${this.parser.parseInline(tokens)}</strong>`;
+			},
+			heading({ tokens, depth, id, attrs }) {
 				if (!id) {
 					const title = headingTitle(tokens);
 					do id = slugger.slug(title);
 					while (explicit.has(id));
 				}
-				return `<h${depth} id="${id}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
+				const attributes = Object.entries(attrs)
+					.map(([name, value]) => ` ${name}="${escapeHtml(value)}"`)
+					.join('');
+				return `<h${depth} id="${id}"${attributes}>${this.parser.parseInline(tokens)}</h${depth}>\n`;
 			}
 		}
 	});

@@ -280,6 +280,32 @@ test('does not turn code, escaped syntax or malformed heading IDs into controls 
 	assert.doesNotMatch(html, /id="sample"|<img|<script|href="javascript:| onclick="/);
 });
 
+test('heading attributes cannot inject markup, swallow templates or alter literal examples', async () => {
+	const html = await renderMarkdownContent(
+		[
+			'## Read {: #good .one onclick="alert(1)" style="display:none" title=\'a" onfocus="steal\' }',
+			'## Two { #one #two }',
+			'## Literal `{ #keep }`',
+			'## Escaped \\{: #escaped }',
+			'## Blocks {#each items as item}',
+			'## Bad { #bad" onclick="run()" }',
+			'',
+			'~~~md',
+			'# Example {: #no .foo }',
+			'~~~'
+		].join('\n'),
+		testPage
+	);
+	assert.match(html, /<h2 id="good" title="a&quot; onfocus=&quot;steal" class="one">Read<\/h2>/);
+	assert.doesNotMatch(
+		html,
+		/id="(?:one|two|escaped|bad|keep|no)"|<h2[^>]+ (?:style|onclick|onfocus)="/
+	);
+	assert.match(html, /Two \{ #one #two \}/);
+	assert.match(html, /Blocks \{#each items as item\}/);
+	assert.match(html, /Example \{: #no .foo \}/);
+});
+
 test('home labels stay plain text and invalid actions cannot add HTML, links or headings', async () => {
 	const html = await renderMarkdownContent(
 		[

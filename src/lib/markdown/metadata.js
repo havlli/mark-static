@@ -124,16 +124,50 @@ export function headingTitle(tokens) {
 		.join('');
 }
 
+// Parse the entire suffix or leave it literal. In particular, do not interpret
+// template expressions like {#each items as item} as heading attributes.
+function headingAttributes(list) {
+	const attrs = {};
+	const classes = new Set();
+	const identifier = /^[\p{L}\p{M}\p{N}_.:-]+$/u;
+	const field =
+		/(?:([#.])([^\s]+)|([a-z][\w-]*)=(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))(?:[ \t]+|$)/y;
+	while (field.lastIndex < list.length) {
+		const part = field.exec(list);
+		if (!part) return;
+		const key = part[1] ? (part[1] === '#' ? 'id' : 'class') : part[3];
+		const value = part[2] ?? part[4] ?? part[5] ?? part[6];
+		if (key === 'id') {
+			if (attrs.id || !identifier.test(value)) return;
+			attrs.id = value;
+		} else if (key === 'class') {
+			for (const name of value.split(/[ \t]+/)) {
+				if (!/^[\p{L}\p{N}_-]+$/u.test(name)) return;
+				classes.add(name);
+			}
+		} else if (['title', 'lang', 'dir', 'aria-label'].includes(key)) {
+			attrs[key] = value;
+		}
+	}
+	if (classes.size) attrs.class = [...classes].join(' ');
+	if (Object.keys(attrs).length) return attrs;
+}
+
 // Match the source suffix before interpreting formatting. An ID such as
 // {#_internal_} can span multiple inline tokens because of emphasis.
 export function splitHeading({ text, tokens }) {
 	// A paired percent marker also occurs directly after Chinese punctuation.
 	const match = text.endsWith('}%')
 		? /(?<=[^\\\s])\s*%\{#([\p{L}\p{M}\p{N}_.:≤≥-]+)\}%$/u.exec(text)
-		: /\s+\{(?:#([\p{L}\p{M}\p{N}_.:-]+)|\/\*\s*#([\p{L}\p{M}\p{N}_.:-]+)\s*\*\/)\}$/u.exec(text);
-	if (!match) return { tokens };
+		: /[ \t]+\{\/\*\s*#([\p{L}\p{M}\p{N}_.:-]+)\s*\*\/\}$/u.exec(text);
+	const suffix = !match && /[ \t]+\{:?([^{}\n]+)\}$/.exec(text);
+	if (!match && !suffix) return { tokens };
+	const attrs = match ? { id: match[1] } : headingAttributes(suffix[1].trim());
+	if (!attrs) return { tokens };
 	const title = tokens.slice();
-	let remaining = match[0].length;
+	let remaining = (match || suffix)[0].length;
+	// Python-Markdown permits closing hashes before the attribute list.
+	if (suffix) remaining += /[ \t]+#+$/.exec(text.slice(0, suffix.index))?.[0].length ?? 0;
 	while (remaining && title.length) {
 		const last = title.pop();
 		if (last.raw.length > remaining) {
@@ -147,7 +181,7 @@ export function splitHeading({ text, tokens }) {
 		}
 		remaining -= last.raw.length;
 	}
-	return { tokens: title, id: match[1] || match[2] };
+	return { tokens: title, ...attrs };
 }
 
 function htmlPageTitle(tokens) {

@@ -2075,6 +2075,50 @@ test('custom heading IDs survive title changes, collisions and search indexing',
 	assert.match(updated.html.get('/content/guide'), /id="api">Moved/);
 });
 
+test('Python-Markdown attributes keep section titles, option links and search in sync', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Start\n\n[Setup](guide.md#_setup_) [Prefix](guide.md#lang_prefix)',
+		'guide.md': [
+			'# **API** ### { .sdk #_setup_ .sdk title="SDK & API" }',
+			'## Endpoint',
+			'## Format choices {: #endpoint .options lang=en }',
+			'## More { #endpoint }',
+			'',
+			'Überblick { id="Überblick" class="guide local" }',
+			'------',
+			'',
+			'* **`lang_prefix`**{ #lang_prefix }: Choose a prefix.',
+			'* **Output**{#output}: Choose a format.',
+			'',
+			'## Class only { .compact }'
+		].join('\n')
+	});
+	const { html, manifest, errors, warnings, contentIssues } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings, ...contentIssues], []);
+	const page = manifest.pages.find((entry) => entry.route === '/content/guide');
+	assert.equal(page.title, 'API');
+	assert.deepEqual(
+		page.headings.map((item) => item.id),
+		['_setup_', 'endpoint-1', 'endpoint', 'endpoint-2', 'Überblick', 'class-only']
+	);
+	const output = html.get(page.route);
+	assert.match(
+		output,
+		/<h1 id="_setup_" title="SDK &amp; API" class="sdk"><strong>API<\/strong><\/h1>/
+	);
+	const section = findOne((tag) => tag.attribs.id === 'Überblick', parseDocument(output).children);
+	assert.equal(section.attribs.class, 'guide local');
+	assert.equal(innerText(section), 'Überblick');
+	assert.match(output, /<strong id="lang_prefix"><code>lang_prefix<\/code><\/strong>:/);
+	assert.match(output, /<strong id="output">Output<\/strong>:/);
+	assert.match(html.get('/'), /href="\/manual\/content\/guide#lang_prefix"/);
+	assert.doesNotMatch(JSON.stringify(manifest.searchIndex), /\{[: #.]|SDK & API|###/);
+	assert.equal(
+		createSearch(manifest.searchIndex)('Format choices')[0].route,
+		'/content/guide#endpoint'
+	);
+});
+
 test('checks links in every tab and sends search hits to the panel containing the match', async (t) => {
 	const options = await fixture(t, {
 		'index.md': [
