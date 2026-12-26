@@ -4230,6 +4230,72 @@ test('Python API references honor constructor filters, member suppression and li
 	assert.match(html.get('/content/module'), /pkg.Class.render/);
 });
 
+test('literal exports validate selected members and resolve one local wildcard without executing Python', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# ::: tools',
+		'guide.md': '# Guide\n\n[Run][tools.run]',
+		'tools/__init__.py': [
+			'if TYPE_CHECKING:',
+			'    from ._main import *',
+			'__all__ = ["run", "missing", "omitted", "missing"]'
+		].join('\n'),
+		'tools/_main.py': [
+			'raise RuntimeError("not imported")',
+			'__all__ = ["run", "other"]',
+			'def run(): pass',
+			'def omitted(): pass',
+			'def other(): pass'
+		].join('\n')
+	});
+	const compile = createDocsCompiler(options);
+	const result = await compile();
+	assert.deepEqual(result.errors, []);
+	assert.equal(result.warnings.length, 1);
+	assert.deepEqual(
+		result.contentIssues,
+		['tools.missing', 'tools.omitted'].map((target) => ({
+			source: 'index.md',
+			kind: 'api-reference',
+			target,
+			occurrences: 1
+		}))
+	);
+	assert.match(result.html.get('/'), /id="tools.run"/);
+	assert.doesNotMatch(result.html.get('/'), /not imported|def omitted|def other/);
+	assert.match(result.html.get('/content/guide'), /href="\/manual\/#tools.run">Run/);
+	const file = path.join(options.rootDir, 'docs/tools/_main.py');
+	await fs.writeFile(file, 'def run(): pass\ndef missing(): pass\ndef omitted(): pass');
+	const fixed = await compile([file]);
+	assert.deepEqual([...fixed.warnings, ...fixed.contentIssues], []);
+	assert.match(fixed.html.get('/'), /id="tools.missing"/);
+	assert.deepEqual(fixed.html, (await compileDocs(options)).html);
+});
+
+test('export checks respect filters and never guess between wildcard sources or follow external stars', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# API',
+			'## ::: multi',
+			'## ::: outside',
+			'## ::: filtered\n    options:\n        filters: ["!^skip"]',
+			'## ::: hidden\n    options:\n        members: false'
+		].join('\n\n'),
+		'multi/__init__.py': 'from .a import *\nfrom .b import *\n__all__ = ["run"]',
+		'multi/a.py': 'def run(): pass',
+		'multi/b.py': 'def run(): pass',
+		'outside.py': 'from multi.a import *\n__all__ = ["run"]',
+		'filtered.py': '__all__ = ["skip_this", "keep"]\ndef keep(): pass',
+		'hidden.py': '"""Private members."""\n__all__ = ["missing"]'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		['multi.run', 'outside.run']
+	);
+	assert.doesNotMatch(result.html.get('/'), /def run|skip_this|hidden.missing/);
+	assert.match(result.html.get('/'), /id="filtered.keep"/);
+});
+
 test('Python API references decline ambiguous files, broken signatures, cycles, symlinks and unsafe settings', async (t) => {
 	const options = await fixture(t, {
 		'index.md': [

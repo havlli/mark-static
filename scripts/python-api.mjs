@@ -37,9 +37,8 @@ function description(node, read) {
 	return [first.trim(), ...lines.map((line) => line.slice(margin))].join('\n').trim();
 }
 
-// Only bind names from explicit "from ... import ..." statements. No Python
-// imports run, and the resolver below never follows an external package.
-function imports(node, read, owner, members) {
+// No Python imports run, and the resolver never follows an external package.
+function imports(node, read, owner, object) {
 	if (node.firstChild.name !== 'from') return;
 	const keyword = node.getChild('import');
 	if (!keyword) return;
@@ -51,12 +50,16 @@ function imports(node, read, owner, members) {
 	if (dots.length > owner.length) return;
 	const base = dots ? owner.slice(0, owner.length - dots.length + 1) : [];
 	if (rest) base.push(...rest.split('.'));
+	if (keyword.nextSibling?.name === '*') {
+		(object.stars ??= []).push(base);
+		return;
+	}
 	for (let part = keyword.nextSibling; part; part = part.nextSibling) {
 		if (part.name !== 'VariableName') continue;
 		const original = read(part);
 		if (part.nextSibling?.name === 'as' && part.nextSibling.nextSibling)
 			part = part.nextSibling.nextSibling;
-		members.set(read(part), { alias: [...base, original] });
+		object.members.set(read(part), { alias: [...base, original] });
 	}
 }
 
@@ -148,10 +151,10 @@ function declarations(node, read, owner) {
 					read(item.getChild('VariableName')) === 'ImportError'))
 		) {
 			for (const statement of item.getChild('Body')?.getChildren('ImportStatement') ?? [])
-				imports(statement, read, owner, object.members);
+				imports(statement, read, owner, object);
 		}
 		if (module && item.name === 'ImportStatement') {
-			imports(item, read, owner, object.members);
+			imports(item, read, owner, object);
 			continue;
 		}
 		if (item.name === 'AssignStatement' && item.firstChild.name === 'VariableName') {
@@ -303,7 +306,20 @@ export function pythonResolver(context, files) {
 			let value = load(parts.slice(0, i));
 			if (!value) continue;
 			for (let j = i; j < parts.length; j++) {
-				value = value.members?.get(parts[j]);
+				const name = parts[j];
+				let member = value.members?.get(name);
+				// A lazy package may declare its public names in __all__ and
+				// type-check them against one local wildcard import. Only take
+				// named, direct declarations that module actually exports.
+				if (!member && value.stars?.length === 1 && value.exports?.includes(name)) {
+					const [source] = value.stars;
+					if (source[0] !== parts[0] || source.length < 2) return;
+					const from = resolve(source, depth + 1);
+					if (!from?.module || !(from.exports?.includes(name) ?? !name.startsWith('_'))) return;
+					member = from.members.get(name);
+					if (member?.alias) return;
+				}
+				value = member;
 				if (!value) return;
 				if (value.alias) {
 					if (value.alias[0] !== parts[0]) return;

@@ -252,7 +252,8 @@ function pythonHtml(ref, resolve, { wholePage, heading, budget, api }) {
 			let member = value.members?.get(child);
 			if (member?.alias || (!member && value.module)) member = resolve(full.split('.'));
 			if (!member || member.module) {
-				if (Array.isArray(options.members) && depth === level) missing.push(full);
+				if (depth === level && (Array.isArray(options.members) || value.exports))
+					missing.push(full);
 				continue;
 			}
 			if (!append(member, full, depth + 1, depth === level ? selected(member, {}) : []))
@@ -268,7 +269,7 @@ function pythonHtml(ref, resolve, { wholePage, heading, budget, api }) {
 		return text.length <= budget;
 	}
 	if (!append(object, target, level, selected(object, options))) return;
-	if (!object.doc && !object.signature && count === 1) return;
+	if (!object.doc && !object.signature && count === 1 && !missing.length) return;
 	ref.via = 'python';
 	if (missing.length) ref.missing = missing;
 	return text;
@@ -276,10 +277,15 @@ function pythonHtml(ref, resolve, { wholePage, heading, budget, api }) {
 
 export function renderApiReference(ref, onReference, resolve, context) {
 	let text = pythonHtml(ref, resolve, context) ?? '';
-	for (const target of ref.missing ?? (ref.via ? [] : [ref.target])) {
+	const unavailable = ref.missing ?? (ref.via ? [] : [ref.target]);
+	// A dynamically populated module may have hundreds of missing exports.
+	// Keep the full list in the review report without burying the article.
+	for (const target of unavailable.slice(0, 3)) {
 		text +=
 			'<p><strong>API reference unavailable</strong> <code>' + escapeHtml(target) + '</code></p>\n';
 	}
+	if (unavailable.length > 3)
+		text += '<p>Additional unavailable API references: ' + (unavailable.length - 3) + '</p>\n';
 	onReference?.(ref);
 	return { type: 'html', raw: ref.raw, block: true, text };
 }
