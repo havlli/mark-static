@@ -404,7 +404,7 @@ export async function planImport(
 	}
 	if (referencedPackages.size)
 		notes.add(
-			'Review Python signatures and docstrings before publishing. Static references cover declared members, named imports and unambiguous local wildcard re-exports. Use --generated-docs for inherited or runtime-generated APIs.'
+			'Review Python signatures and docstrings before publishing. Static references cover declared members, named imports and unambiguous local wildcard re-exports. Use inherited_members: true for same-package bases or --generated-docs for external and runtime-generated APIs.'
 		);
 	const { manifest, errors, warnings } = compiled;
 	if (compiled.repositoryImages.size)

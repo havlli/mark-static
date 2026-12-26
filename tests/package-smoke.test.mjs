@@ -147,7 +147,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			await waitFor('/', Buffer.from(changed).toString('base64'));
 		});
 	});
-	await t.test('refreshes Python wildcard exports, submodules and members', async () => {
+	await t.test('refreshes Python wildcard exports, submodules and inherited members', async () => {
 		const cwd = path.join(fixture, 'namespace');
 		const pkg = path.join(cwd, 'src/handlers/python');
 		await fs.mkdir(pkg, { recursive: true });
@@ -155,7 +155,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		await fs.writeFile(path.join(cwd, 'pyproject.toml'), '[project]');
 		await fs.writeFile(
 			path.join(cwd, 'docs/index.md'),
-			'# ::: handlers.python\n    options:\n        show_submodules: true'
+			'# ::: handlers.python\n    options:\n        show_submodules: true\n        inherited_members: true'
 		);
 		await fs.writeFile(
 			path.join(pkg, '__init__.py'),
@@ -168,9 +168,12 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		const other = path.join(pkg, '_other.py');
 		await fs.writeFile(other, '__all__ = []');
 		await fs.writeFile(path.join(pkg, '_secret.py'), 'class Secret: pass');
+		const base = path.join(pkg, '_base.py');
+		await fs.writeFile(base, 'class Base:\n    def close(self): """Close the connection."""');
 		const client = path.join(pkg, 'client.py');
 		const source = [
-			'class Client:',
+			'from ._base import Base',
+			'class Client(Base):',
 			'    class Options:',
 			'        timeout: int = 120',
 			'        """Maximum wait in seconds."""',
@@ -185,7 +188,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		await fs.writeFile(client, source);
 		await fs.writeFile(
 			path.join(cwd, 'docs/guide.md'),
-			'# Guide\n\n[Connect][handlers.python.connect] [Region][handlers.python.client.Client.region] [Wait][handlers.python.client.Client.Options.timeout] [Describe][handlers.python.client.Client.Options.__repr__]'
+			'# Guide\n\n[Connect][handlers.python.connect] [Region][handlers.python.client.Client.region] [Wait][handlers.python.client.Client.Options.timeout] [Describe][handlers.python.client.Client.Options.__repr__] [Close][handlers.python.client.Client.close]'
 		);
 		const plan = JSON.parse((await runNode([cli, 'import', '--write', '--json'], { cwd })).stdout);
 		assert.deepEqual(plan.config.pythonPackages, { handlers: '../src/handlers' });
@@ -194,6 +197,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		const home = await fs.readFile(path.join(cwd, 'build/index.html'), 'utf8');
 		assert.match(home, /id="handlers\.python\.connect"/);
 		assert.match(home, /id="handlers\.python\.client\.Client"/);
+		assert.match(home, /id="handlers\.python\.client\.Client\.close"/);
 		assert.match(home, /id="handlers\.python\.client\.Client\.region"/);
 		assert.match(home, /id="handlers\.python\.client\.Client\.Options\.timeout"/);
 		assert.match(home, /id="handlers\.python\.client\.Client\.Options\.__repr__"/);
@@ -203,7 +207,9 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		const special = 'href="/#handlers.python.client.Client.Options.__repr__"';
 		const guide = await fs.readFile(path.join(cwd, 'build/content/guide.html'), 'utf8');
 		const connect = 'href="/#handlers.python.connect"';
+		const close = 'href="/#handlers.python.client.Client.close"';
 		assert.ok(guide.includes(connect));
+		assert.ok(guide.includes(close));
 		assert.ok(guide.includes(link));
 		assert.ok(guide.includes(nested));
 		assert.ok(guide.includes(special));
@@ -212,6 +218,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		);
 		const search = await fs.readFile(path.join(cwd, 'build', index), 'utf8');
 		assert.match(search, /Connect to a handler/);
+		assert.match(search, /Close the connection/);
 		assert.match(search, /Preferred service region/);
 		assert.match(search, /Maximum wait in seconds/);
 		assert.match(search, /Describe these options/);
@@ -227,6 +234,10 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			await waitFor('/content/guide', nested);
 			await waitFor('/content/guide', special);
 			await waitFor('/content/guide', connect);
+			await waitFor('/content/guide', close);
+			await fs.writeFile(base, 'class Base:\n    def reset(self): """Reset the connection."""');
+			await waitFor('/', 'Reset the connection');
+			await waitFor('/content/guide', '[Close][handlers.python.client.Client.close]');
 			await fs.writeFile(other, '__all__ = ["connect"]\ndef connect(): pass');
 			await waitFor('/content/guide', '[Connect][handlers.python.connect]');
 			await fs.writeFile(other, '__all__ = []');

@@ -19,7 +19,7 @@ const actions = {
 	'api-reference':
 		'Provide matching Python source with --repository or pythonPackages, or use --generated-docs with rendered Markdown.',
 	'api-option':
-		'List the required declarations explicitly or import rendered Markdown with --generated-docs.',
+		'Use a boolean for show_submodules and a boolean or list of names for inherited_members. Check local base classes or import rendered Markdown with --generated-docs.',
 	'api-directive': 'Move the directive to a Markdown block or put literal examples in code.',
 	'api-fence': 'Check for a missing closing fence before the API directive.',
 	'template-call': 'Expand templates before importing or put literal examples in code.',
