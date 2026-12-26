@@ -5029,6 +5029,143 @@ test('Python summaries and structured docstrings link published members, modules
 	assert.doesNotMatch(home, /href="#tools.DEFAULT"|_hidden|private|tools.unknown/);
 });
 
+test('Python instance attributes support re-exports, summaries, type links and search', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n[items][pkg.Client.items] [label][pkg.client.Session.label]',
+		'client.md': '::: pkg.Client\n    options:\n        summary: { attributes: true }',
+		'model.md': '::: pkg.Item',
+		'pkg/__init__.py': 'from .client import Session as Client\nfrom .models import Item',
+		'pkg/models.py': 'class Item: pass',
+		'pkg/client.py': [
+			'from .models import Item as Entry',
+			'class Session:',
+			'    """Client.',
+			'',
+			'    Attributes:',
+			'        items: Current entries.',
+			'    """',
+			'    def __init__(self):',
+			'        self.items: list[Entry] = fetch("opaque-value")',
+			'        """Collected **records**. See [item][Entry]."""',
+			'        self.label = make_label(',
+			'            "never render this"',
+			'        )  # public label',
+			'        """Display name for this session.',
+			'',
+			'        <script>unsafe()</script>',
+			'        """',
+			'        self.count: int',
+			'        self._secret: str = "hidden"',
+			'        self.undocumented = "implementation detail"'
+		].join('\n')
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	const client = result.html.get('/content/client');
+	assert.equal(client.match(/id="pkg.Client.items"/g)?.length, 1);
+	assert.match(client, /<h2 id="pkg.Client.items">/);
+	assert.match(client, /items: list\[<a href="\/manual\/content\/model#pkg.Item">Entry<\/a>\]/);
+	assert.match(client, /Collected <strong>records<\/strong>/);
+	assert.match(client, /href="\/manual\/content\/model#pkg.Item">item/);
+	assert.match(client, /href="#pkg.Client.label"><code>label<\/code>/);
+	assert.match(client, /count: int/);
+	assert.match(client, /&lt;script&gt;/);
+	assert.doesNotMatch(client, /<script>/);
+	assert.match(result.html.get('/'), /href="\/manual\/content\/client#pkg.Client.items"/);
+	assert.match(result.html.get('/'), /href="\/manual\/content\/client#pkg.Client.label"/);
+	const search = JSON.stringify(result.manifest.searchIndex);
+	assert.match(search, /Display name for this session/);
+	assert.doesNotMatch(
+		client + search,
+		/opaque-value|make_label|never render|_secret|undocumented|implementation detail/
+	);
+});
+
+test('Python instance attributes respect class declarations and explicit member selection', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '::: client.Client\n    options:\n        members: [state, mode, owner, size, run]',
+		'field.md': '::: client.Client.state',
+		'filtered.md': '::: client.Client\n    options:\n        filters: ["^state$"]',
+		'hidden.md': '::: client.Client\n    options:\n        members: false',
+		'client.py': [
+			'class Client:',
+			'    mode: str',
+			'    """Class documentation."""',
+			'    owner: str',
+			'    def __init__(this, /):',
+			'        this.state: int = 0',
+			'        this.state = load_state()',
+			'        """State after setup."""',
+			'        this.mode: int = 4',
+			'        """Conflicting documentation."""',
+			'        this.owner = get_name()',
+			'        """Current owner."""',
+			'        this.size: str = "shadow"',
+			'        this.run: str = "shadow"',
+			'        this.other: bool = True',
+			'    @property',
+			'    def size(self) -> int: pass',
+			'    def run(self): pass'
+		].join('\n')
+	});
+	const { html, warnings, errors } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	const home = html.get('/');
+	assert.match(home, /mode: str/);
+	assert.match(home, /Class documentation/);
+	assert.match(home, /owner: str/);
+	assert.match(home, /Current owner/);
+	assert.match(home, /def size\(self\) -&gt; int/);
+	assert.match(home, /def run\(self\)/);
+	assert.doesNotMatch(home, /Conflicting|mode: int|\.other|__init__|shadow/);
+	for (const url of ['/', '/content/field', '/content/filtered']) {
+		assert.equal(html.get(url).match(/id="client.Client.state"/g)?.length, 1);
+		assert.match(html.get(url), /state: int/);
+		assert.match(html.get(url), /State after setup/);
+	}
+	assert.doesNotMatch(html.get('/content/filtered'), /\.mode|\.owner|\.other|__init__/);
+	assert.doesNotMatch(html.get('/content/hidden'), /\.state|\.mode|__init__/);
+});
+
+test('Python instance discovery skips indirect assignments, invalid syntax and unrelated scopes', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '::: example',
+		'example.py': [
+			'def __init__(self): self.module_field: int = 0',
+			'class Example:',
+			'    def __init__(self, other):',
+			'        other.foreign: str = "private"',
+			'        self.parent.nested: str = "private"',
+			'        self.table[0] = 3',
+			'        """Subscript."""',
+			'        self.first = self.second = 1',
+			'        """Chain."""',
+			'        self.left, self.right = pair',
+			'        """Unpacked."""',
+			'        self.missing = value',
+			'        "Part of a tuple", 1',
+			'        if other:',
+			'            self.branch: int = 0',
+			'        def local(): self.local_field: str = "private"',
+			'        self.invalid: int =',
+			'        self.valid: str = get_value()',
+			'    def update(self): self.changed: str = "private"',
+			'class Factory:',
+			'    @classmethod',
+			'    def __init__(cls): cls.factory_field: str = "private"',
+			'class Static:',
+			'    @staticmethod',
+			'    def __init__(self): self.static_field: int = 0'
+		].join('\n')
+	});
+	const { html } = await compileDocs(options);
+	assert.match(html.get('/'), /id="example.Example.valid"/);
+	assert.doesNotMatch(
+		html.get('/'),
+		/module_field|foreign|nested|Subscript|Chain|Unpacked|missing|branch|local_field|invalid|changed|factory_field|static_field|get_value/
+	);
+});
+
 test('docstring-only instance attributes are destinations without exposing filtered or private members', async (t) => {
 	const options = await fixture(t, {
 		'index.md':

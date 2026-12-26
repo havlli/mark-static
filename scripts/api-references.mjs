@@ -87,7 +87,7 @@ const docSection = {
 			if (api && heading === 'Modules' && value.module && /^[a-zA-Z_]\w*$/.test(name))
 				label = api.link(value.qualified + '.' + name, label);
 			// Instance fields may be documented only in the class docstring.
-			// Never read the constructor body or replace a declared member's ID.
+			// A declared field already has its own heading and anchor.
 			if (api && heading === 'Attributes' && attributeRoot) {
 				const prefix = value.qualified.split('.').at(-1) + '.';
 				const key = name.startsWith(prefix) ? name.slice(prefix.length) : name;

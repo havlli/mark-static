@@ -24,7 +24,13 @@ function literal(text) {
 
 function docstring(node, read) {
 	while (node?.name === 'Comment') node = node.nextSibling;
-	if (node?.name !== 'ExpressionStatement' || node.firstChild?.name !== 'String') return '';
+	if (
+		node?.name !== 'ExpressionStatement' ||
+		node.firstChild?.name !== 'String' ||
+		node.firstChild.nextSibling ||
+		node.firstChild.lastChild?.type.isError
+	)
+		return '';
 	return description(node.firstChild, read);
 }
 
@@ -135,9 +141,73 @@ function functionHeader(def, body, read) {
 	return { signature: signature.trim(), parameters, types };
 }
 
+// A syntax error in a body should not invalidate the surrounding declaration.
+function invalidDeclaration(node) {
+	let broken = false;
+	node.cursor().iterate((child) => {
+		if (child.name === 'Body') return false;
+		if (child.type.isError) broken = true;
+	});
+	return broken;
+}
+
+function attribute(name, item, read, instance = false) {
+	const type = item.getChild('TypeDef');
+	const doc = docstring(item.nextSibling, read);
+	// A string literal can declare a module or class constant. Constructor
+	// values are implementation details, even when they happen to be strings.
+	const string =
+		!instance && item.lastChild.name === 'String' && literal(read(item.lastChild)) !== undefined;
+	if (!doc && !type && !string) return;
+	const types = [];
+	if (type) typeSpans(type, read, type.from - name.length, types);
+	return { doc, types, signature: name + (type ? read(type) : string ? ': str' : '') };
+}
+
+function instanceAttributes(init, members, read) {
+	for (const decorator of init.parent.getChildren('Decorator')) {
+		const name = decorator.getChildren('VariableName').at(-1);
+		if (name && ['staticmethod', 'classmethod'].includes(read(name))) return;
+	}
+	let receiver = init.getChild('ParamList')?.firstChild?.nextSibling;
+	while (receiver?.name === 'Comment') receiver = receiver.nextSibling;
+	if (receiver?.name !== 'VariableName') return;
+
+	// Only direct, single-target assignments to the first parameter. Do not
+	// descend into control flow, nested definitions or attributes of a field.
+	for (const item of init.getChild('Body').getChildren('AssignStatement')) {
+		const target = item.firstChild;
+		if (
+			target.name !== 'MemberExpression' ||
+			target.firstChild.name !== 'VariableName' ||
+			read(target.firstChild) !== read(receiver) ||
+			target.lastChild.name !== 'PropertyName' ||
+			target.nextSibling?.name === ',' ||
+			item.getChildren('AssignOp').length > 1 ||
+			invalidDeclaration(item)
+		)
+			continue;
+		const name = read(target.lastChild);
+		if (!identifier.test(name)) continue;
+		const field = attribute(name, item, read, true);
+		if (!field) continue;
+		const existing = members.get(name);
+		if (!existing) members.set(name, field);
+		else if (!existing.parameters) {
+			// Fill gaps in an attribute, preserving class declarations and methods.
+			existing.doc ||= field.doc;
+			if (existing.signature === name) {
+				existing.signature = field.signature;
+				existing.types = field.types;
+			}
+		}
+	}
+}
+
 function declarations(node, read, owner) {
 	const module = !!owner;
 	const object = { members: new Map(), doc: docstring(node, read) };
+	let init;
 	for (let item = node; item; item = item.nextSibling) {
 		// Libraries often declare lazy public re-exports for type checkers
 		// or guard optional imports. Read only imports in the primary branch.
@@ -167,20 +237,8 @@ function declarations(node, read, owner) {
 						.map((s) => literal(read(s)))
 						.filter((key) => key && identifier.test(key));
 			} else {
-				// Expose the annotation and attribute docstring, never the assigned value.
-				const type = item.getChild('TypeDef');
-				const doc = docstring(item.nextSibling, read);
-				const string =
-					item.lastChild.name === 'String' && literal(read(item.lastChild)) !== undefined;
-				if (doc || type || string) {
-					const types = [];
-					if (type) typeSpans(type, read, type.from - name.length, types);
-					object.members.set(name, {
-						doc,
-						types,
-						signature: name + (type ? read(type) : string ? ': str' : '')
-					});
-				}
+				const field = attribute(name, item, read);
+				if (field) object.members.set(name, field);
 			}
 			continue;
 		}
@@ -190,16 +248,10 @@ function declarations(node, read, owner) {
 		const body = def.getChild('Body');
 		if (!body || !id || body.firstChild?.name !== ':') continue;
 		const name = read(id);
-		// Syntax recovery inside a method must not invalidate its siblings.
-		// Reject damaged signatures without walking any implementation.
-		let broken = false;
-		def.cursor().iterate((node) => {
-			if (node.name === 'Body') return false;
-			if (node.type.isError) broken = true;
-		});
-		if (broken) continue;
+		if (invalidDeclaration(def)) continue;
 		const header = functionHeader(def, body, read);
 		if (header.signature.length > 16384) continue;
+		if (!module && name === '__init__' && def.name === 'FunctionDefinition') init = def;
 		const start = body.firstChild.nextSibling;
 		const child =
 			def.name === 'ClassDefinition' && module
@@ -214,6 +266,7 @@ function declarations(node, read, owner) {
 			continue;
 		object.members.set(name, { ...child, ...header });
 	}
+	if (init) instanceAttributes(init, object.members, read);
 	return object;
 }
 
