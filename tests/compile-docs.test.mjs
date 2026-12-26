@@ -4806,6 +4806,189 @@ test('named wildcard lookups work without a literal package export list', async 
 		assert.ok(result.html.get('/').includes('id="' + name + '"'));
 });
 
+test('multi-level Python re-exports keep public anchors, source links and inherited members', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Guide\n\n[Public][net.Graph.connect] [Source][net.impl.Directed.connect] [Base][net.Graph.close]',
+		'api.md': '::: net.Graph\n    options:\n        inherited_members: true\n        summary: true',
+		'method.md': '::: net.Graph.Options.reset',
+		'net/__init__.py': 'from net.classes import *\nfrom .tools import *\nfrom .errors import *',
+		'net/classes/__init__.py': [
+			'"""Graph classes."""',
+			'from .public import *',
+			'from .helpers import *'
+		].join('\n'),
+		'net/classes/public.py': 'from ..models import Graph',
+		'net/classes/helpers.py': '__all__ = ["other"]\nclass Graph: """Excluded."""',
+		'net/models.py': 'from .impl import Directed as Graph\n__all__ = "Graph",',
+		'net/tools/__init__.py': 'from .extra import *',
+		'net/tools/extra.py': '__all__ = ["run"]\ndef run(): pass',
+		'net/errors.py': 'from .impl import Error',
+		'net/impl.py': [
+			'raise RuntimeError("never executed")',
+			'from .bases import *',
+			'class Directed(Base):',
+			'    class Options:',
+			'        def reset(self): """Reset settings."""',
+			'    def connect(self) -> Directed: """Open a graph."""',
+			'class Error: pass'
+		].join('\n'),
+		'net/bases.py': 'from .core import Connection as Base',
+		'net/core.py': 'class Connection:\n    def close(self): """Close a graph."""'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	const page = result.html.get('/content/api');
+	assert.match(page, /id="net.Graph.connect"/);
+	assert.match(page, /href="#net.Graph">Directed/);
+	assert.match(page, /href="#net.Graph.close"><code>close/);
+	assert.doesNotMatch(page, /Excluded|never executed/);
+	assert.match(result.html.get('/content/method'), /id="net.Graph.Options.reset"/);
+	assert.equal(
+		result.html.get('/').match(/href="\/manual\/content\/api#net.Graph.connect"/g)?.length,
+		2
+	);
+	assert.match(result.html.get('/'), /href="\/manual\/content\/api#net.Graph.close"/);
+	assert.match(JSON.stringify(result.manifest.searchIndex), /Close a graph/);
+});
+
+test('multi-level wildcard exports honor literal lists, selection and nested exclusions', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# ::: sdk\n\n## ::: sdk.public\n    options:\n        members: [create]',
+		'sdk/__init__.py': 'from .public import *\n__all__ = ["open", "omitted", "hidden"]',
+		'sdk/public.py': 'from .bridge import *\n__all__ = "open", "create", "omitted"',
+		'sdk/bridge.py': 'from ._impl import *\nfrom ._impl import build as create',
+		'sdk/_impl.py': [
+			'__all__ = ["open", "hidden"]',
+			'def open(): pass',
+			'def build(): pass',
+			'def omitted(): pass',
+			'def hidden(): pass'
+		].join('\n')
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		['sdk.omitted', 'sdk.hidden']
+	);
+	const page = result.html.get('/');
+	assert.match(page, /id="sdk.open"/);
+	assert.match(page, /id="sdk.public.create"/);
+	assert.match(page, /def build/);
+	assert.doesNotMatch(page, /def omitted|def hidden|id="sdk.create"/);
+});
+
+test('multi-level wildcard lookups decline uncertain, conflicting and cyclic branches', async (t) => {
+	const inputs = {
+		duplicate: 'from .rival import *',
+		same: 'from .leaf import Thing',
+		missing: 'from .absent import *',
+		external: 'from external import *',
+		foreign: 'from external import Thing',
+		outside: 'from ..other import Thing',
+		importedList: 'from .leaf import __all__',
+		dynamic: '__all__ = exports()\nfrom .rival import *',
+		conditional: 'if enabled:\n    from .rival import *',
+		guarded: 'if enabled:\n    from .rival import Thing',
+		shadow: 'from .rival import *\nThing = None',
+		cycle: 'from .loop import *',
+		mixed: 'from .loop import Thing',
+		incomplete: '__all__ = ["Thing"]\nfrom .others import *'
+	};
+	const files = {
+		'index.md': Object.keys(inputs)
+			.map((pkg) => '## ::: ' + pkg + '.Thing')
+			.join('\n\n'),
+		'external.py': 'class Thing: """External."""'
+	};
+	for (const [pkg, body] of Object.entries(inputs)) {
+		files[pkg + '/__init__.py'] = 'from .main import *\nfrom .side import *';
+		files[pkg + '/main.py'] = 'from .leaf import *';
+		files[pkg + '/leaf.py'] = '__all__ = ["Thing"]\nclass Thing: """Primary."""';
+		files[pkg + '/side.py'] = body;
+		files[pkg + '/loop.py'] = 'from .side import *';
+		files[pkg + '/rival.py'] = 'class Thing: """Rival."""';
+		files[pkg + '/others.py'] = '__all__ = []';
+	}
+	const result = await compileDocs(await fixture(t, files));
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		Object.keys(inputs).map((pkg) => pkg + '.Thing')
+	);
+	assert.doesNotMatch(result.html.get('/'), /Primary|Rival|External/);
+});
+
+test('multi-level exports decline conditional overrides and unresolved local bases', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# ::: lib.open\n\n## ::: lib.Client\n    options:\n        inherited_members: true',
+		'lib/__init__.py': 'from .bridge import *',
+		'lib/bridge.py': [
+			'from .impl import *',
+			'if enabled:',
+			'    from .rival import open',
+			'class Client(Missing, Base): pass'
+		].join('\n'),
+		'lib/impl.py':
+			'__all__ = ["open", "Base"]\ndef open(): pass\nclass Base:\n    def run(self): pass'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.kind),
+		['api-reference', 'api-option']
+	);
+	assert.doesNotMatch(result.html.get('/'), /def open|def run/);
+});
+
+test('named and wildcard imports share one depth limit and still resolve shorter paths', async (t) => {
+	const files = {
+		'index.md': '# API\n\n## ::: pkg.run\n\n## ::: pkg.layer1.run\n\n## ::: pkg.layer2.run',
+		'pkg/__init__.py': 'from .layer1 import run',
+		'pkg/layer13.py': 'def run(): """Run action."""'
+	};
+	for (let i = 1; i < 13; i++)
+		files['pkg/layer' + i + '.py'] = 'from .layer' + (i + 1) + ' import ' + (i % 2 ? '*' : 'run');
+	const result = await compileDocs(await fixture(t, files));
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		['pkg.run']
+	);
+	assert.match(result.html.get('/'), /id="pkg.layer1.run"/);
+	assert.match(result.html.get('/'), /id="pkg.layer2.run"/);
+});
+
+test('multi-level re-exports refresh when indirect origins or competing modules change', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n[Run][pkg.run]',
+		'api.md': '::: pkg.run',
+		'pkg/__init__.py': 'from .bridge import *\nfrom .tools import *',
+		'pkg/bridge.py': 'from .leaf import execute as run',
+		'pkg/leaf.py': 'def execute(): """First version."""',
+		'pkg/tools/__init__.py': 'from .extra import *',
+		'pkg/tools/extra.py': '__all__ = []'
+	});
+	const compile = createDocsCompiler(options);
+	const leaf = path.join(options.rootDir, 'docs/pkg/leaf.py');
+	const extra = path.join(options.rootDir, 'docs/pkg/tools/extra.py');
+	const initial = await compile();
+	assert.match(initial.html.get('/'), /href="\/manual\/content\/api#pkg.run"/);
+	await fs.writeFile(leaf, 'def execute(): """New version."""');
+	const changed = await compile([leaf]);
+	assert.match(changed.html.get('/content/api'), /New version/);
+	assert.deepEqual(changed.html, (await compileDocs(options)).html);
+	await fs.writeFile(extra, '__all__ = ["run"]\ndef run(): pass');
+	const ambiguous = await compile([extra]);
+	assert.deepEqual(
+		ambiguous.contentIssues.map((i) => i.target),
+		['pkg.run']
+	);
+	assert.doesNotMatch(ambiguous.html.get('/'), /href=/);
+	await fs.unlink(extra);
+	assert.deepEqual((await compile([extra])).contentIssues, ambiguous.contentIssues);
+	await fs.writeFile(extra, '__all__ = []');
+	assert.deepEqual((await compile([extra])).html, changed.html);
+});
+
 test('wildcard lookups refuse competing, incomplete and unsafe sources', async (t) => {
 	const inputs = {
 		duplicate: '__all__ = ["Thing"]\nclass Thing: pass',

@@ -6,6 +6,7 @@ import { publicEntry, resolveDirectory } from './content-paths.mjs';
 
 const identifier = /^[a-zA-Z_]\w*$/;
 const maxSymbolParts = 24;
+const maxReexports = 12;
 const maxHierarchy = 64;
 
 export function validPythonSymbol(parts) {
@@ -85,9 +86,12 @@ function description(node, read) {
 }
 
 // No Python imports run, and the resolver never follows an external package.
-function imports(node, read, owner, object) {
+function imports(node, read, owner, object, conditional = false) {
 	const keyword = node.getChild('import');
-	if (!keyword) return;
+	if (!keyword || invalidDeclaration(node)) {
+		object.unknownStars = true;
+		return;
+	}
 	// A plain import binds a module, never a declaration from a star.
 	if (node.firstChild.name !== 'from') {
 		let parts = [];
@@ -99,8 +103,9 @@ function imports(node, read, owner, object) {
 			}
 			if (parts.length && (part.name === ',' || !part.nextSibling)) {
 				const binding = alias ?? parts[0];
+				if (binding === '__all__') object.dynamicExports = true;
 				(object.shadowed ??= new Set()).add(binding);
-				(object.imports ??= new Map()).set(binding, alias ? parts : [binding]);
+				if (!conditional) (object.imports ??= new Map()).set(binding, alias ? parts : [binding]);
 				parts = [];
 				alias = undefined;
 			}
@@ -112,13 +117,14 @@ function imports(node, read, owner, object) {
 		.trim();
 	const [, dots, rest] = /^(\.*)([\w.]*)$/.exec(source) ?? [];
 	if ((!dots && !rest) || dots.length > owner.length) {
-		if (node.getChild('*')) object.unknownStars = true;
+		object.unknownStars = true;
 		return;
 	}
 	const base = dots ? owner.slice(0, owner.length - dots.length + 1) : [];
 	if (rest) base.push(...rest.split('.'));
 	if (keyword.nextSibling?.name === '*') {
-		(object.stars ??= new Map()).set(base.join('.'), base);
+		if (conditional) object.unknownStars = true;
+		else (object.stars ??= new Map()).set(base.join('.'), base);
 		return;
 	}
 	for (let part = keyword.nextSibling; part; part = part.nextSibling) {
@@ -126,7 +132,10 @@ function imports(node, read, owner, object) {
 		const original = read(part);
 		if (part.nextSibling?.name === 'as' && part.nextSibling.nextSibling)
 			part = part.nextSibling.nextSibling;
-		object.members.set(read(part), { alias: [...base, original] });
+		const binding = read(part);
+		if (binding === '__all__') object.dynamicExports = true;
+		if (conditional) (object.shadowed ??= new Set()).add(binding);
+		else object.members.set(binding, { alias: [...base, original] });
 	}
 }
 
@@ -154,8 +163,7 @@ function guardedImports(item, read, owner, object) {
 		if (child.name === 'FunctionDefinition' || child.name === 'ClassDefinition') return false;
 		if (child.name === 'ImportStatement') {
 			const statement = child.node;
-			if (body && statement.parent.from === body.from) imports(statement, read, owner, object);
-			else if (statement.getChild('*')) object.unknownStars = true;
+			imports(statement, read, owner, object, !body || statement.parent.from !== body.from);
 		} else if (changesExports(child, read)) object.dynamicExports = true;
 	});
 }
@@ -341,6 +349,9 @@ function* statements(node, read, module) {
 function declarations(node, read, depth, owner) {
 	const module = !!owner;
 	const object = { members: new Map(), doc: docstring(node, read) };
+	// With no __all__, only a module made up of imports and docstrings
+	// can rule out a competing name by checking all of its imports.
+	if (module) object.importsOnly = true;
 	// Bound class descent by the same dotted-name limit as direct lookups.
 	if (depth >= maxSymbolParts) return object;
 	let init, fallbacks;
@@ -355,6 +366,8 @@ function declarations(node, read, depth, owner) {
 			imports(item, read, owner, object);
 			continue;
 		}
+		if (module && object.importsOnly && item.name !== 'Comment' && !docstring(item, read))
+			object.importsOnly = false;
 		if (item.name === 'AssignStatement' && item.firstChild.name === 'VariableName') {
 			const name = read(item.firstChild);
 			if (typeOnly && !specialName.test(name)) continue;
@@ -554,36 +567,58 @@ export function pythonResolver(context, files) {
 		return pythonModules.get(key);
 	}
 
-	// Load exact modules only. Resolving a missing source as another wildcard
-	// or alias would turn a single lookup into a recursive package search.
+	// Only follow explicit module paths within this package. Record every
+	// source, even one that currently excludes the requested name.
 	function wildcardSources(parent) {
 		const sources = [];
 		for (const parts of parent.stars.values()) {
 			if (parts.length < 2 || parts[0] !== parent.module[0] || !validPythonSymbol(parts)) return;
 			const source = load(parts);
 			if (!source || source === parent || source.dynamicExports) return;
-			// With competing sources every export list must be known.
-			if (!source.wildcardExports && parent.stars.size > 1) return;
 			sources.push(source);
 		}
 		return sources;
 	}
 
-	// Cache per reader so every page tracks even the non-matching sources.
+	// Cache per page and remaining depth. Shared branches in a graph of
+	// wildcard imports should be traversed only once per lookup depth.
 	const wildcards = new Map();
-	function wildcardMember(parent, name, local = false) {
-		if (parent.unknownStars || parent.shadowed?.has(name)) return;
+	const bindings = new Map();
+	function wildcardMember(parent, name, depth, local = false) {
+		if (depth >= maxReexports || parent.unknownStars || parent.shadowed?.has(name)) return;
 		// The importing module's __all__ controls public re-exports, not
 		// which names are in scope for its own class definitions.
 		if (!local && (parent.exports ? !parent.exports.has(name) : name.startsWith('_'))) return;
+		const key = parent.qualified + '.' + name + ':' + depth;
+		if (!bindings.has(key)) bindings.set(key, selectWildcard(parent, name, depth + 1));
+		return bindings.get(key);
+	}
+
+	// null proves absence. An unknown, ambiguous or incomplete branch
+	// returns undefined and must invalidate matches from its siblings.
+	function selectWildcard(parent, name, depth) {
 		if (!wildcards.has(parent)) wildcards.set(parent, wildcardSources(parent));
-		let found;
-		for (const source of wildcards.get(parent) ?? []) {
-			if (!local && !source.wildcardExports && !parent.exports) return;
+		const sources = wildcards.get(parent);
+		if (!sources) return;
+		let found = null;
+		for (const source of sources) {
 			if (source.wildcardExports ? !source.wildcardExports.has(name) : name.startsWith('_'))
 				continue;
-			const member = source.members.get(name);
-			if (found || !member || member.alias) return;
+			if (source.shadowed?.has(name) || source.unknownStars) return;
+			let member = source.members.get(name);
+			if (member?.alias) {
+				if (member.alias[0] !== source.module[0]) return;
+				member = resolve(member.alias, depth + 1, false);
+				if (!member || member.module) return;
+			} else if (!member && source.stars) {
+				member = wildcardMember(source, name, depth);
+				if (member === undefined) return;
+			}
+			if (!member) {
+				if (source.wildcardExports || !source.importsOnly) return;
+				continue;
+			}
+			if (found) return;
 			found = member;
 		}
 		return found;
@@ -599,7 +634,7 @@ export function pythonResolver(context, files) {
 		if (!imported && source.shadowed?.has(head)) return;
 		if (!qualified && !imported) {
 			if (source.stars && !tail.length && head !== 'object')
-				return wildcardMember(source, head, true);
+				return wildcardMember(source, head, 0, true) ?? undefined;
 			// A bare, unbound name may be a builtin such as object or dict.
 			return null;
 		}
@@ -651,7 +686,7 @@ export function pythonResolver(context, files) {
 	}
 
 	function resolve(parts, depth = 0, inherit = true) {
-		if (depth > 12 || !validPythonSymbol(parts)) return;
+		if (depth > maxReexports || !validPythonSymbol(parts)) return;
 		// Prefer the longest module prefix, then follow the remaining names
 		// through declared classes and their members.
 		for (let i = parts.length; i >= 1; i--) {
@@ -662,7 +697,7 @@ export function pythonResolver(context, files) {
 			for (let j = i; j < parts.length; j++) {
 				const name = parts[j];
 				let member = value.members?.get(name);
-				if (!member && value.stars) member = wildcardMember(value, name);
+				if (!member && value.stars) member = wildcardMember(value, name, depth);
 				if (!member && inherit && value.sourceModule) {
 					member = inheritedMembers(value)?.get(name);
 					inheritedAs ??= [value.qualified, ...parts.slice(j)].join('.');
