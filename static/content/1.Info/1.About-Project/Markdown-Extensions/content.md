@@ -124,6 +124,31 @@ Run `npx mark-static build`.
 ///
 ```
 
+## Python API directives
+
+Use a mkdocstrings block to document a Python module, class, function or method. Put the qualified name on its own line. Indent settings by four spaces.
+
+```md
+# Client reference
+
+::: acme.Client
+    options:
+        heading_level: 2
+        members: [connect, close]
+
+[Connect to the server](#acme.Client.connect)
+```
+
+With a matching `acme` package, readers can search the rendered signatures and descriptions. The example lists two methods in the requested order. Use `members: false` to omit children. A module uses literal `__all__` exports when available. Otherwise the compiler lists public declarations. Literal constructor filters such as `filters: ["__init__"]` also work. Fenced directives stay literal.
+
+Run `npx mark-static import ./docs --json` to review `pythonPackages` and `apiRepairs`. For a copied folder, add `--repository ../upstream` to use a matching local checkout. To set the package location yourself, add `pythonPackages: { acme: '../src/acme' }` to your config. Paths start at the Markdown root.
+
+The compiler reads UTF-8 Python files up to 1 MiB each and 8 MiB per article. It never imports Python packages. Docstrings support Markdown formatting. HTML stays escaped, links and images become labels, and include directives stay inert. Review signatures and docstrings before publishing.
+
+This is a static subset of mkdocstrings. Inheritance, runtime-generated objects, custom handlers and template styling can require the original generator. Supply its rendered Markdown from the same release with `--generated-docs ./generated`. The importer checks relative paths and surrounding text. For a directive that fills an entire page, the generated page needs a heading naming the same symbol. Review the saved Markdown before publishing.
+
+Missing symbols and explicitly requested members appear in preview and in `contentIssues` as `api-reference`. Run `npx mark-static check` to catch them before deploying.
+
 ## File includes
 
 Keep a working example beside your article and include it on a separate line. This example reads `example.js` from the directory containing this page.

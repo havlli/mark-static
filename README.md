@@ -39,7 +39,7 @@ npx mark-static import ./docs
 npx mark-static import ./docs --json
 ```
 
-The report ignores existing project code, including mark-static and framework config files. It checks published Markdown, suggests titles from filenames, matches unambiguous heading variants, looks for local repository examples, and converts supported `redirect_from` frontmatter paths into checked redirects. It also checks common image locations such as `.vuepress/public` and `../website/static` for referenced images. Review these paths and the detected repository URL before publishing. The CLI makes no network requests during detection.
+The report reads project metadata and referenced source files without running project code or loading framework configuration. It checks published Markdown, suggests titles from filenames, matches unambiguous heading variants, looks for local repository examples, and converts supported `redirect_from` frontmatter paths into checked redirects. It also checks common image locations such as `.vuepress/public` and `../website/static` for referenced images. Review these paths and the detected repository URL before publishing. The CLI makes no network requests during detection.
 
 After review, add `--write` to create `markstatic.config.js` in the working directory. Existing files are protected. The command can save a partial configuration while you work through the remaining diagnostics. Run `check` to enforce all warnings and errors.
 
@@ -60,6 +60,7 @@ An article can have valid links and still be missing its examples or instruction
 | `removed-link`        | The label lost its destination. Restore the heading, supply repository metadata or review the link with `--guide`.                         |
 | `page-fallback`       | The link still opens the page but lost its section. Check the original fragment.                                                           |
 | `unavailable-include` | An example or included file could not be expanded. Check the path, selector and trusted `includeRoots`.                                    |
+| `api-reference`       | A Python API directive or requested member could not be resolved. Check the package version or supply generated Markdown.                  |
 | `empty-article`       | No text or image remains after rendering. Replace unsupported components with Markdown. A generated overview with links counts as content. |
 | `template-call`       | A call such as `{{ install() }}` appears in the article. Expand it upstream or put literal examples in code.                               |
 | `mdx-import`          | Static MDX still displays an import statement. Convert the affected components to Markdown.                                                |
@@ -160,6 +161,25 @@ Each `linkRepairs` entry covers one source file, resource kind and exact URL. Re
 The importer compares published headings, their parent sections, API declarations and visible link text. It can also find a moved section in a separate chapter or generated sibling such as `cli-generated.md`. The JSON report lists each repair in `headingRepairs` with its original destination, replacement, reason, link count and an example source file.
 
 Review the proposed aliases before saving. Validation confirms that a local destination exists. Check that the meaning still fits. Ambiguous overloads and missing generated content can still require manual fixes. The importer leaves the Markdown unchanged.
+
+### Recover Python API directives
+
+For mkdocstrings blocks such as `::: acme.Client`, run `npx mark-static import ./docs --json` in the matching Python project. For a copied manual, add `--repository ../upstream`. Inspect `apiRepairs` for the page, symbol and recovery method (`python` or `generated`). An entry with `missing` has only partial coverage. Preview identifies unavailable symbols and `check` and `build --strict` catch them.
+
+The compiler reads local Python declarations without running Python or installing the documented package. It extracts signatures, docstrings, declared members and explicit re-exports within a package. Qualified names such as `#acme.Client.connect` work as fragment targets. See [Python API directives](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#python-api-directives) for member selection and limits.
+
+The CLI looks for packages with `__init__.py` beside a recognized `docs/` or `documentation/` tree, under `src/` and in Python workspaces with their own `pyproject.toml`. Ambiguous packages require a manual mapping. Map the import name to the actual package directory relative to the Markdown root.
+
+```js
+export default {
+	content: { dir: 'docs' },
+	pythonPackages: { acme: '../src/acme' }
+};
+```
+
+Use `--no-config` with `dev`, `check` or `build` to restrict lookups to modules in the Markdown tree. Review docstrings, signatures and default arguments before publishing. Standalone export copies referenced external Python files into `api-sources/` outside the public site. Review those source files before sharing the exported project.
+
+For runtime-generated APIs or inherited members, supply matching rendered Markdown with `--generated-docs`. A reviewed snapshot takes precedence over source lookup for the same directive and settings. Changing that block invalidates the match. The importer leaves the original Markdown intact.
 
 ### Recover generated documentation
 
