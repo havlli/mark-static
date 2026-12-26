@@ -5567,6 +5567,29 @@ test('inherited members keep subclass anchors, defining scopes, summaries and se
 	);
 });
 
+test('inherited properties keep the getter signature and prose after setters and deleters', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '::: api.Client\n    options:\n        inherited_members: true',
+		'api.py': [
+			'class Base:',
+			'    @property',
+			'    def token(self) -> str:',
+			'        """Current session token."""',
+			'    @token.setter',
+			'    def token(self, value: str) -> None: pass',
+			'    @token.deleter',
+			'    def token(self) -> None: pass',
+			'class Client(Base): pass'
+		].join('\n')
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	const home = result.html.get('/');
+	assert.equal(home.match(/id="api.Client.token"/g).length, 1);
+	assert.match(innerText(parseDocument(home)), /def token\(self\) -> str/);
+	assert.match(result.manifest.pages[0].searchText, /Current session token/);
+});
+
 test('inherited member selection is opt-in and does not mutate cached classes or base pages', async (t) => {
 	const page = (args) => '::: kit.Child\n    options:\n        ' + args.join('\n        ');
 	const all = 'inherited_members: true';

@@ -389,11 +389,18 @@ function declarations(node, read, depth, owner) {
 				? declarations(start, read, depth + 1)
 				: { doc: docstring(start, read) };
 		if (child.members) child.bases = classBases(def, read);
-		// Prefer a property's getter over its setter.
+		// A property's signature and documentation belong to the getter.
 		if (
 			members.has(name) &&
 			item.name === 'DecoratedStatement' &&
-			read(item.firstChild).includes('.setter')
+			item.getChildren('Decorator').some((decorator) => {
+				const parts = decorator.getChildren('VariableName');
+				return (
+					parts.length === 2 &&
+					read(parts[0]) === name &&
+					['setter', 'deleter'].includes(read(parts[1]))
+				);
+			})
 		)
 			continue;
 		members.set(name, { ...child, ...header });
