@@ -5385,6 +5385,113 @@ test('Python type-checking blocks supply documented special members only as clas
 	assert.match(method, /Configure a subclass/);
 });
 
+test('direct Python references follow inherited members in C3 order through local imports', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# API',
+			'## ::: pkg.Client.run',
+			'## ::: pkg.Client.Options.timeout',
+			'## ::: pkg.Client.region',
+			'## ::: pkg.Client.local',
+			'## ::: pkg.Outer.Nested.run',
+			'## ::: pkg.client.Wrapped.run'
+		].join('\n\n'),
+		'pkg/__init__.py': 'from .client import Client, Outer',
+		'pkg/base.py': [
+			'__all__ = ["Root"]',
+			'class Root:',
+			'    def run(self): """Root implementation."""',
+			'    def local(self): """Superseded implementation."""',
+			'    def __init__(self):',
+			'        self.region: str = "hidden"',
+			'    class Options:',
+			'        timeout: int'
+		].join('\n'),
+		'pkg/mixins.py': [
+			'from .base import *',
+			'class Left(Root): pass',
+			'class Right(Root):',
+			'    def run(self): """Right implementation."""'
+		].join('\n'),
+		'pkg/client.py': [
+			'import pkg.mixins as mix',
+			'from .mixins import Left as First',
+			'class Client(First[str], mix.Right, metaclass=Meta):',
+			'    def local(self): """Own implementation."""',
+			'class Outer:',
+			'    class Base:',
+			'        def run(self): """Nested implementation."""',
+			'    class Nested(Base): pass',
+			'class Wrapped((Client)): pass'
+		].join('\n')
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	const home = result.html.get('/');
+	assert.match(home, /id="pkg.Client.run"/);
+	assert.equal(home.match(/Right implementation/g).length, 2);
+	assert.match(home, /Nested implementation/);
+	assert.match(home, /Own implementation/);
+	assert.match(home, /timeout: int/);
+	assert.match(home, /region: str/);
+	assert.doesNotMatch(home, /Root implementation|Superseded implementation|hidden/);
+});
+
+test('inherited Python lookups reject shadowed, unsafe, cyclic and inconsistent bases', async (t) => {
+	const names = [
+		'Hidden',
+		'Instance',
+		'Cycle',
+		'Conflict',
+		'Duplicate',
+		'Dynamic',
+		'Unpacked',
+		'Foreign',
+		'Keyword',
+		'Ambiguous',
+		'Linked'
+	];
+	const options = await fixture(t, {
+		'index.md': ['# Guide', ...names.map((key) => '## ::: sdk.' + key + '.run')].join('\n\n'),
+		'sdk/__init__.py': [
+			'from other import Base as External',
+			'from .ambiguous import Base as AmbiguousBase',
+			'from .linked import Base as LinkedBase',
+			'class Base:',
+			'    def run(self): """Do not show."""',
+			'class Hidden(Base):',
+			'    run = None',
+			'class Instance(Base):',
+			'    def __init__(self):',
+			'        self.run = None',
+			'class Cycle(Back, Base): pass',
+			'class Back(Cycle): pass',
+			'class A(Base): pass',
+			'class B(Base): pass',
+			'class X(A, B): pass',
+			'class Y(B, A): pass',
+			'class Conflict(X, Y): pass',
+			'class Duplicate(Base, Base): pass',
+			'class Dynamic(factory(Base)): pass',
+			'class Unpacked(*Base): pass',
+			'class Foreign(External): pass',
+			'class Keyword(metaclass=Base): pass',
+			'class Ambiguous(AmbiguousBase): pass',
+			'class Linked(LinkedBase): pass'
+		].join('\n'),
+		'other.py': 'class Base:\n    def run(self): """External method."""',
+		'sdk/ambiguous.py': 'class Base:\n    def run(self): pass',
+		'sdk/ambiguous/__init__.py': 'class Base:\n    def run(self): pass'
+	});
+	await fs.symlink('../other.py', path.join(options.rootDir, 'docs/sdk/linked.py'));
+	const result = await compileDocs(options);
+	assert.deepEqual(
+		result.contentIssues.map((issue) => issue.target),
+		names.map((key) => 'sdk.' + key + '.run')
+	);
+	assert.doesNotMatch(result.html.get('/'), /def run|Do not show|External method/);
+});
+
 test('nested Python classes expand their own members under the public name', async (t) => {
 	const options = await fixture(t, {
 		'index.md':

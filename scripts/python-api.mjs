@@ -6,6 +6,7 @@ import { publicEntry, resolveDirectory } from './content-paths.mjs';
 
 const identifier = /^[a-zA-Z_]\w*$/;
 const maxSymbolParts = 24;
+const maxHierarchy = 64;
 
 function validSymbol(parts) {
 	return (
@@ -89,13 +90,19 @@ function imports(node, read, owner, object) {
 	if (!keyword) return;
 	// A plain import binds a module, never a declaration from a star.
 	if (node.firstChild.name !== 'from') {
-		let binding;
+		let parts = [];
+		let alias;
 		for (let part = keyword.nextSibling; part; part = part.nextSibling) {
-			if (part.name === 'VariableName' && (!binding || part.prevSibling.name === 'as'))
-				binding = read(part);
-			if (binding && (part.name === ',' || !part.nextSibling)) {
+			if (part.name === 'VariableName') {
+				if (part.prevSibling.name === 'as') alias = read(part);
+				else parts.push(read(part));
+			}
+			if (parts.length && (part.name === ',' || !part.nextSibling)) {
+				const binding = alias ?? parts[0];
 				(object.shadowed ??= new Set()).add(binding);
-				binding = undefined;
+				(object.imports ??= new Map()).set(binding, alias ? parts : [binding]);
+				parts = [];
+				alias = undefined;
 			}
 		}
 		return;
@@ -225,6 +232,25 @@ function functionHeader(def, body, read) {
 	return { signature: signature.trim(), parameters, types };
 }
 
+// Only positional base expressions determine inheritance. A type argument
+// or metaclass may refer to another class without inheriting its members.
+function classBases(def, read) {
+	const bases = [];
+	for (let arg = def.getChild('ArgList')?.firstChild.nextSibling; arg; arg = arg.nextSibling) {
+		if (arg.nextSibling?.name === 'AssignOp' || arg.name === '**') break;
+		if (['Comment', ',', ')'].includes(arg.name)) continue;
+		let base = arg;
+		while (base.name === 'ParenthesizedExpression' || base.lastChild?.name === 'Subscript')
+			base =
+				base.name === 'ParenthesizedExpression' ? base.firstChild.nextSibling : base.firstChild;
+		if (!['VariableName', 'MemberExpression'].includes(base.name)) return null;
+		const parts = read(base).split('.');
+		if (!validSymbol(parts) || bases.length >= maxHierarchy) return null;
+		bases.push(parts);
+	}
+	return bases;
+}
+
 // A syntax error in a body should not invalidate the surrounding declaration.
 function invalidDeclaration(node) {
 	let broken = false;
@@ -248,7 +274,8 @@ function attribute(name, item, read, instance = false) {
 	return { doc, types, signature: name + (type ? read(type) : string ? ': str' : '') };
 }
 
-function instanceAttributes(init, members, read) {
+function instanceAttributes(init, object, read) {
+	const { members } = object;
 	for (const decorator of init.parent.getChildren('Decorator')) {
 		const name = decorator.getChildren('VariableName').at(-1);
 		if (name && ['staticmethod', 'classmethod'].includes(read(name))) return;
@@ -274,7 +301,10 @@ function instanceAttributes(init, members, read) {
 		const name = read(target.lastChild);
 		if (!identifier.test(name)) continue;
 		const field = attribute(name, item, read, true);
-		if (!field) continue;
+		if (!field) {
+			(object.shadowed ??= new Set()).add(name);
+			continue;
+		}
 		const existing = members.get(name);
 		if (!existing) members.set(name, field);
 		else if (!existing.parameters) {
@@ -313,7 +343,7 @@ function declarations(node, read, depth, owner) {
 	const object = { members: new Map(), doc: docstring(node, read) };
 	// Bound class descent by the same dotted-name limit as direct lookups.
 	if (depth >= maxSymbolParts) return object;
-	let init, fallbacks, hidden;
+	let init, fallbacks;
 	for (const { item, typeOnly } of statements(node, read, module)) {
 		const members = typeOnly ? (fallbacks ??= new Map()) : object.members;
 		if (
@@ -333,10 +363,9 @@ function declarations(node, read, depth, owner) {
 			} else {
 				const field = attribute(name, item, read);
 				if (field) members.set(name, field);
-				else if (module) (object.shadowed ??= new Set()).add(name);
 				// Even an undocumented assignment like __hash__ = None
-				// takes precedence over a type-only declaration.
-				else if (!typeOnly && specialName.test(name)) (hidden ??= new Set()).add(name);
+				// takes precedence over type-only and inherited declarations.
+				else if (!typeOnly) (object.shadowed ??= new Set()).add(name);
 			}
 			continue;
 		}
@@ -359,6 +388,7 @@ function declarations(node, read, depth, owner) {
 			def.name === 'ClassDefinition'
 				? declarations(start, read, depth + 1)
 				: { doc: docstring(start, read) };
+		if (child.members) child.bases = classBases(def, read);
 		// Prefer a property's getter over its setter.
 		if (
 			members.has(name) &&
@@ -368,9 +398,13 @@ function declarations(node, read, depth, owner) {
 			continue;
 		members.set(name, { ...child, ...header });
 	}
-	if (init) instanceAttributes(init, object.members, read);
+	if (init) instanceAttributes(init, object, read);
 	for (const [name, member] of fallbacks ?? []) {
-		if (!object.members.has(name) && !hidden?.has(name) && isDocumentedSpecial(name, member))
+		if (
+			!object.members.has(name) &&
+			!object.shadowed?.has(name) &&
+			isDocumentedSpecial(name, member)
+		)
 			object.members.set(name, member);
 	}
 	return object;
@@ -405,6 +439,7 @@ function parseModule(text, parts, isPackage) {
 		value.qualify = scope;
 		if (!value.members) return;
 		if (!value.module) {
+			value.sourceModule = result;
 			value.qualify = (name, relative) => {
 				const head = name.split('.', 1)[0];
 				if (value.members.get(head)?.members) return qualified + '.' + name;
@@ -415,6 +450,20 @@ function parseModule(text, parts, isPackage) {
 			if (!child.alias) bind(child, qualified + '.' + name, value.qualify);
 	}
 	bind(result, parts.join('.'));
+	return result;
+}
+
+// Python's C3 merge picks the first head which occurs in no remaining tail.
+// Consume copies so a shared ancestor's cached order stays intact.
+function mergeBases(value, orders, bases) {
+	const lists = [...orders.map((order) => [...order]), bases];
+	const result = [value];
+	while (lists.some((list) => list.length)) {
+		const next = lists.find(([head]) => head && !lists.some((list) => list.includes(head, 1)))?.[0];
+		if (!next || result.length >= maxHierarchy) return;
+		result.push(next);
+		for (const list of lists) if (list[0] === next) list.shift();
+	}
 	return result;
 }
 
@@ -531,7 +580,67 @@ export function pythonResolver(context, files) {
 		return found;
 	}
 
-	function resolve(parts, depth = 0) {
+	// Use the declaring module's bindings even for a re-exported subclass.
+	// External bases contribute no members. An unresolved local base can
+	// change precedence, so never guess the order of the remaining classes.
+	function baseClass(value, [head, ...tail]) {
+		const source = value.sourceModule;
+		const imported = source.imports?.get(head);
+		const qualified = value.qualifySignature([head, ...tail].join('.'));
+		if (!imported && source.shadowed?.has(head)) return;
+		if (!qualified && !imported) {
+			if (source.stars && !tail.length && head !== 'object') return wildcardMember(source, head);
+			// A bare, unbound name may be a builtin such as object or dict.
+			return null;
+		}
+		const parts = imported ? [...imported, ...tail] : qualified.split('.');
+		if (parts[0] !== source.module[0]) return null;
+		// A local class takes precedence over a same-named sibling file.
+		if (!imported && qualified.startsWith(source.qualified + '.')) {
+			let local = source;
+			for (const part of parts.slice(source.module.length)) local = local?.members?.get(part);
+			if (local && !local.alias) return local;
+		}
+		return resolve(parts, 0, false);
+	}
+
+	function methodOrder(value, orders, depth = 0) {
+		if (depth >= maxHierarchy || !value.bases) return;
+		if (orders.has(value)) return orders.get(value);
+		// A lookup that returns to this class before the merge is a cycle.
+		orders.set(value, undefined);
+		const bases = [];
+		const parents = [];
+		for (const parts of value.bases) {
+			const base = baseClass(value, parts);
+			if (base === null) continue;
+			if (!base?.members || base.module) return;
+			const parent = methodOrder(base, orders, depth + 1);
+			if (!parent) return;
+			bases.push(base);
+			parents.push(parent);
+		}
+		const result = mergeBases(value, parents, bases);
+		orders.set(value, result);
+		return result;
+	}
+
+	function inheritedMembers(value) {
+		const lineage = methodOrder(value, new Map());
+		if (!lineage) return;
+		const inherited = new Map();
+		const taken = new Set();
+		for (const base of lineage) {
+			for (const [name, member] of base.members) {
+				if (base !== value && !taken.has(name)) inherited.set(name, member);
+				taken.add(name);
+			}
+			for (const name of base.shadowed ?? []) taken.add(name);
+		}
+		return inherited;
+	}
+
+	function resolve(parts, depth = 0, inherit = true) {
 		if (depth > 12 || !validSymbol(parts)) return;
 		// Prefer the longest module prefix, then follow the remaining names
 		// through declared classes and their members.
@@ -543,15 +652,16 @@ export function pythonResolver(context, files) {
 				const name = parts[j];
 				let member = value.members?.get(name);
 				if (!member && value.stars) member = wildcardMember(value, name);
+				if (!member && inherit && value.sourceModule) member = inheritedMembers(value)?.get(name);
 				value = member;
 				if (!value) return;
 				if (value.alias) {
 					if (value.alias[0] !== parts[0]) return;
-					return resolve([...value.alias, ...parts.slice(j + 1)], depth + 1);
+					return resolve([...value.alias, ...parts.slice(j + 1)], depth + 1, inherit);
 				}
 			}
 			return value;
 		}
 	}
-	return { resolve, submodules };
+	return { resolve, submodules, inheritedMembers };
 }
