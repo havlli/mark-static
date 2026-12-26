@@ -226,6 +226,20 @@ examples/client.output:-2:
 
 Ranges count from one and include both endpoints. Use `:4` to read from line four to the end or `:1:2,5:7` to combine ranges. Skip a file in a list with a leading semicolon. To show a literal directive, use a Markdown fence or prefix the marker with `;`.
 
+To share a project README and license with your documentation, use the filenames directly. For example, put the following in `docs/index.md`.
+
+````md
+--8<-- "README.md"
+
+## License
+
+```text
+--8<-- "LICENSE"
+```
+````
+
+Review `config.repositoryIncludes` with `npx mark-static import docs --json`. A separate local file takes priority. If the documentation is a copy, add `--repository ../upstream` to use a matching checkout. Included Markdown can also bring in relative images from the project root and its `assets/`, `images/`, `img/` and `media/` directories. The build embeds eligible project SVGs as image data URLs.
+
 The example below displays the second line of the configuration file used earlier. Open the panel to see the result.
 
 ??? example "Show the include path"

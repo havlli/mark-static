@@ -92,7 +92,9 @@ Omit the first directory to use the checkout's documentation directly. This also
 
 The report lists the matched page and counts distinct companion images and example files plus repository link occurrences. Inspect `repositoryRecovery` and `config` with `--json`. Review the selected `includeRoots`, `imageRoot` and GitHub destinations before publishing. The importer checks conventional `docs_src`, `examples` and `listings` directories, including nested MkDocs projects. It can also use an Angular site's declared `src/assets` for root-relative images. External image roots supply raster images only.
 
-No checkout is downloaded. The saved settings use relative paths, so keep the checkout available for builds and CI. To work independently, run `npx mark-static eject ../docs-app` while the companion files are available. The export copies referenced examples and images.
+PyMdown snippets can also load [project documents and their images](#include-project-documents) from the checkout. Review the filenames in `config.repositoryIncludes` and the image list in the import notes.
+
+No checkout is downloaded. The saved settings use relative paths, so keep the checkout available for builds and CI. To work independently, run `npx mark-static eject ../docs-app` while the companion files are available. The export copies referenced documents, examples and images.
 
 ### Work through import issues
 
@@ -490,6 +492,25 @@ export default {
 Only recognized code and text files can come from mapped directories. Keep secrets out of those directories. The compiler rejects hidden paths, symlinks, binary files, cycles and excluded drafts. Limits are 1 MiB per file, 4 MiB per page, 256 includes and 12 nested levels. Missing files produce a visible placeholder and a warning that fails `check` and strict builds. A missing absolute Hugo reference keeps its label, and a stale section reference links to the page, both with warnings.
 
 Standalone exports copy complete referenced source files, even for line ranges. External examples go under `includes/` in the exported project. Including code alone does not publish a downloadable source file.
+
+### Include project documents
+
+For a MkDocs or Zensical project, put `--8<-- "README.md"` in `docs/index.md` or `--8<-- "CHANGELOG.md"` in `docs/changelog.md`. A separate file inside the Markdown folder takes priority. A page that would otherwise include itself can load the matching project file, including on case-insensitive filesystems. Put `--8<-- "LICENSE"` inside a text fence to keep the original line breaks.
+
+Run `npx mark-static import docs --json` to see which files the published pages use. For an existing config, set the directory relative to the Markdown folder and list exact filenames.
+
+```js
+export default {
+	repositoryIncludes: {
+		dir: '..',
+		files: ['README.md', 'CHANGELOG.md', 'LICENSE']
+	}
+};
+```
+
+Supported names are README, CHANGELOG, CHANGES, HISTORY, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, LICENSE, LICENCE, COPYING and NOTICE with a `.md` or `.markdown` extension. The last four also work as plain text with no extension or with `.txt`. The compiler applies the same draft, size and cycle checks as for local snippets. Use the filename directly, without `../`.
+
+When an included document references a missing relative image, the compiler checks beside the project file and under `assets/`, `images/`, `img/` or `media/`. Local images win. Referenced raster images are copied into the site. Eligible SVGs are embedded as image data URLs, up to 1 MiB each and 4 MiB per article. Sites with a Content Security Policy need to allow `data:` in `img-src` to display those images. Standalone exports keep the referenced project documents and SVGs under `includes/repository/`, outside the public directory.
 
 ### Keep old URLs working
 
