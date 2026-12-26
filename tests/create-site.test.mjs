@@ -1303,6 +1303,66 @@ test('interactive bulk repair reviews sources, handles exceptions and replays th
 	assert.match((await run('check')).stdout, /Checked 12/);
 });
 
+test('import reports recovered image paths and checks exact image roots first', async (t) => {
+	const home = [
+		'# Manual',
+		'![Screen](/book/images/shot%201.webp?size=2#light)',
+		'<img src="/book/images/icon.svg" alt="Logo">',
+		'![Exact](/book/images/site.png)',
+		'~~~md\n![Code](/book/images/example.png)\n~~~'
+	].join('\n\n');
+	const { cwd, inspect, run } = await importFixture(t, {
+		'docs/index.md': home,
+		'docs/images/shot 1.webp': 'screen',
+		'docs/images/icon.svg': 'icon',
+		'docs/images/site.png': 'fallback',
+		'docs/public/book/images/site.png': 'exact',
+		'docs/images/example.png': 'example',
+		'docs/draft.md': '---\ndraft: true\n---\n# Draft\n\n![Hidden](/book/images/example.png)'
+	});
+	const dry = await run('import', 'docs', '--dry-run');
+	assert.match(dry.stdout, /Recovered 2 image references/);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	const plan = await inspect('--write');
+	assert.deepEqual(plan.imageRepairs, [
+		{
+			source: 'index.md',
+			from: '/book/images/shot%201.webp?size=2#light',
+			to: 'images/shot 1.webp'
+		},
+		{ source: 'index.md', from: '/book/images/icon.svg', to: 'images/icon.svg' }
+	]);
+	assert.equal(plan.config.imageRoot, 'public');
+	assert.equal(plan.config.linkRepairs, undefined);
+	assert.equal(plan.config.urlPrefixes, undefined);
+	assert.deepEqual(
+		[...plan.errors, ...plan.warnings, ...plan.unresolvedLinks, ...plan.repairSuggestions],
+		[]
+	);
+	assert.match((await run('check')).stdout, /Checked 1/);
+	assert.equal(await fs.readFile(path.join(cwd, 'docs/index.md'), 'utf8'), home);
+});
+
+test('ambiguous image prefixes stay available for guided repair', async (t) => {
+	const { inspect, run } = await importFixture(t, {
+		'docs/index.md': '# Home\n\n![Logo](/book/v2/img/logo.png)',
+		'docs/v2/img/logo.png': 'first',
+		'docs/img/logo.png': 'second'
+	});
+	const plan = await inspect();
+	assert.deepEqual(plan.imageRepairs, []);
+	assert.equal(plan.errors.length, 1);
+	assert.equal(plan.unresolvedLinks[0].kind, 'image');
+	const repaired = await inspect(
+		'--repair-link',
+		plan.unresolvedLinks[0].id + '=img/logo.png',
+		'--write'
+	);
+	assert.deepEqual(repaired.imageRepairs, []);
+	assert.deepEqual(repaired.errors, []);
+	assert.match((await run('check')).stdout, /Checked 1/);
+});
+
 test('guided import allows one reviewed image root and reports any images still missing', async (t) => {
 	const { cwd, run, inspect } = await importFixture(t, {
 		'docs/index.md': '# Start\n\n![A](/a.png) ![B](/b.png)',

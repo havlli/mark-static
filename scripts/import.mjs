@@ -112,11 +112,13 @@ async function validateImport(options) {
 	const pages = new Map();
 	const fragments = [];
 	const images = [];
+	const imageRepairs = [];
 	const unresolvedLinks = [];
 	const diagnostics = [];
 	const compiled = await compileDocs({
 		...options,
 		onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
+		onImageRepair: (repair) => imageRepairs.push(repair),
 		onPage(page) {
 			pages.set(page.source, page);
 			options.onPage?.(page);
@@ -130,7 +132,17 @@ async function validateImport(options) {
 		}
 	});
 	const prefixes = suggestUrlPrefixes(missing);
-	return { ...compiled, missing, pages, fragments, images, diagnostics, unresolvedLinks, prefixes };
+	return {
+		...compiled,
+		missing,
+		pages,
+		fragments,
+		images,
+		imageRepairs,
+		diagnostics,
+		unresolvedLinks,
+		prefixes
+	};
 }
 
 export async function planImport(
@@ -221,6 +233,9 @@ export async function planImport(
 	const images = new Set(
 		compiled.images.filter(({ absolute }) => absolute).map(({ asset }) => asset)
 	);
+	// A full path in a detected image root takes priority over a shorter
+	// match. Recheck with the selected root before reporting any recoveries.
+	for (const { asset } of compiled.imageRepairs) images.add(asset);
 	const roots = imageRoots(content, local, images, detected.source, projectRoot);
 	if (roots.length === 1) config.imageRoot = roots[0];
 	if (titles.size) config.fallbackTitles = Object.fromEntries(titles);
@@ -365,6 +380,7 @@ export async function planImport(
 		mdxFiles,
 		generatedRepairs,
 		headingRepairs,
+		imageRepairs: compiled.imageRepairs.map(({ source, from, to }) => ({ source, from, to })),
 		externalLinkSuggestions,
 		unresolvedLinks,
 		linkRepairGroups: linkRepairGroups(unresolvedLinks),
@@ -473,6 +489,12 @@ function printReport(plan, source, guide, interactive) {
 			`Repaired ${count(links, 'link')} with fragmentAliases. Use --json to see the evidence.`
 		);
 	}
+	if (plan.imageRepairs.length)
+		console.log(
+			'Recovered ' +
+				count(plan.imageRepairs.length, 'image reference') +
+				' by removing URL prefixes. Use --json to review the paths.'
+		);
 	for (const note of plan.notes.slice(0, 5)) console.log(line(note));
 	if (plan.notes.length > 5) console.log('Use --json to see all import notes.');
 	const { repairSuggestions, appliedRepairs } = plan;

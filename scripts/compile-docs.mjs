@@ -741,7 +741,10 @@ function resolveLocalResource(context, page, url, key, label, shortcode) {
 		sourceFile = imageSource(contentRoot, context.imageRoot, asset);
 		if (!sourceFile) {
 			output = prefixedImage(context, source, url, resource);
-			if (output) sourceFile = path.join(contentRoot, output);
+			if (output) {
+				sourceFile = path.join(contentRoot, output);
+				context.onImageRepair?.({ source, from: url, to: output, asset });
+			}
 		}
 	}
 	if (sourceFile) {
@@ -958,6 +961,7 @@ export async function compileDocs(options, cache) {
 		imageRoot: resolveImageRoot(contentRoot, options.config?.imageRoot),
 		staticRoot: options.staticRoot ?? path.join(options.rootDir, 'static'),
 		onMissing: options.onMissing,
+		onImageRepair: options.onImageRepair,
 		repository: repositoryBase(options.config?.site?.repositoryUrl),
 		repositoryLinks: repositoryLinks(options.config?.repositoryLinks),
 		externalLinks: externalLinks(options.config?.externalLinks),
