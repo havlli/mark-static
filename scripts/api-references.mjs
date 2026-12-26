@@ -1,32 +1,47 @@
 import matter from 'gray-matter';
 import { Marked } from 'marked';
 import { blocks, escapeHtml } from '../src/lib/markdown/blocks.js';
-import { symbolicReference } from '../src/lib/markdown/api-links.js';
+import { apiDirective, symbolicReference } from '../src/lib/markdown/api-links.js';
 
 // mkdocstrings directives occupy a Markdown block. A single word can also
 // start a custom container, so require evidence before consuming one.
-const directive =
-	/^ {0,3}(?:(#{1,6})[ \t]*:::[ \t]*|:::[ \t]+)([a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*)[ \t]*(?=\n|$)/;
-const container = /^(?:tabs|note|tip|info|important|warning|caution|danger|details)$/i;
+const settingsStart =
+	/^\n(?:[ \t]*\n)*(?: {4}|\t)[ \t]*(?:handler|options|members|rendering|selection):/;
 
 export function readApiReference(src) {
-	const match = directive.exec(src);
-	if (!match || container.test(match[2])) return;
-	const [, hashes, target] = match;
-	const rest = src.slice(match[0].length);
-	const settings =
-		/^\n(?:[ \t]*\n)*(?: {4}|\t)(?:handler|options|members|rendering|selection):/.test(rest);
-	if (!hashes && !target.includes('.') && !settings && rest.trim()) return;
-	let raw = match[0];
+	const ref = apiDirective(src);
+	if (!ref) return;
+	const rest = src.slice(ref.raw.length);
+	const settings = settingsStart.test(rest);
+	if (!ref.depth && !ref.target.includes('.') && !settings && rest.trim()) return;
 	if (settings) {
-		let end = raw.length;
+		let end = ref.raw.length;
 		for (const [line] of rest.matchAll(/\n[^\n]*/g)) {
 			if (!/^\n(?: {4}|\t|\s*$)/.test(line)) break;
 			end += line.length;
 		}
-		raw = src.slice(0, end).trimEnd();
+		ref.raw = src.slice(0, end).trimEnd();
 	}
-	return { raw, target, depth: hashes?.length };
+	return ref;
+}
+
+// A missing closing fence can swallow the rest of a reference page. Keep
+// the code inert. Never parse settings or look up a file inside the fence.
+export function fencedApiReferences(raw) {
+	const opening = /^ {0,3}(`{3,}|~{3,})/.exec(raw)?.[1];
+	const closing = /\n {0,3}(`{3,}|~{3,})[ \t]*\n?$/.exec(raw)?.[1];
+	if (!opening || closing?.startsWith(opening)) return [];
+	const targets = [];
+	for (const { index } of raw.matchAll(/\n(?= {0,3}(?:#{1,6}[ \t]*)?:::)/g)) {
+		const src = raw.slice(index + 1);
+		const ref = apiDirective(src);
+		if (
+			ref &&
+			(ref.depth || ref.target.includes('.') || settingsStart.test(src.slice(ref.raw.length)))
+		)
+			targets.push(ref.target);
+	}
+	return targets;
 }
 
 // Google-style entries indent their descriptions by another four spaces.
@@ -272,6 +287,18 @@ function pythonHtml(ref, resolve, { wholePage, heading, budget, api }) {
 	if (!object.doc && !object.signature && count === 1 && !missing.length) return;
 	ref.via = 'python';
 	if (missing.length) ref.missing = missing;
+	// Report requests for additional declarations separately from specific
+	// missing symbols. We cannot enumerate a runtime class hierarchy or a
+	// package's submodules from its declared members.
+	const unsupported = [];
+	if (object.module && options.show_submodules) unsupported.push('show_submodules');
+	if (
+		options.members !== false &&
+		options.members?.length !== 0 &&
+		(options.inherited_members === true || options.inherited_members?.length)
+	)
+		unsupported.push('inherited_members');
+	if (unsupported.length) ref.unsupported = unsupported;
 	return text;
 }
 

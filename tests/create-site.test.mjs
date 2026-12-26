@@ -2744,6 +2744,44 @@ test('unavailable API references appear in guided import and block strict public
 	await assert.rejects(run('build', '--strict'), /unavailable API reference: package.Client/);
 });
 
+test('heading import reports unsupported API member options and omitted exports as partial', async (t) => {
+	const { cwd, inspect, run } = await importFixture(t, {
+		'docs/index.md':
+			'# ::: kit\n    options:\n        show_submodules: true\n        inherited_members: true',
+		'pyproject.toml': '[project]',
+		'kit/__init__.py': '__all__ = ["Client", "missing"]\nclass Client: pass'
+	});
+	const plan = await inspect();
+	assert.deepEqual(plan.config.pythonPackages, { kit: '../kit' });
+	const unsupported = ['show_submodules', 'inherited_members'];
+	assert.deepEqual(plan.apiRepairs, [
+		{ source: 'index.md', target: 'kit', via: 'python', missing: ['kit.missing'], unsupported }
+	]);
+	assert.deepEqual(plan.contentIssues, [
+		{ source: 'index.md', kind: 'api-reference', target: 'kit.missing', occurrences: 1 },
+		...unsupported.map((option) => ({
+			source: 'index.md',
+			kind: 'api-option',
+			target: 'kit',
+			option,
+			occurrences: 1
+		}))
+	]);
+	assert.match(
+		plan.issueGroups.find((item) => item.kind === 'api-option').action,
+		/generated-docs/
+	);
+	assert.match((await run('import', '--guide')).stdout, /2 unsupported API options/);
+	await fs.writeFile(path.join(cwd, 'kit/__init__.py'), 'class Client: pass');
+	await assert.rejects(run('check'), /unsupported API option: show_submodules for kit/);
+	await assert.rejects(run('build', '--strict'), /unsupported API option/);
+	await fs.writeFile(
+		path.join(cwd, 'docs/index.md'),
+		'# ::: kit\n    options:\n        show_submodules: false\n        inherited_members: []'
+	);
+	await run('check');
+});
+
 test('generated API references match exact directives, retain local edits and never replace literal examples', async (t) => {
 	const { cwd, inspect, run } = await importFixture(t, {
 		'docs/index.md':

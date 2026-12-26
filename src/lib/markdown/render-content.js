@@ -8,7 +8,7 @@ import sanitizeHtml from 'sanitize-html';
 import GithubSlugger, { slug } from 'github-slugger';
 import { headingTitle, MarkdownTokenizer, parseMarkdown, splitHeading } from './metadata.js';
 import { docsBlock, escapeHtml, renderQuote } from './blocks.js';
-import { apiMarkup, symbolicReference } from './api-links.js';
+import { apiDirective, apiMarkup, symbolicReference } from './api-links.js';
 
 export function isExternalUrl(url) {
 	return /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(url);
@@ -459,12 +459,22 @@ function headingAliases(elements, anchors, headings, allowAlias, literalTitles) 
 // and images are content, but examples and attributes are not template calls.
 function inspectArticle(document) {
 	const templateCalls = new Map();
+	const apiDirectives = [];
 	let imports = 0;
 	let visible = false;
 	function visit(node) {
 		if (node.type === 'text') {
 			const text = node.data;
 			if (!visible && /[^\s\u200b]/.test(text)) visible = true;
+			// Raw HTML or unsupported heading syntax can bypass block expansion.
+			// Only inspect standalone lines, outside literal examples.
+			if (text.includes(':::')) {
+				for (const line of text.split('\n')) {
+					const ref = apiDirective(line);
+					if (ref && !ref.depth && (isHeading(node.parent) || ref.target.includes('.')))
+						apiDirectives.push(ref.target);
+				}
+			}
 			if (text.includes('{{')) {
 				const call = /\{\{\s*([a-zA-Z_]\w*(?:\.\w+)*)\s*\([^{}]*?\)\s*\}\}/g;
 				for (const [, name] of text.matchAll(call))
@@ -486,7 +496,7 @@ function inspectArticle(document) {
 		for (const child of node.children) visit(child);
 	}
 	for (const child of document.children) visit(child);
-	return { visible, templateCalls, imports };
+	return { visible, templateCalls, imports, apiDirectives };
 }
 
 // Index the sanitized DOM so code samples and stripped tags cannot satisfy links.
@@ -498,11 +508,13 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 	// never a reader's literal "Include unavailable" code example.
 	const unavailable = new Map();
 	const apiReferences = [];
+	const fencedApis = [];
 	const api = apiMarkup();
 	const extension = includes?.extension(
 		(file) => unavailable.set(file, (unavailable.get(file) ?? 0) + 1),
 		(ref) => apiReferences.push(ref),
-		api
+		api,
+		(target) => fencedApis.push(target)
 	);
 	const literalTitles = new Map();
 	const html = await createParser(extension, tokenizer.refs, api, literalTitles).parse(body, {
@@ -550,6 +562,7 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 		article: inspectArticle(document),
 		unavailable,
 		apiReferences,
+		fencedApis,
 		guideSymbols: tokenizer.guideSymbols,
 		apiTargets,
 		apiLinks,

@@ -4131,6 +4131,67 @@ test('API headings in includes and notices work without consuming examples or or
 	assert.match(html, /Use ::: pkg.name/);
 });
 
+test('fidelity checks distinguish unexpanded API headings from code and ordinary containers', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Manual',
+			'<h2 id="pkg.Service">::: pkg.Service</h2>',
+			'<div>\n::: pkg.Service\n</div>',
+			'## ::: pkg {#package}',
+			'~~~python\n## ::: pkg.example\n~~~',
+			'    ## ::: pkg.indented',
+			'Inline <code>::: pkg.inline</code> and <kbd>::: pkg.keys</kbd>.',
+			'<samp>::: pkg.sample</samp>',
+			'<script>::: pkg.removed</script>',
+			'<!-- ::: pkg.comment -->',
+			'::: note\nAn example.\n:::',
+			'::: custom\nText\n:::'
+		].join('\n\n')
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual(result.errors, []);
+	assert.equal(result.warnings.length, 1);
+	assert.match(result.warnings[0], /unexpanded API directive: pkg.Service, pkg/);
+	assert.deepEqual(result.contentIssues, [
+		{ source: 'index.md', kind: 'api-directive', target: 'pkg.Service', occurrences: 2 },
+		{ source: 'index.md', kind: 'api-directive', target: 'pkg', occurrences: 1 }
+	]);
+	assert.deepEqual(
+		(await compileDocs({ ...options, preview: true })).contentIssues,
+		result.contentIssues
+	);
+});
+
+test('an unclosed source fence reports swallowed API blocks but never reads their sources', async (t) => {
+	const blocks = '## ::: sdk\n\n::: sdk.run\n    handler: python';
+	const options = await fixture(t, {
+		'index.md': '# Manual\n\n~~~~python\nexample()\n~~~\n\n' + blocks,
+		'example.md': '# Example\n\n~~~python\n' + blocks + '\n~~~~\n\n~~~md\n' + blocks,
+		'sdk.py': '"""Do not expand."""\ndef run(): pass'
+	});
+	const compile = createDocsCompiler(options);
+	const result = await compile();
+	assert.deepEqual(result.errors, []);
+	assert.equal(result.warnings.length, 1);
+	assert.match(result.warnings[0], /unclosed code fence/);
+	assert.deepEqual(
+		result.contentIssues,
+		['sdk', 'sdk.run'].map((target) => ({
+			source: 'index.md',
+			kind: 'api-fence',
+			target,
+			occurrences: 1
+		}))
+	);
+	assert.deepEqual((await compile()).contentIssues, result.contentIssues);
+	assert.doesNotMatch(result.html.get('/'), /Do not expand|id="sdk/);
+	const file = path.join(options.rootDir, 'docs/index.md');
+	await fs.writeFile(file, '# Manual\n\n~~~~python\nexample()\n~~~~\n\n## ::: sdk');
+	const fixed = await compile([file]);
+	assert.deepEqual([...fixed.warnings, ...fixed.contentIssues], []);
+	assert.match(fixed.html.get('/'), /Do not expand/);
+});
+
 test('Python API references render exported declarations, searchable methods and safe docstrings', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '::: tools\n    options:\n        members: [Client, open_file, FIRST]',

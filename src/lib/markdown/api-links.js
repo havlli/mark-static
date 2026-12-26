@@ -1,6 +1,18 @@
 import { prepend, removeElement } from 'domutils';
 import { parseDocument } from 'htmlparser2';
 
+// Shared by source expansion and the final article check. A name reserved
+// for a Markdown container must not trigger either kind of API handling.
+const directive =
+	/^ {0,3}(?:(#{1,6})[ \t]*:::[ \t]*|:::[ \t]+)([a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*)[ \t]*(?=\n|$)/;
+const container = /^(?:tabs|note|tip|info|important|warning|caution|danger|details)$/i;
+
+export function apiDirective(src) {
+	const match = directive.exec(src);
+	if (!match || container.test(match[2])) return;
+	return { raw: match[0], target: match[2], depth: match[1]?.length };
+}
+
 // Only symbolic references can become links. In particular a Markdown URL
 // in a docstring is never treated as a path or a request to read a file.
 export function symbolicReference(src, links, lexer, allowGuideSymbol) {

@@ -6,6 +6,9 @@
 		'empty-article': 'Empty article after rendering',
 		'unavailable-include': 'Unavailable include',
 		'api-reference': 'Unavailable API reference',
+		'api-option': 'Unsupported API option',
+		'api-directive': 'Unexpanded API directive',
+		'api-fence': 'API directive inside an unclosed code fence',
 		'template-call': 'Unexpanded template call',
 		'mdx-import': 'MDX import visible in article text'
 	};
@@ -63,9 +66,10 @@
 	{#if report.count}
 		<p class="mt-3 font-semibold"><bdi>{report.source}</bdi></p>
 		<ul class="mt-1 space-y-1">
-			{#each report.review as item (JSON.stringify([item.kind, item.target]))}
+			{#each report.review as item (JSON.stringify([item.kind, item.target, item.option]))}
 				<li>
 					<span class="font-semibold">{labels[item.kind]}</span>
+					{#if item.option}<code>{item.option}</code> for{/if}
 					{#if item.target}<code><bdi>{item.target}</bdi></code>{/if}
 					{#if item.occurrences > 1}<span>× {item.occurrences}</span>{/if}
 				</li>

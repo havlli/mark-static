@@ -372,9 +372,15 @@ export async function planImport(
 	const apiRepairs = [];
 	const referencedPackages = new Set();
 	for (const { source, apiReferences } of compiled.pages.values()) {
-		for (const { target, via, missing } of apiReferences) {
+		for (const { target, via, missing, unsupported } of apiReferences) {
 			if (!via) continue;
-			apiRepairs.push({ source, target, via, ...(missing && { missing }) });
+			apiRepairs.push({
+				source,
+				target,
+				via,
+				...(missing && { missing }),
+				...(unsupported && { unsupported })
+			});
 			if (via === 'python') referencedPackages.add(target.split('.')[0]);
 		}
 	}
@@ -420,6 +426,9 @@ function printContentIssues(issues) {
 		'unavailable-include': 'unavailable include',
 		'empty-article': 'empty article',
 		'api-reference': 'unavailable API reference',
+		'api-option': 'unsupported API option',
+		'api-directive': 'unexpanded API directive',
+		'api-fence': 'potentially hidden API directive',
 		'template-call': 'unexpanded template call',
 		'mdx-import': 'visible MDX import'
 	};
@@ -520,7 +529,7 @@ function printReport(plan, source, guide, interactive) {
 		);
 	const python = plan.apiRepairs.filter((item) => item.via === 'python');
 	if (python.length) {
-		const partial = python.filter((item) => item.missing).length;
+		const partial = python.filter((item) => item.missing || item.unsupported).length;
 		console.log(
 			'Rendered ' +
 				count(python.length, 'Python API reference') +

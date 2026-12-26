@@ -982,11 +982,18 @@ export async function compileDocs(options, cache) {
 	const errors = [],
 		warnings = [];
 	const contentIssues = new Map();
-	function record(source, kind, target, occurrences = 1) {
-		const key = JSON.stringify([source, kind, target]);
+	function record(source, kind, target, occurrences = 1, option) {
+		const key = JSON.stringify([source, kind, target, option]);
 		const previous = contentIssues.get(key);
 		if (previous) previous.occurrences += occurrences;
-		else contentIssues.set(key, { source, kind, ...(target && { target }), occurrences });
+		else
+			contentIssues.set(key, {
+				source,
+				kind,
+				...(target && { target }),
+				...(option && { option }),
+				occurrences
+			});
 	}
 	const linkWarnings = new Set();
 	// Report the resolved destination while it's still available. Keep the
@@ -1102,25 +1109,60 @@ export async function compileDocs(options, cache) {
 			);
 		}
 		const unavailableApis = new Set();
-		for (const { target, via, missing } of result.apiReferences) {
+		const unsupportedOptions = new Set();
+		for (const { target, via, missing, unsupported } of result.apiReferences) {
 			for (const symbol of missing ?? (via ? [] : [target])) {
 				record(source, 'api-reference', symbol);
 				unavailableApis.add(symbol);
 			}
+			for (const option of unsupported ?? []) {
+				record(source, 'api-option', target, 1, option);
+				unsupportedOptions.add(option + ' for ' + target);
+			}
 		}
-		if (unavailableApis.size) {
-			const examples = [...unavailableApis].slice(0, 3).join(', ');
+		function apiWarning(kind, issues, label, action) {
+			if (!issues.size) return;
+			const examples = [...issues].slice(0, 3).join(', ');
 			report(
 				'linkWarning',
-				'api-reference',
+				kind,
 				source +
-					': unavailable API reference: ' +
+					': ' +
+					label +
+					': ' +
 					examples +
-					(unavailableApis.size > 3 ? ' and ' + (unavailableApis.size - 3) + ' more' : '') +
-					'. Supply the Python source or generated Markdown.',
+					(issues.size > 3 ? ' and ' + (issues.size - 3) + ' more' : '') +
+					'. ' +
+					action,
 				source
 			);
 		}
+		apiWarning(
+			'api-reference',
+			unavailableApis,
+			'unavailable API reference',
+			'Supply the Python source or generated Markdown.'
+		);
+		apiWarning(
+			'api-option',
+			unsupportedOptions,
+			'unsupported API option',
+			'List declarations explicitly or supply generated Markdown.'
+		);
+		for (const target of result.article.apiDirectives) record(source, 'api-directive', target);
+		for (const target of result.fencedApis) record(source, 'api-fence', target);
+		apiWarning(
+			'api-directive',
+			new Set(result.article.apiDirectives),
+			'unexpanded API directive',
+			'Use a standalone Markdown block or put examples in code.'
+		);
+		apiWarning(
+			'api-fence',
+			new Set(result.fencedApis),
+			'API directive inside an unclosed code fence',
+			'Check the closing fence before this directive.'
+		);
 		for (const [file, occurrences] of result.unavailable)
 			record(source, 'unavailable-include', file, occurrences);
 		if (result.includes) {

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { blocks } from '../src/lib/markdown/blocks.js';
 import { parseMarkdown } from '../src/lib/markdown/metadata.js';
 import { pythonResolver } from './python-api.mjs';
-import { readApiReference, renderApiReference } from './api-references.mjs';
+import { fencedApiReferences, readApiReference, renderApiReference } from './api-references.mjs';
 import { absent, isPublicPath, publicEntry, resolveDirectory } from './content-paths.mjs';
 import { expandFigures, readSnippets, selectSnippet, snippetImage } from './pymdown-snippets.mjs';
 
@@ -150,7 +150,7 @@ export function fileIncludes(context, source, body) {
 					: undefined;
 		return { file: candidates[0] ?? slug, root: true, raw: match[0], problem };
 	}
-	function extension(onUnavailable, onReference, api) {
+	function extension(onUnavailable, onReference, api, onFencedApi) {
 		// Metadata runs before any articles are prepared. Limit guide syntax
 		// to names supplied by this edition, then verify the final DOM IDs.
 		api ??= {
@@ -329,6 +329,8 @@ export function fileIncludes(context, source, body) {
 				if (!/^ {0,3}(?:`{3,}|~{3,})/.test(src)) return;
 				const fence = this.lexer.tokenizer.fences(src);
 				if (!fence || /^(?:\{?\.)?(?:md|markdown|mdx|hbs)\b/i.test(fence.lang)) return;
+				if (onFencedApi && fence.raw.includes(':::'))
+					for (const target of fencedApiReferences(fence.raw)) onFencedApi(target);
 				if (fence.text.includes('8<-') || fence.text.includes('{{#')) expandFence(fence, expand);
 				return fence;
 			}
