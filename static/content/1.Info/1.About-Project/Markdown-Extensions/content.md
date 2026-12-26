@@ -144,6 +144,32 @@ Use `members: false` to omit children. A module uses literal `__all__` exports w
 
 Run `npx mark-static import ./docs --json` to review `pythonPackages` and `apiRepairs`. For a copied folder, add `--repository ../upstream` to use a matching local checkout. To set the package location yourself, add `pythonPackages: { acme: '../src/acme' }` to your config. Paths start at the Markdown root.
 
+### Document nested classes
+
+Public classes defined directly inside another class expand automatically. For example, `::: acme.Client` includes `Options` and its members for this declaration.
+
+```python
+class Client:
+    class Options:
+        timeout: int
+        """Maximum wait in seconds."""
+
+        def reset(self) -> None:
+            """Restore the default timeout."""
+```
+
+To publish only selected members, put the options on the nested class directive.
+
+```md
+## ::: acme.Client.Options
+    options:
+        members: [timeout, reset]
+
+[Reset the timeout][acme.Client.Options.reset]
+```
+
+Use `::: acme.Client.Options.timeout` to document a single field. Each member keeps its full path in links and search, including when you re-export the outer class under another name. The compiler follows up to 24 parts in a qualified name, including the module. It skips classes inside functions and control flow.
+
 ### Document instance attributes
 
 The compiler finds fields declared directly on the instance in `__init__`. Give the field a type annotation, a literal docstring immediately after the assignment, or both.

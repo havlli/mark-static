@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Expand public nested Python classes and their members in API documentation. Target a nested class, method or field directly and link to it through the outer class's public name.
 - Discover annotated or documented instance attributes in Python constructors. Include them in API pages, search, summaries and cross-references while keeping assigned values out of the rendered reference.
 - Discover Python namespace packages under `src/` and projects in `packages/` workspaces. Expand public submodules recursively with `show_submodules: true`, including linked module summaries, callable methods and live updates.
 - Recover project documents such as README, changelog and license files from PyMdown snippets. Keep relative images, track preview edits and export referenced documents with the standalone site.

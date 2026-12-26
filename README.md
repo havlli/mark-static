@@ -175,6 +175,8 @@ Use one to six leading hashes to set the API heading level. For example, `## :::
 
 The compiler reads local Python declarations without running Python or installing the documented package. It extracts signatures, docstrings, declared members and explicit re-exports within a package. Qualified names such as `#acme.Client.connect` work as fragment targets. See [Python API directives](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#python-api-directives) for member selection and limits.
 
+Public nested classes expand automatically. If `Client` defines an `Options` class, `::: acme.Client` includes its fields and methods. Use `::: acme.Client.Options` to document just the nested class or `::: acme.Client.Options.timeout` for one field.
+
 For instance attributes, add a type annotation to a direct assignment in `__init__` or put a docstring on the next line. For example, `self.region: str = region` makes `acme.Client.region` searchable and linkable without publishing the assigned value. You can also document the field on its own with `::: acme.Client.region`.
 
 Link to a documented symbol from any guide or docstring with `[connect][acme.Client.connect]` or `[acme.Client.connect][]`. The link follows the published page and anchor in the current version and language. Explicit Markdown definitions take precedence. If the destination is missing or ambiguous, the guide keeps the original markup and the docstring keeps the formatted label.
