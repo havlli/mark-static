@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Discover Python namespace packages under `src/` and projects in `packages/` workspaces. Expand public submodules recursively with `show_submodules: true`, including linked module summaries, callable methods and live updates.
 - Recover project documents such as README, changelog and license files from PyMdown snippets. Keep relative images, track preview edits and export referenced documents with the standalone site.
 - Render heading-level mkdocstrings directives such as `## ::: acme.Client`. Preserve the requested depth in navigation and search, and resolve declared exports from a single local wildcard import.
 - Check API coverage during import, preview and builds. Report missing exports, unsupported member options, visible directives and possible directives inside unclosed code fences. Reject generated replacements that contain only headings or hidden content.

@@ -144,6 +144,21 @@ Use `members: false` to omit children. A module uses literal `__all__` exports w
 
 Run `npx mark-static import ./docs --json` to review `pythonPackages` and `apiRepairs`. For a copied folder, add `--repository ../upstream` to use a matching local checkout. To set the package location yourself, add `pythonPackages: { acme: '../src/acme' }` to your config. Paths start at the Markdown root.
 
+### Include Python submodules
+
+For a package in `src/handlers/python/__init__.py`, use the full name `handlers.python`. The importer recognizes up to three namespace directories under `src/` without their own initializer. It also checks workspace projects such as `packages/client/pyproject.toml` with code in `packages/client/src/`. When multiple locations provide the same top-level name, choose one in `pythonPackages`.
+
+```md
+## ::: handlers.python
+    options:
+        show_submodules: true
+        summary: { modules: true }
+```
+
+By default a package page shows its declared members. With `show_submodules: true`, the compiler also visits public `.py` files and subpackages with `__init__.py` recursively. For example, `client.py` adds a section you can link to with `[Client][handlers.python.client]`. A callable class includes its `__call__` method. The compiler skips private module names beginning with an underscore, symlinks and nested checkouts.
+
+Use `members: [client]` to select just that child, `filters: ["!^legacy"]` to skip names starting with `legacy`, or `members: false` to omit all children. Each submodule uses its own declarations and literal exports. Review missing exports and ambiguous names in `contentIssues`.
+
 The compiler reads UTF-8 Python files up to 1 MiB each and 8 MiB per article. It never imports Python packages. Docstrings support Markdown formatting. HTML stays escaped, ordinary URLs and images become labels, and include directives stay inert. Review signatures and docstrings before publishing.
 
 This is a static subset of mkdocstrings. Inheritance, runtime-generated objects, custom handlers and template styling can require the original generator. Supply its rendered Markdown from the same release with `--generated-docs ./generated`. The importer checks relative paths and surrounding text. For a directive that fills an entire page, the generated page needs a heading naming the same symbol. A replacement needs visible text or code beyond its headings. Changing the directive's level or settings invalidates a saved match.
@@ -153,7 +168,7 @@ This is a static subset of mkdocstrings. Inheritance, runtime-generated objects,
 Check `contentIssues` in the import report and review the affected articles in preview.
 
 - `api-reference` identifies an unavailable symbol, selected member or declared export. The `missing` list in `apiRepairs` names missing members of a partially rendered block.
-- `api-option` identifies a request for `show_submodules` or `inherited_members` that static declarations cannot satisfy. Check `unsupported` in `apiRepairs`. Document the additional symbols explicitly or supply generated Markdown.
+- `api-option` flags unsupported settings in `apiRepairs`. Use a boolean for `show_submodules`. For `inherited_members`, document the additional symbols explicitly or supply generated Markdown.
 - `api-directive` identifies unexpanded syntax in the rendered article. Put a directive on its own line outside raw HTML. Wrap literal examples in code.
 - `api-fence` identifies a possible directive inside an unclosed code fence. Close the example before the directive. Code stays literal, and the compiler never loads Python from a fenced directive.
 
@@ -172,7 +187,7 @@ The compiler looks for the published Python declaration on the current page firs
 
 Class bases and simple type annotations link through local declarations and explicit imports. In docstrings, short names can use the defining module's bindings. Google-style `Modules`, `Attributes` and argument sections can also link to published symbols. Public instance fields documented under `Attributes` can serve as targets even when they are assigned inside the constructor. Code examples stay literal.
 
-To add a linked member list to a directive, set `summary: true` under `options`. To list only specific groups, set `summary: { classes: true, functions: true }`. The available groups are `classes`, `functions` (including methods) and `attributes`. Only rendered members appear in the list.
+To add a linked member list to a directive, set `summary: true` under `options`. To list only specific groups, set `summary: { classes: true, functions: true }`. The available groups are `modules`, `classes`, `functions` (including methods) and `attributes`. Only rendered members appear in the list.
 
 ## File includes
 

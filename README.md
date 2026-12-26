@@ -63,7 +63,7 @@ An article can have valid links and still be missing its examples or instruction
 | `api-reference`       | A symbol, selected member or literal Python export is missing. Check the package version or supply generated Markdown.                     |
 | `api-directive`       | An API directive is visible in the rendered article. Move it out of raw HTML or put literal examples in code.                              |
 | `api-fence`           | A source example may have swallowed a directive. Check for a missing closing fence.                                                        |
-| `api-option`          | A request for inherited members or submodules needs explicit declarations or generated Markdown. Inspect `option` and `target`.            |
+| `api-option`          | Check `option` and `target`. Use a boolean for `show_submodules` and supply generated Markdown for inherited members.                      |
 | `empty-article`       | No text or image remains after rendering. Replace unsupported components with Markdown. A generated overview with links counts as content. |
 | `template-call`       | A call such as `{{ install() }}` appears in the article. Expand it upstream or put literal examples in code.                               |
 | `mdx-import`          | Static MDX still displays an import statement. Convert the affected components to Markdown.                                                |
@@ -177,7 +177,19 @@ The compiler reads local Python declarations without running Python or installin
 
 Link to a documented symbol from any guide or docstring with `[connect][acme.Client.connect]` or `[acme.Client.connect][]`. The link follows the published page and anchor in the current version and language. Explicit Markdown definitions take precedence. If the destination is missing or ambiguous, the guide keeps the original markup and the docstring keeps the formatted label.
 
-The CLI looks for packages with `__init__.py` beside a recognized `docs/` or `documentation/` tree, under `src/` and in Python workspaces with their own `pyproject.toml`. Ambiguous packages require a manual mapping. Map the import name to the actual package directory relative to the Markdown root.
+The CLI looks for packages with `__init__.py` beside a recognized `docs/` or `documentation/` tree and under `src/`. It also checks Python workspace projects with their own `pyproject.toml`, including `packages/*/src/`. A namespace directory under `src/` can omit its initializer. For example, `src/handlers/python/__init__.py` supplies `handlers.python`.
+
+To include public submodules recursively, enable `show_submodules` on a package directive. The example below also lists the modules as links. Expansion is off by default.
+
+```md
+## ::: handlers.python
+
+    options:
+        show_submodules: true
+        summary: { modules: true }
+```
+
+For ambiguous package locations, map the top-level import name to its directory relative to the Markdown root.
 
 ```js
 export default {
