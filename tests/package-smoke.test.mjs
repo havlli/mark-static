@@ -475,6 +475,7 @@ async function exerciseManagedSite(cli, fixture) {
 			':::',
 			'== Diagram',
 			'![Diagram](./diagram.png)',
+			'<img src="/old/site/guides/screen%201.webp?v=2#light" alt="Screen">',
 			':::'
 		].join('\n'),
 		'reference.md':
@@ -482,12 +483,14 @@ async function exerciseManagedSite(cli, fixture) {
 		'reference/screenshot.png': 'screenshot',
 		'reference/unused.png': 'unused',
 		'guides/diagram.png': 'diagram',
+		'guides/screen 1.webp': 'screen',
 		'draft.md': '---\ndraft: true\n---\n# HIDDEN_DRAFT_MARKER\n\n![Hidden](private.png)',
 		'private.png': 'PRIVATE_IMAGE_MARKER'
 	};
 	for (const [file, text] of Object.entries(files)) await fs.writeFile(path.join(docs, file), text);
 	const plan = JSON.parse((await runNode([cli, 'import', '--json'], { cwd })).stdout);
 	assert.equal(plan.config.imageRoot, 'public');
+	assert.equal(plan.imageRepairs[0].to, 'guides/screen 1.webp');
 	assert.equal(plan.pages, 3);
 	assert.deepEqual([...plan.errors, ...plan.warnings], []);
 	const output = path.join(cwd, 'site');
@@ -508,6 +511,9 @@ async function exerciseManagedSite(cli, fixture) {
 	assert.match(guide, /href="\/manual\/content\/reference#options"/);
 	assert.match(guide, /src="\/manual\/content\/guides\/diagram.png"/);
 	assert.equal(await read('content/guides/diagram.png'), 'diagram');
+	assert.match(guide, /src="\/manual\/content\/guides\/screen%201\.webp\?v=2#light"/);
+	assert.equal(await read('content/guides/screen 1.webp'), 'screen');
+	assert.equal(await exists(path.join(output, 'content/old')), false);
 	const referencePage = await read('content/reference.html');
 	assert.match(referencePage, /src="\/manual\/content\/reference\/screenshot\.png"/);
 	assert.equal(await read('content/reference/screenshot.png'), 'screenshot');
@@ -684,6 +690,7 @@ async function exerciseDevServer(cli, cwd, reference, header) {
 			assert.equal(await (await request('/content/reference/screenshot.png')).text(), 'screenshot');
 			assert.equal((await request('/content/reference/unused.png')).status, 404);
 			assert.equal(await (await request('/content/guides/diagram.png')).text(), 'diagram');
+			assert.equal(await (await request('/content/guides/screen%201.webp')).text(), 'screen');
 			await fs.appendFile(reference, '\n\nReloaded document');
 			await waitFor('/content/reference', 'Reloaded document');
 			await fs.writeFile(diagram, 'new image');

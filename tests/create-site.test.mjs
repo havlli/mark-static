@@ -2428,6 +2428,29 @@ test('import repairs headings on the canonical target of a cross-directory link'
 	assert.equal(await fs.readFile(path.join(cwd, 'docs/guide/start.md'), 'utf8'), source);
 });
 
+test('standalone exports retain recovered images for both published pages and drafts', async (t) => {
+	const home = '# Home\n\n![Screen](/old/images/guide.webp)';
+	const draft = '---\ndraft: true\n---\n# Draft\n\n<img src="/old/images/draft.png" alt="Draft">';
+	const { cwd, run } = await importFixture(t, {
+		'docs/index.md': home,
+		'docs/draft.md': draft,
+		'docs/images/guide.webp': 'screen',
+		'docs/images/draft.png': 'draft',
+		'docs/images/unused.png': 'unused'
+	});
+	await run('export', '--out-dir', 'exported');
+	const content = path.join(cwd, 'exported/static/content');
+	assert.equal(await fs.readFile(path.join(content, 'index.md'), 'utf8'), home);
+	assert.equal(await fs.readFile(path.join(content, 'draft.md'), 'utf8'), draft);
+	assert.equal(await fs.readFile(path.join(content, 'images/guide.webp'), 'utf8'), 'screen');
+	assert.equal(await fs.readFile(path.join(content, 'images/draft.png'), 'utf8'), 'draft');
+	assert.equal(await exists(path.join(content, 'images/unused.png')), false);
+	assert.match(
+		(await run('check', content, '--include-drafts', '--no-config')).stdout,
+		/Checked 2/
+	);
+});
+
 test('import, check and export recover local landing links and images without saved repairs', async (t) => {
 	const home = '# Home\n\n<img src="../../logo.png" alt="Logo">';
 	const topic =

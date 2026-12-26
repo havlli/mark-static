@@ -223,6 +223,22 @@ function prefixedImage(context, source, url, { raw, file, asset }) {
 	return match;
 }
 
+function resolveAsset(context, source, url, key, resource) {
+	const { contentRoot, staticRoot, imageRoot } = context;
+	const { asset, file, absolute } = resource;
+	if (isAsset(contentRoot, asset)) return { output: asset, file: path.join(contentRoot, asset) };
+	if (!absolute) return;
+	if (isAsset(staticRoot, file)) return { static: true };
+	if (key !== 'src') return;
+
+	const image = imageSource(contentRoot, imageRoot, asset);
+	if (image) return { output: asset, file: image };
+	const output = prefixedImage(context, source, url, resource);
+	if (!output) return;
+	context.onImageRepair?.({ source, from: url, to: output, asset });
+	return { output, file: path.join(contentRoot, output) };
+}
+
 function missingLanding(context, raw, file, asset, absolute) {
 	if (!isLandingFile(asset) || !referenceTail(raw)) return;
 	const folder = asset.includes('/') ? path.posix.dirname(asset) : '';
@@ -733,22 +749,11 @@ function resolveLocalResource(context, page, url, key, label, shortcode) {
 		if (absolute && route === '/content') return basePath + route + suffix;
 	}
 
-	let sourceFile;
-	let output = asset;
-	if (isAsset(contentRoot, asset)) sourceFile = path.join(contentRoot, asset);
-	else if (absolute && isAsset(staticRoot, file)) return basePath + url;
-	else if (absolute && key === 'src') {
-		sourceFile = imageSource(contentRoot, context.imageRoot, asset);
-		if (!sourceFile) {
-			output = prefixedImage(context, source, url, resource);
-			if (output) {
-				sourceFile = path.join(contentRoot, output);
-				context.onImageRepair?.({ source, from: url, to: output, asset });
-			}
-		}
-	}
-	if (sourceFile) {
-		assets.set(output, sourceFile);
+	const resolved = resolveAsset(context, source, url, key, resource);
+	if (resolved?.static) return basePath + url;
+	if (resolved) {
+		const { output } = resolved;
+		assets.set(output, resolved.file);
 		return basePath + '/content/' + output.split('/').map(encodeURIComponent).join('/') + suffix;
 	}
 
@@ -871,7 +876,12 @@ export async function collectContentFiles(
 	);
 	assertValid(errors);
 	const files = new Map(assets);
-	const imageRoot = resolveImageRoot(contentDir, config?.imageRoot);
+	const context = {
+		contentRoot: contentDir,
+		staticRoot: path.join(rootDir, 'static'),
+		imageRoot: resolveImageRoot(contentDir, config?.imageRoot),
+		linkRepairs: linkRepairs(config?.linkRepairs)
+	};
 	for (const [file, doc] of cache.documents) {
 		const source = path.relative(contentDir, file).split(path.sep).join('/');
 		files.set(source, file);
@@ -883,17 +893,15 @@ export async function collectContentFiles(
 		const { resources } = cache.rendered.get(source) ?? (await prepareMarkdown(doc.body));
 		for (const { url, key } of resources) {
 			if (isExternalUrl(url)) continue;
-			const { asset, absolute } = resourcePath(source, url, contentDir, key);
+			const resource = resourcePath(source, url, contentDir, key, context.linkRepairs);
+			const { asset } = resource;
 			// Preserve the original example for link validation after export.
 			// The production build still publishes only its repository URL.
 			if (key === 'href' && isScript(contentDir, asset)) {
 				files.set(asset, path.join(contentDir, asset));
 			} else if (doc.frontmatter.draft) {
-				if (isAsset(contentDir, asset)) files.set(asset, path.join(contentDir, asset));
-				else if (absolute && key === 'src') {
-					const image = imageSource(contentDir, imageRoot, asset);
-					if (image) files.set(asset, image);
-				}
+				const resolved = resolveAsset(context, source, url, key, resource);
+				if (resolved?.file) files.set(resolved.output, resolved.file);
 			}
 		}
 	}
