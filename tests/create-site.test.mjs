@@ -2938,9 +2938,10 @@ test('generated API recovery declines unexpanded, draft, mismatched and ambiguou
 	assert.equal(r.config.generatedDocs, undefined);
 });
 
-test('imports Python wildcard re-exports from a matched workspace and keeps standalone lookups portable', async (t) => {
+test('imports multi-level Python re-exports from a matched workspace and keeps standalone lookups portable', async (t) => {
 	const page = [
 		'# Guide',
+		'[Run][acme.public.Client.run]',
 		'::: acme.Client\n    options:\n        inherited_members: true\n        members: [run, region, close]',
 		'## ::: acme.Client.Options.timeout',
 		'## ::: acme.Client.Options.__repr__'
@@ -2950,7 +2951,8 @@ test('imports Python wildcard re-exports from a matched workspace and keeps stan
 		'project/docs/index.md': page,
 		'project/pyproject.toml': '[project]',
 		'project/src/sdk/pyproject.toml': '[project]',
-		'project/src/sdk/acme/__init__.py': 'from .client import *\nfrom .options import *',
+		'project/src/sdk/acme/__init__.py': 'from .public import *\nfrom .options import *',
+		'project/src/sdk/acme/public.py': 'from .client import Client',
 		'project/src/sdk/acme/options.py': '__all__ = ["Options"]\nclass Options: pass',
 		'project/src/sdk/acme/_base.py':
 			'class Base:\n    def close(self): """Close the connection."""',
@@ -2980,6 +2982,7 @@ test('imports Python wildcard re-exports from a matched workspace and keeps stan
 	await assert.rejects(run('check', 'project/docs', '--no-config'), /unavailable API reference/);
 	const plan = await inspect('copy', '--repository', 'project', '--write');
 	assert.deepEqual(plan.config.pythonPackages, { acme: '../project/src/sdk/acme' });
+	assert.match(plan.notes.join(' '), /chains of named and wildcard imports/);
 	assert.match(plan.notes.join(' '), /inherited_members: true/);
 	assert.deepEqual(plan.apiRepairs, [
 		{ source: 'index.md', target: 'acme.Client', via: 'python' },
@@ -2998,10 +3001,13 @@ test('imports Python wildcard re-exports from a matched workspace and keeps stan
 		'__init__.py',
 		'_base.py',
 		'client.py',
-		'options.py'
+		'options.py',
+		'public.py'
 	]);
 	const generated = await read('src/lib/generated/content.js');
 	assert.match(generated, /API description/);
+	assert.match(generated, /"id": "acme\.Client\.run"/);
+	assert.doesNotMatch(generated, /acme\.public\.Client\.run/);
 	assert.match(generated, /acme\.Client\.close/);
 	assert.match(generated, /Close the connection/);
 	assert.match(generated, /acme.Client.region/);

@@ -147,7 +147,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			await waitFor('/', Buffer.from(changed).toString('base64'));
 		});
 	});
-	await t.test('refreshes Python wildcard exports, submodules and inherited members', async () => {
+	await t.test('refreshes Python re-export chains, submodules and inherited members', async () => {
 		const cwd = path.join(fixture, 'namespace');
 		const pkg = path.join(cwd, 'src/handlers/python');
 		await fs.mkdir(pkg, { recursive: true });
@@ -161,11 +161,11 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			path.join(pkg, '__init__.py'),
 			'"""Python adapter."""\nfrom ._api import *\nfrom ._other import *\n__all__ = ["connect"]'
 		);
-		await fs.writeFile(
-			path.join(pkg, '_api.py'),
-			'__all__ = "connect",\ndef connect(): """Connect to a handler."""'
-		);
-		const other = path.join(pkg, '_other.py');
+		await fs.writeFile(path.join(pkg, '_api.py'), 'from ._impl import open_handler as connect');
+		const impl = path.join(pkg, '_impl.py');
+		await fs.writeFile(impl, 'def open_handler(): """Connect to a handler."""');
+		await fs.writeFile(path.join(pkg, '_other.py'), 'from ._extra import *');
+		const other = path.join(pkg, '_extra.py');
 		await fs.writeFile(other, '__all__ = []');
 		await fs.writeFile(path.join(pkg, '_secret.py'), 'class Secret: pass');
 		const base = path.join(pkg, '_base.py');
@@ -188,7 +188,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		await fs.writeFile(client, source);
 		await fs.writeFile(
 			path.join(cwd, 'docs/guide.md'),
-			'# Guide\n\n[Connect][handlers.python.connect] [Region][handlers.python.client.Client.region] [Wait][handlers.python.client.Client.Options.timeout] [Describe][handlers.python.client.Client.Options.__repr__] [Close][handlers.python.client.Client.close]'
+			'# Guide\n\n[Connect][handlers.python.connect] [Bridge][handlers.python._api.connect] [Region][handlers.python.client.Client.region] [Wait][handlers.python.client.Client.Options.timeout] [Describe][handlers.python.client.Client.Options.__repr__] [Close][handlers.python.client.Client.close]'
 		);
 		const plan = JSON.parse((await runNode([cli, 'import', '--write', '--json'], { cwd })).stdout);
 		assert.deepEqual(plan.config.pythonPackages, { handlers: '../src/handlers' });
@@ -208,7 +208,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		const guide = await fs.readFile(path.join(cwd, 'build/content/guide.html'), 'utf8');
 		const connect = 'href="/#handlers.python.connect"';
 		const close = 'href="/#handlers.python.client.Client.close"';
-		assert.ok(guide.includes(connect));
+		assert.equal(guide.split(connect).length - 1, 2);
 		assert.ok(guide.includes(close));
 		assert.ok(guide.includes(link));
 		assert.ok(guide.includes(nested));
@@ -235,11 +235,14 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			await waitFor('/content/guide', special);
 			await waitFor('/content/guide', connect);
 			await waitFor('/content/guide', close);
+			await fs.writeFile(impl, 'def open_handler(): """Open a new handler."""');
+			await waitFor('/', 'Open a new handler');
 			await fs.writeFile(base, 'class Base:\n    def reset(self): """Reset the connection."""');
 			await waitFor('/', 'Reset the connection');
 			await waitFor('/content/guide', '[Close][handlers.python.client.Client.close]');
 			await fs.writeFile(other, '__all__ = ["connect"]\ndef connect(): pass');
 			await waitFor('/content/guide', '[Connect][handlers.python.connect]');
+			await waitFor('/content/guide', '[Bridge][handlers.python._api.connect]');
 			await fs.writeFile(other, '__all__ = []');
 			await waitFor('/content/guide', connect);
 			await fs.writeFile(
