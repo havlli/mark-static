@@ -5,17 +5,18 @@ import { symbolicReference } from '../src/lib/markdown/api-links.js';
 
 // mkdocstrings directives occupy a Markdown block. A single word can also
 // start a custom container, so require evidence before consuming one.
-const directive = /^ {0,3}:::[ \t]+([a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*)[ \t]*(?=\n|$)/;
+const directive =
+	/^ {0,3}(?:(#{1,6})[ \t]*:::[ \t]*|:::[ \t]+)([a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*)[ \t]*(?=\n|$)/;
 const container = /^(?:tabs|note|tip|info|important|warning|caution|danger|details)$/i;
 
 export function readApiReference(src) {
 	const match = directive.exec(src);
-	if (!match || container.test(match[1])) return;
-	const target = match[1];
+	if (!match || container.test(match[2])) return;
+	const [, hashes, target] = match;
 	const rest = src.slice(match[0].length);
 	const settings =
 		/^\n(?:[ \t]*\n)*(?: {4}|\t)(?:handler|options|members|rendering|selection):/.test(rest);
-	if (!target.includes('.') && !settings && rest.trim()) return;
+	if (!hashes && !target.includes('.') && !settings && rest.trim()) return;
 	let raw = match[0];
 	if (settings) {
 		let end = raw.length;
@@ -25,7 +26,7 @@ export function readApiReference(src) {
 		}
 		raw = src.slice(0, end).trimEnd();
 	}
-	return { raw, target };
+	return { raw, target, depth: hashes?.length };
 }
 
 // Google-style entries indent their descriptions by another four spaces.
@@ -200,14 +201,17 @@ function pythonHtml(ref, resolve, { wholePage, heading, budget, api }) {
 	if (!options || budget <= 0) return;
 	const object = resolve(target.split('.'));
 	if (!object) return;
-	const level = Number.isInteger(options.heading_level)
-		? Math.min(6, Math.max(1, options.heading_level))
-		: wholePage
-			? 1
-			: 2;
+	const level =
+		ref.depth ??
+		(Number.isInteger(options.heading_level)
+			? Math.min(6, Math.max(1, options.heading_level))
+			: wholePage
+				? 1
+				: 2);
 	const hideRoot =
 		options.show_root_heading === false ||
-		(options.show_root_heading === undefined &&
+		(!ref.depth &&
+			options.show_root_heading === undefined &&
 			(options.show_root_toc_entry === false ||
 				heading === target ||
 				heading === '`' + target + '`'));

@@ -4051,6 +4051,86 @@ test('API directives report visible blocks once per occurrence and leave literal
 	assert.doesNotMatch(JSON.stringify(result.manifest.searchIndex), /hidden_setting|heading_level/);
 });
 
+test('mkdocstrings headings set page titles, override heading_level and link to selected members', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# ::: kit',
+			'    options:',
+			'        heading_level: 5',
+			'        members: false',
+			'',
+			'Before.',
+			'## ::: kit.Client',
+			'    options:',
+			'        heading_level: 4',
+			'        members: [run]',
+			'',
+			'After.',
+			'######:::kit.Service'
+		].join('\r\n'),
+		'guide.md': '# Guide\n\n[Call][kit.Client.run]\n\n[Service](index.md#kit.Service)',
+		'other.md': '## ::: other\n\nFollowed by prose.',
+		'other.py': '"""Different module."""',
+		'kit.py': [
+			'"""Toolkit."""',
+			'class Client:',
+			'    def run(self):',
+			'        """Launch."""',
+			'    def close(self): pass',
+			'class Service:',
+			'    def call(self): pass'
+		].join('\n')
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	assert.equal(result.manifest.pages.find((p) => p.route === '/').title, 'kit');
+	assert.equal(result.manifest.pages.find((p) => p.route === '/content/other').title, 'other');
+	const html = result.html.get('/');
+	assert.match(html, /<h1 id="kit">/);
+	assert.match(html, /Before\.[\s\S]*<h2 id="kit.Client">/);
+	assert.match(html, /<h3 id="kit.Client.run">/);
+	assert.match(html, /After\.[\s\S]*<h6 id="kit.Service">/);
+	assert.match(html, /<h6 id="kit.Service.call">/);
+	assert.doesNotMatch(html, /:::|heading_level|members:|close/);
+	assert.match(result.html.get('/content/guide'), /href="\/manual\/#kit.Client.run">Call/);
+	assert.match(JSON.stringify(result.manifest.searchIndex), /Launch/);
+	assert.doesNotMatch(JSON.stringify(result.manifest.searchIndex), /:::|heading_level/);
+});
+
+test('API headings in includes and notices work without consuming examples or ordinary headings', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Manual',
+			'--8<-- "api.markdown"',
+			'!!! note\n    #### ::: pkg.second',
+			'~~~md\n# ::: pkg.fenced\n~~~',
+			'    # ::: pkg.indented',
+			'<!--\n# ::: pkg.comment\n-->',
+			'## Use ::: pkg.name',
+			'## ::: note',
+			'## ::: pkg.name and more',
+			'####### ::: pkg.deep',
+			'\\# ::: pkg.escaped'
+		].join('\n\n'),
+		'api.markdown': '  ### ::: pkg.first',
+		'pkg.py': 'def first(): pass\ndef second(): pass'
+	});
+	const refs = [];
+	const result = await compileDocs({ ...options, onPage: (p) => refs.push(...p.apiReferences) });
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	assert.deepEqual(
+		refs.map((r) => r.target),
+		['pkg.first', 'pkg.second']
+	);
+	assert.ok(refs[0].nested);
+	const html = result.html.get('/');
+	assert.match(html, /<h3 id="pkg.first">/);
+	assert.match(html, /<h4 id="pkg.second">/);
+	assert.match(html, /::: pkg.fenced/);
+	assert.match(html, /::: pkg.indented/);
+	assert.match(html, /Use ::: pkg.name/);
+});
+
 test('Python API references render exported declarations, searchable methods and safe docstrings', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '::: tools\n    options:\n        members: [Client, open_file, FIRST]',

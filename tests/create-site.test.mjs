@@ -2774,6 +2774,27 @@ test('generated API references match exact directives, retain local edits and ne
 	await run('check');
 });
 
+test('generated API recovery respects the exact heading and refuses unexpanded heading directives', async (t) => {
+	const { cwd, inspect, run } = await importFixture(t, {
+		'docs/index.md': '# ::: acme\n    options:\n        members: false',
+		'published/index.md': '# ::: acme\n    options:\n        members: false'
+	});
+	const raw = await inspect('--generated-docs', 'published');
+	assert.deepEqual(raw.generatedRepairs, []);
+	assert.deepEqual(raw.contentIssues, [
+		{ source: 'index.md', kind: 'api-reference', target: 'acme', occurrences: 1 }
+	]);
+	await fs.writeFile(path.join(cwd, 'published/index.md'), '# acme\n\nPublic interface.');
+	const plan = await inspect('--generated-docs', 'published', '--write');
+	assert.deepEqual(plan.apiRepairs, [{ source: 'index.md', target: 'acme', via: 'generated' }]);
+	await run('check');
+	await fs.writeFile(
+		path.join(cwd, 'docs/index.md'),
+		'## ::: acme\n    options:\n        members: false'
+	);
+	await assert.rejects(run('check'), /unavailable API reference: acme/);
+});
+
 test('generated API recovery declines unexpanded, draft, mismatched and ambiguous counterparts', async (t) => {
 	const { inspect } = await importFixture(t, {
 		'docs/one.md': '::: foo.one',

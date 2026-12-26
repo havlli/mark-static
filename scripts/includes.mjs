@@ -21,7 +21,7 @@ const markdown = /\.(?:md|markdown)$/i;
 const term = /^\{\{%\s*glossary-term\s+(?:"([\w -]+)"|([\w-]+))\s*%\}\}(?=\s|$)/;
 const includeStart =
 	/\{\{(?:#(?:include|playground|rustdoc_include)|[<%]\s*(?:include|glossary-term))\s|\{\*\s/;
-const nextInclude = new RegExp('\\n {0,3}(?=' + includeStart.source + '|;*-+8<-+)');
+const nextInclude = new RegExp('\\n {0,3}(?=' + includeStart.source + '|;*-+8<-+|#{1,6}:::)');
 
 export function resolveIncludeRoots(contentRoot, entries = {}) {
 	if (!entries || typeof entries !== 'object' || Array.isArray(entries))
@@ -266,7 +266,7 @@ export function fileIncludes(context, source, body) {
 				if (index !== -1) return index + 1;
 			},
 			tokenizer(src) {
-				if (/^ {0,3}:::/.test(src)) {
+				if (/^ {0,3}(?:#{1,6}[ \t]*)?:::/.test(src)) {
 					const ref = readApiReference(src);
 					if (ref) {
 						ref.nested = stack.length > 1 || inSnapshot;
@@ -287,6 +287,16 @@ export function fileIncludes(context, source, body) {
 							budget: remaining
 						});
 						remaining -= token.text.length;
+						// Metadata needs the original heading even when its reference
+						// is unavailable or the rendered root is intentionally hidden.
+						if (ref.depth && !onReference)
+							return {
+								type: 'heading',
+								depth: ref.depth,
+								raw: ref.raw,
+								text: ref.target,
+								tokens: [{ type: 'text', raw: ref.target, text: ref.target }]
+							};
 						return token;
 					}
 				}

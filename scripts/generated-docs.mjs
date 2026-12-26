@@ -62,7 +62,7 @@ function extract(body, published, marker, symbol) {
 			.replace(/^\n+|\n+$/g, '');
 	}
 	if (!value.trim() || generatedMarkers(value).length) return;
-	if (symbol && /^ *:::[ \t]+[a-zA-Z_]\w*(?:\.\w+)*[ \t]*$/m.test(value)) return;
+	if (symbol && /^ *(?:#{1,6}[ \t]*)?:::[ \t]*[a-zA-Z_]\w*(?:\.\w+)*[ \t]*$/m.test(value)) return;
 	if (marker === '@VERSION@' && !/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(value)) return;
 	return value;
 }
