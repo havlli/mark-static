@@ -93,6 +93,14 @@ Inside `content.md`, local image references resolve relative to that folder:
 
 Use relative links like `[Options](../reference.md#options)` to target the rendered page. Builds check local links and anchors. Only referenced assets from published pages are copied from the content tree. Raw Markdown and draft-only files stay out of the output.
 
+### Images from a previous deployment
+
+Suppose your old site used `/product/` and a page still contains `![Screen](/product/images/guide/screen.webp?v=2)`. If the full path is missing and `images/guide/screen.webp` is the only matching path in your Markdown folder, mark-static uses that file automatically. A site deployed at `/manual` serves it at `/manual/content/images/guide/screen.webp?v=2`.
+
+This recovery works for root-relative Markdown and HTML images. It preserves queries and fragments. The remaining path must include a folder and the filename. If both `images/guide/screen.webp` and `guide/screen.webp` exist, the compiler leaves the choice to you. Run `npx mark-static import ./docs --guide` to choose a destination. To review automatic matches, inspect `imageRepairs` in the output of `npx mark-static import ./docs --json`.
+
+### Relative paths and image roots
+
 When you copy a landing file, its images may still point above the folder. If `../../img/logo.png` is missing or would leave the Markdown tree, the compiler checks for `img/logo.png` beside the landing file. The remaining path must match exactly. This works for Markdown images and HTML `<img>` tags, skips hidden paths and symlinks, and leaves the source unchanged.
 
 If your images live in a separate website directory, set `imageRoot: '../website/static'` relative to the Markdown folder. A root-relative image like `![Screen](/images/screen.png)` can then use `website/static/images/screen.png`. Local content and site assets take priority. This fallback accepts PNG, JPEG, GIF, WebP and AVIF images. An image directory inside the Markdown folder, such as `.vuepress/public`, can also supply SVGs. Choose a trusted directory because SVGs are copied as supplied. An export copies the referenced images into `static/content` so it can build independently.

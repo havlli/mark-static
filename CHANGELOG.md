@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Recover missing root-relative images when removing an old site prefix leaves one matching local path. Review automatic matches in the import report's `imageRepairs` list.
 - Keep explicit page slugs available beside folders that contain only assets. When published pages or sections conflict, duplicate slug errors identify the files that set the slug in frontmatter.
 - Resolve missing landing filenames such as `guide/index.md` through the published page in the same folder. Recover local images beside a landing file when a copied path has extra `../` segments.
 - Keep escaped backticks outside bare URLs in prose and tables. Preserve IPv6 hosts in Markdown links and images.

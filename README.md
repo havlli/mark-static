@@ -363,6 +363,10 @@ export default {
 
 Only referenced assets from the content tree are copied. Source Markdown, hidden files, symlinks and draft-only assets stay out of the site. Frontmatter is optional. Use `draft: true` to omit a page from the site and search index.
 
+If an image URL still starts with an old site prefix, mark-static can recover it automatically. For example, `![Screen](/product/images/guide/screen.webp?v=2#light)` can use `docs/images/guide/screen.webp`. The output keeps the query and fragment and uses the current deployment base path. Run `npx mark-static import ./docs --json` to inspect the source page, original URL and local file in `imageRepairs`.
+
+This works for missing root-relative Markdown images and HTML `<img>` tags. The compiler removes whole leading directories and requires one matching path under the Markdown root with at least one directory before the filename. Exact matches, configured image roots and reviewed repairs keep priority. If multiple paths match, use `import --guide` to choose one. The compiler rechecks each build without editing your Markdown or saving a prefix rule.
+
 If a copied landing file still references `../../img/logo.png` and that path is missing or leaves the Markdown tree, mark-static also checks `img/logo.png` beside the landing file. It keeps the full path after the leading `../` segments, skips symlinks and hidden paths, and never reads above the Markdown root for this recovery. The same rule applies to Markdown images and HTML `<img>` tags.
 
 If images live in a separate website directory, set `imageRoot: '../website/static'` relative to the Markdown folder. A reference like `![Screen](/images/screen.png)` then looks in `website/static/images/` after checking the Markdown and site assets. This fallback copies referenced root-relative PNG, JPEG, GIF, WebP and AVIF images. A directory inside the Markdown tree, such as `.vuepress/public`, can also supply SVGs. Only choose a trusted directory because SVGs are published as supplied. Relative image paths still resolve beside the article.
