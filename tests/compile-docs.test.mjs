@@ -3668,7 +3668,7 @@ test('PyMdown snippets include Markdown, sections and ordered ranges across nest
 
 test('PyMdown section markers stay out of public Markdown and tracked snippets follow file changes', async (t) => {
 	const options = await fixture(t, {
-		'index.md': '# Start\n\n--8<-- "shared.md:example"\n\n--8<-- "docs/plain.txt"',
+		'index.md': '# Start\n\n--8<-- "content/shared.md:example"\n\n--8<-- "docs/plain.txt"',
 		'shared.md': '# Shared\n\n--8<-- [start:example]\nOnly this\n--8<-- [end:example]\n\nOutside',
 		'plain.txt': 'local'
 	});

@@ -184,11 +184,12 @@ export function fileIncludes(context, source, body) {
 					relative = name.slice(key.length + 1);
 				}
 			}
-			// A conventional MkDocs checkout addresses docs/ from mkdocs.yml.
-			// Never shadow a real directory, configured mount or symlink.
-			if (spec.pymdown && !prefix && name.startsWith('docs/')) {
-				files.set('docs', { absolute: path.join(contentRoot, 'docs') });
-				if (absent(contentRoot, 'docs')) relative = name = name.slice(5);
+			// A conventional MkDocs checkout addresses docs/ or content/ from
+			// mkdocs.yml. Never shadow a directory, configured mount or symlink.
+			const base = spec.pymdown && !prefix && /^(docs|content)\//.exec(name)?.[1];
+			if (base) {
+				files.set(base, { absolute: path.join(contentRoot, base) });
+				if (absent(contentRoot, base)) relative = name = name.slice(base.length + 1);
 			}
 			if (stack.includes(name)) return unavailable('circular include');
 			if (!prefix && name.startsWith('../')) {

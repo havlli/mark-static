@@ -151,7 +151,7 @@ The renderer never runs included code. It indexes the visible excerpt for search
 
 ### PyMdown snippets {: #pymdown-snippets }
 
-Use a quoted path on its own line. The path starts at the Markdown root, even in a nested article. If there is no directory called `docs` in that root, the compiler also accepts the MkDocs spelling `docs/examples/client.py` for `examples/client.py`.
+Use a quoted path on its own line. The path starts at the Markdown root, even in a nested article. For a copied MkDocs folder, a leading `docs/` or `content/` can also refer to the Markdown root. A real directory or an explicit mapping takes priority.
 
 ````md
 --8<-- "partials/intro.md"
