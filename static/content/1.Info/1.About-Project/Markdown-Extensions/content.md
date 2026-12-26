@@ -149,6 +149,41 @@ Use an mdBook include inside a language fence to display source verbatim. Use a 
 
 The renderer never runs included code. It indexes the visible excerpt for search and checks links in included Markdown. A missing file produces a warning and a visible placeholder. Run `npx mark-static check` before publishing. Standalone exports contain the entire referenced file, including lines outside the displayed excerpt.
 
+### PyMdown snippets {: #pymdown-snippets }
+
+Use a quoted path on its own line. The path starts at the Markdown root, even in a nested article. If there is no directory called `docs` in that root, the compiler also accepts the MkDocs spelling `docs/examples/client.py` for `examples/client.py`.
+
+````md
+--8<-- "partials/intro.md"
+
+??? example "Run the client"
+
+    ```python
+    --8<-- "examples/client.py:connect"
+    ```
+````
+
+In `examples/client.py`, put `# --8<-- [start:connect]` and `# --8<-- [end:connect]` around the code you want to show. Readers see the selected lines without the markers. In a code fence the text keeps the fence language and indentation. Outside a fence, Markdown files can supply headings, links and further includes. Local SVG files appear as images.
+
+To combine files, put one unquoted path per line between two markers. This example includes the first three lines of a file and the last two lines of the output.
+
+```md
+--8<--
+examples/client.py:1:3
+examples/client.output:-2:
+--8<--
+```
+
+Ranges count from one and include both endpoints. Use `:4` to read from line four to the end or `:1:2,5:7` to combine ranges. Skip a file in a list with a leading semicolon. To show a literal directive, use a Markdown fence or prefix the marker with `;`.
+
+The example below displays the second line of the configuration file used earlier. Open the panel to see the result.
+
+??? example "Show the include path"
+
+    ```js
+    --8<-- "1.Info/1.About-Project/Markdown-Extensions/example.js:2:2"
+    ```
+
 ## Custom heading IDs {#heading-ids}
 
 Keep inbound links stable when you rename a heading. The heading above uses this source.
@@ -162,6 +197,14 @@ Keep inbound links stable when you rename a heading. The heading above uses this
 The suffix sets the fragment without changing the displayed title. IDs are case-sensitive and can contain letters, numbers, underscores, hyphens, periods and colons. The Docusaurus form `## Custom heading IDs {/* #heading-ids */}` works too. Put a space before the suffix. Wrap a literal marker in backticks to display it.
 
 Translated pages can also use `## 安装 %{#install}%` or `## 如何安装？%{#install}%`. Both headings accept links to `#install`. A paired percent marker can follow the title directly and can include `≤` or `≥` in its ID.
+
+Python-Markdown attribute lists can use spaces and an optional colon. The following heading is available at `#output_format`. Its title in search and navigation is **Output format**.
+
+```md
+### Output format {: #output_format .setting title="Output setting" }
+```
+
+Use `#id` or `id="id"` for the fragment and `.class` or `class="one two"` for CSS classes. The renderer also accepts `title`, `lang`, `dir` and `aria-label`. Event handlers and inline styles are excluded. You can link to a bold option name with an attached ID, for example `**prefix**{ #prefix }`.
 
 A standalone line such as `{#old-name}` adds an anchor. Admonitions and details can also take a trailing ID, as in `::: warning Check first {#check-first}`.
 

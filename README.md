@@ -427,13 +427,15 @@ Use `note`, `info`, `tip`, `important`, `warning`, `caution` or `danger` for adm
 
 Translated headings can use paired percent markers such as `## 安装 %{#install}%`. Readers can follow `#install` in either language. The markers stay out of the title, table of contents and search text.
 
+Python-Markdown headings can use `## Setup { #setup }` or `## Setup {: #setup .guide title="Setup guide" }`. Both keep `#setup` as the destination and show **Setup** in navigation and search. Attach an ID to a bold option name with `**prefix**{#prefix}`.
+
 Search and link checks cover every tab. Readers can use arrow keys, Home and End. Without JavaScript, all panels remain visible. See the [Markdown extensions guide](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md) for examples.
 
 ### Template directives and file includes
 
 The renderer understands paired Hugo notices, tabs, steps, glossary entries and literal `ref` and `relref` destinations. PyMdown slash blocks such as `/// note`, `/// details` and consecutive `/// tab | Label` blocks work too. These forms render as static Markdown without running a template engine.
 
-Put each include on its own line. Hugo and Typer paths start at the Markdown root. mdBook paths start beside the file containing the directive.
+Put each include on its own line. Hugo, Typer and PyMdown paths start at the Markdown root. mdBook paths start beside the file containing the directive.
 
 <!-- prettier-ignore -->
 ```md
@@ -445,6 +447,10 @@ Put each include on its own line. Hugo and Typer paths start at the Markdown roo
 ```
 
 Included Markdown participates in heading IDs, search and link checks. Its links resolve from the article that displays it. Source files render as escaped code. Use `:name` to select an mdBook `ANCHOR: name` region. `rustdoc_include` and `playground` display Rust examples without compiling or executing them. Keep literal examples in Markdown fences.
+
+PyMdown snippets work with local files. Put `--8<-- "partials/intro.md"` on its own line to include Markdown, or put `--8<-- "examples/demo.cpp:2:8"` inside a code fence to display lines 2 through 8. Use `:name` for a section between `--8<-- [start:name]` and `--8<-- [end:name]`. Put unquoted paths between two standalone `--8<--` lines to include a list of files. A leading semicolon escapes a directive or skips a list entry. The compiler never fetches remote snippets.
+
+In MkDocs content, indent the body under `!!! note`, `??? example`, `???+ example` or `=== "Tab label"` by four spaces. Nested fences keep their language and indentation. Local SVG snippets outside fences use the image pipeline. See [PyMdown snippets](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#pymdown-snippets) for examples.
 
 For a full checkout, the CLI can detect a sibling `docs_src` in a MkDocs or GitHub project and `listings` or `examples` for mdBook. Review `includeRoots` in the import report before publishing. Use `--no-config` with `dev`, `check` or `build` to restrict includes to the Markdown tree. In an existing config, map each supported prefix to a trusted directory relative to that tree.
 
