@@ -147,6 +147,44 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			await waitFor('/', Buffer.from(changed).toString('base64'));
 		});
 	});
+	await t.test('discovers and refreshes public submodules in a Python namespace', async () => {
+		const cwd = path.join(fixture, 'namespace');
+		const pkg = path.join(cwd, 'src/handlers/python');
+		await fs.mkdir(pkg, { recursive: true });
+		await fs.mkdir(path.join(cwd, 'docs'));
+		await fs.writeFile(path.join(cwd, 'pyproject.toml'), '[project]');
+		await fs.writeFile(
+			path.join(cwd, 'docs/index.md'),
+			'# ::: handlers.python\n    options:\n        show_submodules: true'
+		);
+		await fs.writeFile(path.join(pkg, '__init__.py'), '"""Python adapter."""');
+		await fs.writeFile(path.join(pkg, '_secret.py'), 'class Secret: pass');
+		await fs.writeFile(path.join(pkg, 'client.py'), 'class Client: pass');
+		const plan = JSON.parse((await runNode([cli, 'import', '--write', '--json'], { cwd })).stdout);
+		assert.deepEqual(plan.config.pythonPackages, { handlers: '../src/handlers' });
+		assert.deepEqual([...plan.errors, ...plan.warnings], []);
+		await runNode([cli, 'build', '--strict'], { cwd });
+		const home = await fs.readFile(path.join(cwd, 'build/index.html'), 'utf8');
+		assert.match(home, /id="handlers\.python\.client\.Client"/);
+		assert.doesNotMatch(home, /Secret|show_submodules/);
+		assert.equal(
+			(await fs.readdir(path.join(cwd, 'build'), { recursive: true })).some((file) =>
+				file.endsWith('.py')
+			),
+			false
+		);
+		await withServer(cli, cwd, ['dev'], async (request, waitFor) => {
+			await waitFor('/', 'handlers.python.client.Client');
+			const extra = path.join(pkg, 'extra.py');
+			await fs.writeFile(extra, 'def fetch(): pass');
+			await waitFor('/', 'handlers.python.extra.fetch');
+			await fs.unlink(extra);
+			await fs.writeFile(path.join(pkg, 'client.py'), 'class Updated: pass');
+			const updated = await waitFor('/', 'handlers.python.client.Updated');
+			assert.doesNotMatch(updated, /handlers\.python\.extra/);
+			assert.equal((await request('/content/client.py')).status, 404);
+		});
+	});
 	await t.test('previews unresolved links live and keeps the previous build separate', async () => {
 		await exerciseSourcePreview(cli, fixture);
 	});
@@ -831,8 +869,8 @@ async function exerciseSourcePreview(cli, fixture) {
 				'# ::: sdk\n    options:\n        show_submodules: true\n        inherited_members: true\n\n## ::: sdk.missing'
 			);
 			const partial = await waitFor('/content/more', 'Unsupported API option');
-			assert.match(partial, /3 on this page · 3 in total/);
-			assert.match(partial, /show_submodules/);
+			assert.match(partial, /2 on this page · 2 in total/);
+			assert.doesNotMatch(partial, /show_submodules/);
 			assert.match(partial, /inherited_members/);
 			assert.match(partial, /Unavailable API reference/);
 			assert.match(partial, /<h2 id="sdk.Client">/);
