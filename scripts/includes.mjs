@@ -149,6 +149,8 @@ export function fileIncludes(context, source, body) {
 	}
 	function extension(onUnavailable, onReference) {
 		const stack = [source];
+		const snapshots = context.generatedDocs?.[source]?.apiReferences;
+		let inSnapshot = false;
 		let remaining = 4 * 1024 * 1024;
 		let count = 0;
 		function expand(spec, lexer, raw) {
@@ -251,7 +253,20 @@ export function fileIncludes(context, source, body) {
 			tokenizer(src) {
 				if (/^ {0,3}:::/.test(src)) {
 					const ref = readApiReference(src);
-					if (ref) return renderApiReference(ref, onReference);
+					if (ref) {
+						ref.nested = stack.length > 1 || inSnapshot;
+						// Only replace live directives with exactly the reviewed settings.
+						// A literal example or a newly included partial cannot consume a snapshot.
+						const text = !ref.nested && snapshots?.[ref.raw];
+						if (typeof text === 'string' && text.trim()) {
+							inSnapshot = true;
+							const tokens = blocks(this.lexer, text + '\n');
+							inSnapshot = false;
+							onReference?.({ ...ref, via: 'generated' });
+							return { type: 'docsBlock', kind: 'plain', raw: ref.raw, tokens };
+						}
+						return renderApiReference(ref, onReference);
+					}
 				}
 				if (/^ {0,3};*-+8<-/.test(src)) {
 					const group = readSnippets(src);

@@ -17,13 +17,23 @@ const link = (source, target) =>
 
 // A generated copy may predate edits to the template. Extract only the
 // interior of a marker bounded by the same two unique lines in both copies.
-function extract(body, published, marker) {
+function extract(body, published, marker, symbol) {
 	const pos = body.indexOf(marker);
 	if (pos < 0 || pos !== body.lastIndexOf(marker)) return;
 	const before = body.slice(0, pos);
 	const after = body.slice(pos + marker.length);
 	let value;
-	if (!after.trim() && before.trim() && published.startsWith(before)) {
+	if (symbol && !before.trim() && !after.trim()) {
+		// A page consisting solely of a directive has no surrounding lines.
+		// Require the same qualified name in a generated heading.
+		if (
+			!published
+				.split('\n')
+				.some((line) => /^#{1,6}\s/.test(line) && line.split(/[^\w.]+/).includes(symbol))
+		)
+			return;
+		value = published.trim();
+	} else if (!after.trim() && before.trim() && published.startsWith(before)) {
 		// At EOF there is no second boundary. Require the entire prefix.
 		value = published.slice(before.length).trimEnd();
 	} else {
@@ -46,11 +56,12 @@ function extract(body, published, marker) {
 			.replace(/^\n+|\n+$/g, '');
 	}
 	if (!value.trim() || generatedMarkers(value).length) return;
+	if (symbol && /^ *:::[ \t]+[a-zA-Z_]\w*(?:\.\w+)*[ \t]*$/m.test(value)) return;
 	if (marker === '@VERSION@' && !/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(value)) return;
 	return value;
 }
 
-async function mirrorBlocks(root, source, body, markers, notes) {
+async function mirrorBlocks(root, source, body, markers, notes, symbols) {
 	const blocks = {};
 	if (!publicEntry(root, source)?.isFile()) {
 		notes.add(source + ': no matching generated Markdown file.');
@@ -62,10 +73,16 @@ async function mirrorBlocks(root, source, body, markers, notes) {
 		return blocks;
 	}
 	const published = copy.content.replaceAll('\r\n', '\n');
-	for (const marker of markers) {
-		const value = extract(body, published, marker);
+	for (const marker of [...markers, ...symbols.keys()]) {
+		const value = extract(body, published, marker, symbols.get(marker));
 		if (value) blocks[marker] = value;
-		else notes.add(source + ': could not uniquely match ' + marker + ' in the generated Markdown.');
+		else
+			notes.add(
+				source +
+					': could not uniquely match ' +
+					(symbols.get(marker) ?? marker) +
+					' in the generated Markdown.'
+			);
 	}
 	return blocks;
 }
@@ -214,13 +231,27 @@ export async function planGeneratedDocs(
 				continue;
 			}
 		}
-		if (!page.generatedSections && !requested.has(source)) continue;
+		const symbols = new Map();
+		if (mirror) {
+			for (const { raw, target, nested } of page.apiReferences ?? []) {
+				if (!nested) symbols.set(raw, target);
+			}
+		}
+		if (!page.generatedSections && !requested.has(source) && !symbols.size) continue;
 		const body = page.body.replaceAll('\r\n', '\n');
 		const markers = generatedMarkers(body);
 		const blocks =
-			mirror && page.generatedSections
-				? await mirrorBlocks(mirror, source, body, markers, notes)
+			mirror && (page.generatedSections || symbols.size)
+				? await mirrorBlocks(mirror, source, body, markers, notes, symbols)
 				: {};
+		const apiReferences = {};
+		for (const [raw, target] of symbols) {
+			if (!blocks[raw]) continue;
+			apiReferences[raw] = blocks[raw];
+			delete blocks[raw];
+			repairs.push({ source, marker: target, evidence: 'Matching generated API reference' });
+		}
+		if (Object.keys(apiReferences).length) docs.set(source, { apiReferences });
 		for (const marker of Object.keys(blocks))
 			repairs.push({
 				source,
@@ -245,7 +276,7 @@ export async function planGeneratedDocs(
 				});
 			}
 		}
-		if (Object.keys(blocks).length) docs.set(source, { blocks });
+		if (Object.keys(blocks).length) docs.set(source, { ...docs.get(source), blocks });
 	}
 	const groups = Map.groupBy(fragments, ({ target, hash }) => target + '#' + hash);
 	for (const links of groups.values()) {

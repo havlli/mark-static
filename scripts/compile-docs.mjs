@@ -1065,7 +1065,8 @@ export async function compileDocs(options, cache) {
 			);
 		}
 		const unavailableApis = new Set();
-		for (const { target } of result.apiReferences) {
+		for (const { target, via } of result.apiReferences) {
+			if (via) continue;
 			record(source, 'api-reference', target);
 			unavailableApis.add(target);
 		}

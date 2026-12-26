@@ -2743,3 +2743,50 @@ test('unavailable API references appear in guided import and block strict public
 	await assert.rejects(run('check'), /unavailable API reference: package.Client/);
 	await assert.rejects(run('build', '--strict'), /unavailable API reference: package.Client/);
 });
+
+test('generated API references match exact directives, retain local edits and never replace literal examples', async (t) => {
+	const { cwd, inspect, run } = await importFixture(t, {
+		'docs/index.md':
+			'# Local\n\n[Client](api.md#client)\n\nBefore\n\n::: acme.open\n    options:\n        members: false\n\nAfter',
+		'docs/api.md': '::: acme.Client',
+		'published/index.md': '# Old\n\nBefore\n\n## Open\n\nOpens a file.\n\nAfter',
+		'published/api.md': '# `acme.Client` {#client}\n\nClient documentation.'
+	});
+	const r = await inspect('--generated-docs', 'published', '--write');
+	assert.deepEqual([...r.errors, ...r.warnings, ...r.contentIssues], []);
+	assert.equal(r.generatedRepairs.length, 2);
+	assert.equal(
+		r.config.generatedDocs['api.md'].apiReferences['::: acme.Client'],
+		'# `acme.Client` {#client}\n\nClient documentation.'
+	);
+	assert.doesNotMatch(JSON.stringify(r.config), /Old/);
+	await fs.rm(path.join(cwd, 'published'), { recursive: true });
+	await run('check');
+	await fs.writeFile(
+		path.join(cwd, 'docs/index.md'),
+		'# Local\n\n::: acme.open\n    options:\n        members: true'
+	);
+	await assert.rejects(run('check'), /unavailable API reference: acme.open/);
+	await fs.writeFile(
+		path.join(cwd, 'docs/index.md'),
+		'# Local\n\n~~~md\n::: acme.open\n    options:\n        members: false\n~~~'
+	);
+	await run('check');
+});
+
+test('generated API recovery declines unexpanded, draft, mismatched and ambiguous counterparts', async (t) => {
+	const { inspect } = await importFixture(t, {
+		'docs/one.md': '::: foo.one',
+		'published/one.md': '# foo.one\n\n::: foo.one',
+		'docs/two.md': '::: foo.two',
+		'published/two.md': '---\ndraft: true\n---\n# foo.two',
+		'docs/three.md': '::: foo.three',
+		'published/three.md': '# foo.other',
+		'docs/four.md': '# Four\n\n::: foo.four\n\n::: foo.four',
+		'published/four.md': '# Four\n\n## foo.four'
+	});
+	const r = await inspect('--generated-docs', 'published');
+	assert.deepEqual(r.generatedRepairs, []);
+	assert.equal(r.contentIssues.length, 4);
+	assert.equal(r.config.generatedDocs, undefined);
+});
