@@ -118,9 +118,14 @@ function homeContent({ pageType, layout, title, hero, features }) {
 	return blocks.filter(Boolean).join('\n\n');
 }
 
-export function headingTitle(tokens) {
+export function headingTitle(tokens, literalReferences = false) {
 	return tokens
-		.map((token) => (token.tokens ? headingTitle(token.tokens) : (token.text ?? token.raw)))
+		.map((token) => {
+			const label = token.tokens
+				? headingTitle(token.tokens, literalReferences)
+				: (token.text ?? token.raw);
+			return literalReferences && token.symbol ? '[' + label + token.suffix : label;
+		})
 		.join('');
 }
 

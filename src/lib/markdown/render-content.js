@@ -216,7 +216,7 @@ function renderIpLiteral(renderer, token) {
 	return Renderer.prototype[token.type].call(renderer, token).replace(encodeURI(host), host);
 }
 
-function createParser(includeExtension, refs, api) {
+function createParser(includeExtension, refs, api, literalTitles) {
 	const slugger = new GithubSlugger();
 	const explicit = new Set();
 	return new Marked(highlight, {
@@ -252,11 +252,15 @@ function createParser(includeExtension, refs, api) {
 				return `<strong id="${id}">${this.parser.parseInline(tokens)}</strong>`;
 			},
 			heading({ tokens, depth, id, attrs }) {
+				const title = headingTitle(tokens);
 				if (!id) {
-					const title = headingTitle(tokens);
 					do id = slugger.slug(title);
 					while (explicit.has(id));
 				}
+				// Before API linking, the entire reference was visible in the
+				// heading. Preserve bookmarks based on that spelling as aliases.
+				const literal = headingTitle(tokens, true);
+				if (literal !== title) literalTitles.set(id, literal);
 				const attributes = Object.entries(attrs)
 					.map(([name, value]) => ` ${name}="${escapeHtml(value)}"`)
 					.join('');
@@ -408,15 +412,24 @@ function markUnresolved(node, original, { reason, href, id }) {
 // Other generators turn punctuation into separators (vi.fn → vi-fn) and
 // strip leading dashes from CLI options. Only alias a unique, visible heading.
 // Keep real IDs and legacy names reserved, including case-only variations.
-function headingAliases(elements, anchors, headings, allowAlias) {
+function headingAliases(elements, anchors, headings, allowAlias, literalTitles) {
 	const reserved = new Set(Array.from(anchors, (id) => id.toLowerCase()));
 	const aliases = new Map();
 	const roots = headings.filter((heading) => heading.depth === 1);
 	const namespace = roots.length === 1 && roots[0].title.toLowerCase();
+	const separated = (text) =>
+		text
+			.toLowerCase()
+			.replace(/[^\p{L}\p{M}\p{N}]+/gu, '-')
+			.replace(/^-|-$/g, '');
 	for (const { id, title } of headings) {
 		const lower = title.toLowerCase();
-		const separated = lower.replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
-		const candidates = [slug(title), separated, id.toLowerCase().replace(/-+/g, '-')];
+		const candidates = [slug(title), separated(title), id.toLowerCase().replace(/-+/g, '-')];
+		const literal = literalTitles.get(id);
+		if (literal) {
+			const oldId = slug(literal);
+			candidates.push(oldId, separated(literal), oldId.replace(/-+/g, '-'));
+		}
 		// On the Vi page, vi.fn can also be linked as #fn. Do not drop a
 		// qualifier from arbitrary prose or from a different namespace.
 		const member = /^([\w$]+(?:\.[\w$]+)*)\.([a-z_$][\w$]*)$/.exec(lower);
@@ -491,7 +504,10 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 		(ref) => apiReferences.push(ref),
 		api
 	);
-	const html = await createParser(extension, tokenizer.refs, api).parse(body, { tokenizer });
+	const literalTitles = new Map();
+	const html = await createParser(extension, tokenizer.refs, api, literalTitles).parse(body, {
+		tokenizer
+	});
 	const document = parseDocument(sanitizeRenderedMarkdown(html));
 	const anchors = new Set();
 	const elements = findAll(
@@ -540,7 +556,7 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 		headings,
 		headingGroups,
 		sections,
-		aliases: headingAliases(elements, anchors, headings, allowAlias),
+		aliases: headingAliases(elements, anchors, headings, allowAlias, literalTitles),
 		resources,
 		render(urls, fallbackAlts, apiUrls) {
 			renderApiLinks(apiUrls);

@@ -4538,3 +4538,21 @@ test('guide symbols follow additions and removals without changing unrelated Mar
 	assert.deepEqual(removed.html, before.html);
 	assert.deepEqual(removed.manifest.searchIndex, before.manifest.searchIndex);
 });
+
+test('linking API names in headings preserves previous bookmarks and explicit heading IDs', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Guide\n\n## [`Run`][lib.run] command\n\n## Start [**now**][lib.run] {#start-here}',
+		'api.md':
+			'# API\n\n::: lib.run\n\n[old](index.md#runlibrun-command) [separated](index.md#run-lib-run-command) [manual](index.md#start-now-lib-run)',
+		'lib.py': 'def run(): pass'
+	});
+	const { html, errors, warnings } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	const guide = html.get('/');
+	assert.match(guide, /<h2 id="run-command"><a href="\/manual\/content\/api#lib.run">/);
+	for (const id of ['runlibrun-command', 'run-lib-run-command', 'start-here', 'start-now-lib-run'])
+		assert.ok(guide.includes('id="' + id + '"'));
+	assert.equal(html.get('/content/api').match(/href="\/manual\/#run-command"/g).length, 2);
+	assert.match(html.get('/content/api'), /href="\/manual\/#start-here"/);
+});
