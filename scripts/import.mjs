@@ -381,6 +381,7 @@ export async function planImport(
 		generatedRepairs,
 		headingRepairs,
 		imageRepairs: compiled.imageRepairs.map(({ source, from, to }) => ({ source, from, to })),
+		contentIssues: compiled.contentIssues,
 		externalLinkSuggestions,
 		unresolvedLinks,
 		linkRepairGroups: linkRepairGroups(unresolvedLinks),
@@ -392,6 +393,25 @@ export async function planImport(
 	};
 }
 
+function printContentIssues(issues) {
+	if (!issues.length) return;
+	const labels = {
+		'removed-link': 'removed link',
+		'page-fallback': 'page fallback',
+		'unavailable-include': 'unavailable include',
+		'empty-article': 'empty article',
+		'template-call': 'unexpanded template call',
+		'mdx-import': 'visible MDX import'
+	};
+	const pages = new Set(issues.map(({ source }) => source));
+	console.log('Review content on ' + count(pages.size, 'page') + ' before publishing.');
+	for (const [kind, items] of Map.groupBy(issues, (item) => item.kind)) {
+		const total = items.reduce((sum, item) => sum + item.occurrences, 0);
+		console.log('  ' + count(total, labels[kind]) + ' · See ' + line(items[0].source));
+	}
+	console.log('Use --json to review contentIssues by source and occurrence count.');
+}
+
 function printIssues(plan) {
 	const { beforeRepairs, errors, warnings, issueGroups } = plan;
 	if (beforeRepairs)
@@ -401,6 +421,7 @@ function printIssues(plan) {
 	console.log(
 		`Validation found ${count(errors.length, 'error')} and ${count(warnings.length, 'warning')} with these settings.`
 	);
+	printContentIssues(plan.contentIssues);
 	const actions = new Set();
 	for (const { severity, target, count: size, files, examples, action } of issueGroups.slice(
 		0,

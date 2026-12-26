@@ -400,6 +400,48 @@ async function importFixture(t, files) {
 	return { cwd, run, inspect };
 }
 
+test('import reports content loss after repairs and check catches it even with valid links', async (t) => {
+	const { cwd, run, inspect } = await importFixture(t, {
+		'docs/index.md': '# Manual\n\n[One](#old) [Two](#old)\n\n## New',
+		'docs/guide.md': '# Guide\n\n{{ render() }} {{ render() }}',
+		'docs/blank.md': '---\ntitle: Empty\n---\n<ClientOnly />',
+		'docs/snippet.md': '# Example\n\n{* docs_src/demo.py *}',
+		'docs/hidden.md': '---\ndraft: true\n---\n{{ secret() }}'
+	});
+	const plan = await inspect();
+	assert.deepEqual(plan.errors, []);
+	assert.equal(plan.warnings.length, 4);
+	assert.deepEqual(plan.contentIssues, [
+		{ source: 'index.md', kind: 'removed-link', target: '#old', occurrences: 2 },
+		{ source: 'blank.md', kind: 'empty-article', occurrences: 1 },
+		{ source: 'guide.md', kind: 'template-call', target: 'render', occurrences: 2 },
+		{
+			source: 'snippet.md',
+			kind: 'unavailable-include',
+			target: 'docs_src/demo.py',
+			occurrences: 1
+		}
+	]);
+	assert.equal(plan.unresolvedLinks.length, 1);
+	assert.ok(plan.issueGroups.every((issue) => issue.action));
+	const { stdout } = await run('import', '--guide');
+	assert.match(stdout, /Review content on 4 pages/);
+	assert.match(stdout, /2 removed links/);
+	assert.match(stdout, /2 unexpanded template calls/);
+	assert.match(stdout, /1 unavailable include/);
+	assert.doesNotMatch(stdout, /secret/);
+	const saved = await inspect('--repair-link', plan.unresolvedLinks[0].id + '=#new', '--write');
+	assert.deepEqual(saved.contentIssues, plan.contentIssues.slice(1));
+	assert.equal(saved.config.contentIssues, undefined);
+	assert.deepEqual(saved.unresolvedLinks, []);
+	await assert.rejects(run('check'), /guide.md: unexpanded template call: render/);
+	await fs.writeFile(path.join(cwd, 'docs/guide.md'), '# Guide\n\nExample: \`{{ render() }}\`');
+	await fs.writeFile(path.join(cwd, 'docs/blank.md'), '# Filled');
+	await fs.mkdir(path.join(cwd, 'docs/docs_src'));
+	await fs.writeFile(path.join(cwd, 'docs/docs_src/demo.py'), 'print("hello")');
+	assert.match((await run('check')).stdout, /Checked 4/);
+});
+
 test('managed commands discover a nested GitHub checkout and local public assets without writing settings', async (t) => {
 	const { cwd, run, inspect } = await importFixture(t, {
 		'.git/config':

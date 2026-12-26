@@ -192,6 +192,7 @@ Commands:
                      Use --no-config to skip detection and project code.
   check              Validate content, assets and links.
   import             Inspect Markdown and suggest a config without running project code.
+                     Review missing or unexpanded content in contentIssues with --json.
                      Review automatic heading and API repairs in fragmentAliases.
                      Use --guide to review grouped issues and choose repairs in a terminal.
                      Review detected URL prefixes that map missing links to local pages.
