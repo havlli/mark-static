@@ -2829,7 +2829,7 @@ test('unavailable API references appear in guided import and block strict public
 test('heading import reports unsupported API member options and omitted exports as partial', async (t) => {
 	const { cwd, inspect, run } = await importFixture(t, {
 		'docs/index.md':
-			'# ::: kit\n    options:\n        show_submodules: true\n        inherited_members: true',
+			'# ::: kit\n    options:\n        show_submodules: true\n        inherited_members: all',
 		'pyproject.toml': '[project]',
 		'kit/__init__.py': '__all__ = ["Client", "missing"]\nclass Client: pass'
 	});

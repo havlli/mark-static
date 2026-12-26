@@ -939,7 +939,7 @@ async function exerciseSourcePreview(cli, fixture) {
 			await fs.writeFile(path.join(folder, 'sdk.py'), 'class Client: pass');
 			await fs.writeFile(
 				more,
-				'# ::: sdk\n    options:\n        show_submodules: true\n        inherited_members: true\n\n## ::: sdk.missing'
+				'# ::: sdk\n    options:\n        show_submodules: true\n        inherited_members: all\n\n## ::: sdk.missing'
 			);
 			const partial = await waitFor('/content/more', 'Unsupported API option');
 			assert.match(partial, /2 on this page · 2 in total/);

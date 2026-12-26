@@ -81,7 +81,7 @@ const docSection = {
 		};
 	},
 	renderer({ heading, entries }) {
-		const { api, value, attributeRoot } = this.parser.options;
+		const { api, value, attributeRoot, inherited } = this.parser.options;
 		let html = '<p><strong>' + heading + '</strong></p><ul>';
 		for (const { name, type, tokens } of entries) {
 			let label = '<code>' + escapeHtml(name) + '</code>';
@@ -92,7 +92,7 @@ const docSection = {
 			if (api && heading === 'Attributes' && attributeRoot) {
 				const prefix = value.qualified.split('.').at(-1) + '.';
 				const key = name.startsWith(prefix) ? name.slice(prefix.length) : name;
-				if (/^[a-zA-Z]\w*$/.test(key) && !value.members.has(key)) {
+				if (/^[a-zA-Z]\w*$/.test(key) && !value.members.has(key) && !inherited?.has(key)) {
 					const symbol = attributeRoot + '.' + key;
 					const marker = api.target(symbol, value.qualified + '.' + key);
 					label = '<span id="' + symbol + '"' + marker + '>' + label + '</span>';
@@ -139,6 +139,13 @@ const prose = new Marked({
 });
 
 const name = /^[a-zA-Z_]\w*$/;
+function memberSetting(value) {
+	return (
+		typeof value === 'boolean' ||
+		(Array.isArray(value) && value.every((x) => typeof x === 'string' && name.test(x)))
+	);
+}
+
 function settings(raw) {
 	if (!raw.includes('\n')) return {};
 	if (raw.length > 32768) return;
@@ -157,12 +164,7 @@ function settings(raw) {
 		return;
 	const options = { ...data.selection, ...data.rendering, ...data.options };
 	const members = options.members ?? data.members;
-	if (
-		members !== undefined &&
-		typeof members !== 'boolean' &&
-		(!Array.isArray(members) || !members.every((x) => typeof x === 'string' && name.test(x)))
-	)
-		return;
+	if (members !== undefined && !memberSetting(members)) return;
 	const filters = options.filters ?? [];
 	// Never execute arbitrary regular expressions from a manual.
 	if (
@@ -181,17 +183,28 @@ function filterMatches(filter, key) {
 	return pattern.endsWith('$') ? key.endsWith(term) : key.includes(term);
 }
 
-function selected(object, options, modules = []) {
-	if (Array.isArray(options.members)) return [...new Set(options.members)];
-	if (!object.members || options.members === false) return [];
+function selected(object, options, modules = [], inherited, explicit) {
+	const members = options.members;
+	const inheritedNames = inherited?.keys() ?? [];
+	if (Array.isArray(members) && members.length)
+		return [...new Set([...members, ...(explicit ? inheritedNames : [])])];
+	if (!object.members) return [];
 	const names =
-		object.exports ?? [...object.members].filter(([, item]) => !item.alias).map(([key]) => key);
+		members === false || members?.length === 0
+			? []
+			: (object.exports ??
+				[...object.members].filter(([, item]) => !item.alias).map(([key]) => key));
 	const filters = options.filters ?? [];
-	return [...new Set([...names, ...modules])].filter((key) => {
+	const keys = new Set([...names, ...modules, ...inheritedNames]);
+	return [...keys].filter((key) => {
+		if (explicit && inherited?.has(key)) return true;
+		const member = object.members.get(key) ?? inherited?.get(key);
 		const visible =
 			!key.startsWith('_') ||
 			key === '__init__' ||
-			(!object.module && (key === '__call__' || isDocumentedSpecial(key, object.members.get(key))));
+			(!object.module && (key === '__call__' || isDocumentedSpecial(key, member))) ||
+			// mkdocstrings' default !^_[^_] filter retains documented double-underscore names.
+			(inherited?.has(key) && key.startsWith('__') && !!member.doc);
 		if (!filters.length) return visible;
 		let keep = filters[0].startsWith('!') && visible;
 		for (const filter of filters) {
@@ -215,7 +228,11 @@ function signatureHtml(value, api) {
 	return html + escapeHtml(signature.slice(start));
 }
 
-function pythonHtml(ref, { resolve, submodules }, { wholePage, heading, budget, api }) {
+function pythonHtml(
+	ref,
+	{ resolve, submodules, inheritedMembers },
+	{ wholePage, heading, budget, api }
+) {
 	const { target, raw } = ref;
 	const options = settings(raw);
 	if (!options || budget <= 0) return;
@@ -236,17 +253,33 @@ function pythonHtml(ref, { resolve, submodules }, { wholePage, heading, budget, 
 				heading === target ||
 				heading === '`' + target + '`'));
 	const missing = [];
+	const inherit = options.inherited_members;
+	let unsupportedInheritance = inherit !== undefined && !memberSetting(inherit);
+	const explicit = !unsupportedInheritance && Array.isArray(inherit) ? new Set(inherit) : undefined;
+	const ancestors = new Set();
 	let text = '';
 	let count = 0;
-	function append(value, path, depth) {
+	function append(value, path, depth, qualified = value.inheritedAs ?? value.qualified) {
 		if (++count > 2048 || text.length > budget) return false;
+		let inherited;
+		if ((inherit === true || explicit?.size) && value.sourceModule) {
+			const available = inheritedMembers(value);
+			if (!available) unsupportedInheritance = true;
+			else if (explicit) {
+				inherited = new Map();
+				for (const key of explicit) {
+					if (available.has(key)) inherited.set(key, available.get(key));
+					else if (depth === level && !value.members.has(key)) missing.push(path + '.' + key);
+				}
+			} else inherited = available;
+		}
 		const title =
 			(depth === level && options.show_root_full_path !== false) ||
 			(depth === level + 1 && object.module)
 				? path
 				: path.split('.').at(-1);
 		const tag = 'h' + Math.min(6, depth);
-		const attrs = ' id="' + path + '"' + (api?.target(path, value.qualified) ?? '');
+		const attrs = ' id="' + path + '"' + (api?.target(path, qualified, value.qualified) ?? '');
 		if (depth === level && hideRoot) text += '<span' + attrs + '></span>';
 		else text += '<' + tag + attrs + '><code>' + escapeHtml(title) + '</code></' + tag + '>\n';
 		if (value.signature)
@@ -256,7 +289,7 @@ function pythonHtml(ref, { resolve, submodules }, { wholePage, heading, budget, 
 				depth !== level ||
 				(!options.filters?.length && (options.members === undefined || options.members === true));
 			const attributeRoot = value.members && !value.module && allMembers ? path : undefined;
-			text += prose.parse(value.doc, { api, value, attributeRoot });
+			text += prose.parse(value.doc, { api, value, attributeRoot, inherited });
 		}
 		for (const [param, doc] of value.parameters ?? []) {
 			text +=
@@ -278,9 +311,10 @@ function pythonHtml(ref, { resolve, submodules }, { wholePage, heading, budget, 
 			modules = submodules(value);
 			if (!modules) return false;
 		}
-		for (const child of selected(value, selection, modules)) {
+		ancestors.add(value);
+		for (const child of selected(value, selection, modules, inherited, explicit)) {
 			const full = path + '.' + child;
-			let member = value.members?.get(child);
+			let member = value.members?.get(child) ?? inherited?.get(child);
 			if (member?.alias || (!member && value.module)) member = resolve([...value.module, child]);
 			// A re-export can point back to an ancestor or into private source.
 			// Recurse only into a physical child of the current package.
@@ -293,7 +327,10 @@ function pythonHtml(ref, { resolve, submodules }, { wholePage, heading, budget, 
 					missing.push(full);
 				continue;
 			}
-			if (!append(member, full, depth + 1)) return false;
+			if (ancestors.has(member)) continue;
+			const subclass = inherited?.has(child) || qualified !== value.qualified;
+			if (!append(member, full, depth + 1, subclass ? qualified + '.' + child : member.qualified))
+				return false;
 			if (options.summary && api) {
 				const kind = member.module
 					? 'modules'
@@ -306,6 +343,7 @@ function pythonHtml(ref, { resolve, submodules }, { wholePage, heading, budget, 
 					summary.push(api.link(full, '<code>' + escapeHtml(child) + '</code>'));
 			}
 		}
+		ancestors.delete(value);
 		if (summary.length)
 			text = text.slice(0, start) + '<p>' + summary.join(' · ') + '</p>\n' + text.slice(start);
 		return text.length <= budget;
@@ -313,7 +351,7 @@ function pythonHtml(ref, { resolve, submodules }, { wholePage, heading, budget, 
 	if (!append(object, target, level)) return;
 	if (!object.doc && !object.signature && count === 1 && !missing.length) return;
 	ref.via = 'python';
-	if (missing.length) ref.missing = missing;
+	if (missing.length) ref.missing = [...new Set(missing)];
 	// Report unsupported settings separately from specific missing symbols.
 	const unsupported = [];
 	if (
@@ -322,12 +360,7 @@ function pythonHtml(ref, { resolve, submodules }, { wholePage, heading, budget, 
 		typeof options.show_submodules !== 'boolean'
 	)
 		unsupported.push('show_submodules');
-	if (
-		options.members !== false &&
-		options.members?.length !== 0 &&
-		(options.inherited_members === true || options.inherited_members?.length)
-	)
-		unsupported.push('inherited_members');
+	if (unsupportedInheritance) unsupported.push('inherited_members');
 	if (unsupported.length) ref.unsupported = unsupported;
 	return text;
 }

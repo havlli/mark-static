@@ -5396,6 +5396,7 @@ test('direct Python references follow inherited members in C3 order through loca
 			'## ::: pkg.Outer.Nested.run',
 			'## ::: pkg.client.Wrapped.run'
 		].join('\n\n'),
+		'guide.md': '# Use the client\n\n[Start][pkg.client.Client.run]',
 		'pkg/__init__.py': 'from .client import Client, Outer',
 		'pkg/base.py': [
 			'__all__ = ["Root"]',
@@ -5435,6 +5436,7 @@ test('direct Python references follow inherited members in C3 order through loca
 	assert.match(home, /timeout: int/);
 	assert.match(home, /region: str/);
 	assert.doesNotMatch(home, /Root implementation|Superseded implementation|hidden/);
+	assert.match(result.html.get('/content/guide'), /href="\/manual\/#pkg.Client.run"/);
 });
 
 test('inherited Python lookups reject shadowed, unsafe, cyclic and inconsistent bases', async (t) => {
@@ -5490,6 +5492,159 @@ test('inherited Python lookups reject shadowed, unsafe, cyclic and inconsistent 
 		names.map((key) => 'sdk.' + key + '.run')
 	);
 	assert.doesNotMatch(result.html.get('/'), /def run|Do not show|External method/);
+});
+
+test('inherited members keep subclass anchors, defining scopes, summaries and searchable prose', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Guide\n\n[Run][pkg.Client.run] [Source][pkg.client.Real.run] [Base][pkg.base.Base.run] [Field][pkg.Client.region]',
+		'api.md':
+			'## ::: pkg.Client\n    options:\n        inherited_members: true\n        summary: true',
+		'base.md': '::: pkg.Parent',
+		'types.md': '::: pkg.base.Result',
+		'pkg/__init__.py': 'from .base import Base as Parent\nfrom .client import Real as Client',
+		'pkg/base.py': [
+			'class Result: pass',
+			'class Base:',
+			'    def __init__(self):',
+			'        self.region: str = "internal-value"',
+			'        """Service region."""',
+			'    def run(self) -> Result:',
+			'        """Start the worker and return a [result][Result]."""',
+			'    def close(self): """Superseded."""',
+			'    class Options:',
+			'        timeout: int'
+		].join('\n'),
+		'pkg/client.py': [
+			'from .base import Base',
+			'class Result: pass',
+			'class Real(Base):',
+			'    """See [run][Real.run].',
+			'',
+			'    Attributes:',
+			'        region: Deployment location.',
+			'    """',
+			'    def close(self): """Close this client."""'
+		].join('\n')
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.warnings, ...result.errors], []);
+	const page = result.html.get('/content/api');
+	assert.equal(page.match(/id="pkg.Client.region"/g).length, 1);
+	assert.equal(page.match(/href="#pkg.Client.run"/g).length, 2);
+	assert.equal(page.match(/href="\/manual\/content\/types#pkg.base.Result"/g).length, 2);
+	assert.match(page, /<h3 id="pkg.Client.run">/);
+	assert.match(page, /id="pkg.Client.Options.timeout"/);
+	assert.match(page, /Close this client/);
+	assert.doesNotMatch(page, /Superseded|internal-value|pkg.Client.region-1/);
+	const home = result.html.get('/');
+	assert.equal(home.match(/href="\/manual\/content\/api#pkg.Client.run"/g).length, 2);
+	assert.match(home, /href="\/manual\/content\/base#pkg.Parent.run"/);
+	assert.match(home, /href="\/manual\/content\/api#pkg.Client.region"/);
+	assert.match(
+		result.manifest.pages.find((page) => page.route === '/content/api').searchText,
+		/Start the worker/
+	);
+});
+
+test('inherited member selection is opt-in and does not mutate cached classes or base pages', async (t) => {
+	const page = (args) => '::: kit.Child\n    options:\n        ' + args.join('\n        ');
+	const all = 'inherited_members: true';
+	const options = await fixture(t, {
+		'index.md': page([all]),
+		'after.md': '::: kit.Child',
+		'disabled.md': page(['inherited_members: false']),
+		'empty.md': page(['inherited_members: []']),
+		'selected.md': page([all, 'members: [run, local, run, __len__]']),
+		'list.md': page(['inherited_members: [stop, _helper, stop]', 'filters: ["!^stop"]']),
+		'only.md': page(['members: false', 'inherited_members: [run]']),
+		'filtered.md': page([all, 'filters: ["!^_", "!^stop"]']),
+		'module.md': '::: kit\n    options:\n        members: [Child]\n        inherited_members: true',
+		'kit.py': [
+			'class Base:',
+			'    def run(self): pass',
+			'    def stop(self): pass',
+			'    def __iter__(self): """Iterate."""',
+			'    def __len__(self): pass',
+			'    def _helper(self): pass',
+			'    def __detail(self): """Documented double underscore."""',
+			'    def masked(self): pass',
+			'class Child(Base):',
+			'    masked = None',
+			'    def local(self): pass'
+		].join('\n')
+	});
+	const { html, warnings, errors } = await compileDocs(options);
+	assert.deepEqual([...warnings, ...errors], []);
+	const ids = (route) => [...html.get(route).matchAll(/id="kit\.Child\.(\w+)"/g)].map((m) => m[1]);
+	assert.deepEqual(ids('/'), ['local', 'run', 'stop', '__iter__', '__detail']);
+	assert.deepEqual(ids('/content/module'), ids('/'));
+	for (const route of ['after', 'disabled', 'empty'])
+		assert.deepEqual(ids('/content/' + route), ['local']);
+	assert.deepEqual(ids('/content/selected'), ['run', 'local', '__len__']);
+	assert.deepEqual(ids('/content/list'), ['local', 'stop', '_helper']);
+	assert.deepEqual(ids('/content/only'), ['run']);
+	assert.deepEqual(ids('/content/filtered'), ['local', 'run']);
+});
+
+test('inherited member diagnostics keep local declarations and reject unsafe or incomplete selection', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# API',
+			'## ::: kit.Cycle\n    options:\n        inherited_members: true',
+			'## ::: kit.Dynamic\n    options:\n        inherited_members: true',
+			'## ::: kit.Child\n    options:\n        inherited_members: [run, missing]',
+			'## ::: kit.Bad\n    options:\n        inherited_members: ["../secret"]'
+		].join('\n\n'),
+		'kit.py': [
+			'class Cycle(Cycle):',
+			'    def local(self): pass',
+			'class Dynamic(factory()): pass',
+			'class Base:',
+			'    def run(self): pass',
+			'class Child(Base): pass',
+			'class Bad(Base): pass'
+		].join('\n')
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual(
+		result.contentIssues.map(({ target, option }) => [target, option]),
+		[
+			['kit.Cycle', 'inherited_members'],
+			['kit.Dynamic', 'inherited_members'],
+			['kit.Child.missing', undefined],
+			['kit.Bad', 'inherited_members']
+		]
+	);
+	assert.match(result.html.get('/'), /id="kit.Cycle.local"/);
+	assert.match(result.html.get('/'), /id="kit.Child.run"/);
+	assert.doesNotMatch(result.html.get('/'), /kit.Bad.run|secret/);
+});
+
+test('base source edits update inherited members, missing imports and incoming guide links', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n[Run][api.Child.run]',
+		'child.md': '::: api.Child\n    options:\n        inherited_members: true',
+		'api/__init__.py': 'from .base import Base\nclass Child(Base): pass'
+	});
+	const file = path.join(options.rootDir, 'docs/api/base.py');
+	const compile = createDocsCompiler(options);
+	const before = await compile();
+	assert.equal(before.contentIssues[0].option, 'inherited_members');
+	await fs.writeFile(file, 'class Base:\n    def run(self): """Inherited operation."""');
+	const added = await compile([file]);
+	assert.deepEqual(added.contentIssues, []);
+	assert.match(added.html.get('/'), /href="\/manual\/content\/child#api.Child.run"/);
+	assert.match(added.html.get('/content/child'), /Inherited operation/);
+	await fs.writeFile(file, 'class Base:\n    def stop(self): pass');
+	const updated = await compile([file]);
+	assert.doesNotMatch(updated.html.get('/'), /href=/);
+	assert.match(updated.html.get('/content/child'), /id="api.Child.stop"/);
+	assert.deepEqual(updated.html, (await compileDocs(options)).html);
+	await fs.unlink(file);
+	const removed = await compile([file]);
+	assert.deepEqual(removed.html, before.html);
+	assert.deepEqual(removed.contentIssues, before.contentIssues);
 });
 
 test('nested Python classes expand their own members under the public name', async (t) => {

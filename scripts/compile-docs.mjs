@@ -60,23 +60,27 @@ function apiDestinations(pages, prepared, basePath) {
 		const { edition, route } = page;
 		const { apiTargets } = prepared.get(sourceOf(page));
 		if (!apiTargets.length) continue;
-		if (!editions.has(edition)) editions.set(edition, { direct: new Map(), aliases: new Map() });
-		const { direct, aliases } = editions.get(edition);
+		if (!editions.has(edition))
+			editions.set(edition, { direct: new Map(), aliases: new Map(), inherited: new Map() });
+		const { direct, aliases, inherited } = editions.get(edition);
 		function add(index, symbol, id) {
 			if (!index.has(symbol)) index.set(symbol, new Map());
 			const routes = index.get(symbol);
 			routes.set(route, routes.has(route) ? null : '#' + encodeURIComponent(id));
 		}
-		for (const { symbol, qualified, id } of apiTargets) {
+		for (const { symbol, qualified, origin, id } of apiTargets) {
 			add(direct, symbol, id);
 			// A public re-export can be the only page documenting the original
 			// name. A directly documented name always takes precedence.
 			if (qualified && qualified !== symbol) add(aliases, qualified, id);
+			// An inherited copy must not compete with the base class's own page.
+			if (origin && origin !== qualified) add(inherited, origin, id);
 		}
 	}
 	return ({ edition, route }, symbol) => {
 		const index = editions.get(edition);
-		const routes = index?.direct.get(symbol) ?? index?.aliases.get(symbol);
+		const routes =
+			index?.direct.get(symbol) ?? index?.aliases.get(symbol) ?? index?.inherited.get(symbol);
 		if (!routes) return;
 		if (routes.has(route)) return routes.get(route);
 		if (routes.size !== 1) return;

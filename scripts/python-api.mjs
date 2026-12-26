@@ -648,11 +648,15 @@ export function pythonResolver(context, files) {
 			let value = load(parts.slice(0, i));
 			if (value === null) continue;
 			if (!value) return;
+			let inheritedAs;
 			for (let j = i; j < parts.length; j++) {
 				const name = parts[j];
 				let member = value.members?.get(name);
 				if (!member && value.stars) member = wildcardMember(value, name);
-				if (!member && inherit && value.sourceModule) member = inheritedMembers(value)?.get(name);
+				if (!member && inherit && value.sourceModule) {
+					member = inheritedMembers(value)?.get(name);
+					inheritedAs ??= [value.qualified, ...parts.slice(j)].join('.');
+				}
 				value = member;
 				if (!value) return;
 				if (value.alias) {
@@ -660,7 +664,7 @@ export function pythonResolver(context, files) {
 					return resolve([...value.alias, ...parts.slice(j + 1)], depth + 1, inherit);
 				}
 			}
-			return value;
+			return inheritedAs ? { ...value, inheritedAs } : value;
 		}
 	}
 	return { resolve, submodules, inheritedMembers };
