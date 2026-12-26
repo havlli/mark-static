@@ -2939,15 +2939,21 @@ test('generated API recovery declines unexpanded, draft, mismatched and ambiguou
 });
 
 test('imports Python API references from a matched workspace and makes a portable standalone export', async (t) => {
-	const page = '# Guide\n\n::: acme.Client';
+	const page = '# Guide\n\n::: acme.Client\n    options:\n        members: [run, region]';
 	const { cwd, run, inspect } = await importFixture(t, {
 		'copy/index.md': page,
 		'project/docs/index.md': page,
 		'project/pyproject.toml': '[project]',
 		'project/src/sdk/pyproject.toml': '[project]',
 		'project/src/sdk/acme/__init__.py': 'from .client import Client',
-		'project/src/sdk/acme/client.py':
-			'class Client:\n    """API description."""\n    def run(self): pass',
+		'project/src/sdk/acme/client.py': [
+			'class Client:',
+			'    """API description."""',
+			'    def __init__(self):',
+			'        self.region: str = "internal-value"',
+			'        """Client deployment region."""',
+			'    def run(self): pass'
+		].join('\n'),
 		'project/src/sdk/acme/unused.py': 'raise RuntimeError("unreferenced")',
 		'project/unrelated/__init__.py': '"""Do not export."""'
 	});
@@ -2960,7 +2966,7 @@ test('imports Python API references from a matched workspace and makes a portabl
 	assert.deepEqual(plan.config.pythonPackages, { acme: '../project/src/sdk/acme' });
 	assert.deepEqual(plan.apiRepairs, [{ source: 'index.md', target: 'acme.Client', via: 'python' }]);
 	assert.deepEqual([...plan.errors, ...plan.warnings, ...plan.contentIssues], []);
-	assert.doesNotMatch(JSON.stringify(plan), /API description|unreferenced/);
+	assert.doesNotMatch(JSON.stringify(plan), /API description|unreferenced|internal-value/);
 	await run('check');
 	await assert.rejects(run('eject', 'project/src/sdk/acme/preview'), /outside the source/);
 	await run('eject', 'exported');
@@ -2971,7 +2977,11 @@ test('imports Python API references from a matched workspace and makes a portabl
 		'__init__.py',
 		'client.py'
 	]);
-	assert.match(await read('src/lib/generated/content.js'), /API description/);
+	const generated = await read('src/lib/generated/content.js');
+	assert.match(generated, /API description/);
+	assert.match(generated, /acme.Client.region/);
+	assert.match(generated, /Client deployment region/);
+	assert.doesNotMatch(generated, /internal-value/);
 	assert.equal(await exists(path.join(exported, 'static/content/acme')), false);
 	await fs.rename(path.join(cwd, 'project'), path.join(cwd, 'old'));
 	await runCli(['check'], { cwd: exported });

@@ -147,7 +147,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			await waitFor('/', Buffer.from(changed).toString('base64'));
 		});
 	});
-	await t.test('discovers and refreshes public submodules in a Python namespace', async () => {
+	await t.test('refreshes Python submodules and instance fields in a namespace', async () => {
 		const cwd = path.join(fixture, 'namespace');
 		const pkg = path.join(cwd, 'src/handlers/python');
 		await fs.mkdir(pkg, { recursive: true });
@@ -159,14 +159,35 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		);
 		await fs.writeFile(path.join(pkg, '__init__.py'), '"""Python adapter."""');
 		await fs.writeFile(path.join(pkg, '_secret.py'), 'class Secret: pass');
-		await fs.writeFile(path.join(pkg, 'client.py'), 'class Client: pass');
+		const client = path.join(pkg, 'client.py');
+		const source = [
+			'class Client:',
+			'    def __init__(self):',
+			'        self.region = "internal-value"',
+			'        """Preferred service region."""'
+		].join('\n');
+		await fs.writeFile(client, source);
+		await fs.writeFile(
+			path.join(cwd, 'docs/guide.md'),
+			'# Guide\n\n[Region][handlers.python.client.Client.region]'
+		);
 		const plan = JSON.parse((await runNode([cli, 'import', '--write', '--json'], { cwd })).stdout);
 		assert.deepEqual(plan.config.pythonPackages, { handlers: '../src/handlers' });
 		assert.deepEqual([...plan.errors, ...plan.warnings], []);
 		await runNode([cli, 'build', '--strict'], { cwd });
 		const home = await fs.readFile(path.join(cwd, 'build/index.html'), 'utf8');
 		assert.match(home, /id="handlers\.python\.client\.Client"/);
-		assert.doesNotMatch(home, /Secret|show_submodules/);
+		assert.match(home, /id="handlers\.python\.client\.Client\.region"/);
+		assert.doesNotMatch(home, /Secret|show_submodules|internal-value/);
+		const link = 'href="/#handlers.python.client.Client.region"';
+		const guide = await fs.readFile(path.join(cwd, 'build/content/guide.html'), 'utf8');
+		assert.ok(guide.includes(link));
+		const index = (await fs.readdir(path.join(cwd, 'build'))).find((f) =>
+			f.startsWith('mark-static-search')
+		);
+		const search = await fs.readFile(path.join(cwd, 'build', index), 'utf8');
+		assert.match(search, /Preferred service region/);
+		assert.doesNotMatch(search, /internal-value/);
 		assert.equal(
 			(await fs.readdir(path.join(cwd, 'build'), { recursive: true })).some((file) =>
 				file.endsWith('.py')
@@ -174,14 +195,17 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			false
 		);
 		await withServer(cli, cwd, ['dev'], async (request, waitFor) => {
-			await waitFor('/', 'handlers.python.client.Client');
+			await waitFor('/content/guide', link);
+			await fs.writeFile(client, source.replace('Preferred', 'Updated'));
+			await waitFor('/', 'Updated service region');
 			const extra = path.join(pkg, 'extra.py');
 			await fs.writeFile(extra, 'def fetch(): pass');
 			await waitFor('/', 'handlers.python.extra.fetch');
 			await fs.unlink(extra);
-			await fs.writeFile(path.join(pkg, 'client.py'), 'class Updated: pass');
+			await fs.writeFile(client, 'class Updated: pass');
 			const updated = await waitFor('/', 'handlers.python.client.Updated');
-			assert.doesNotMatch(updated, /handlers\.python\.extra/);
+			assert.doesNotMatch(updated, /handlers\.python\.extra|Updated service region/);
+			await waitFor('/content/guide', '[Region][handlers.python.client.Client.region]');
 			assert.equal((await request('/content/client.py')).status, 404);
 		});
 	});
