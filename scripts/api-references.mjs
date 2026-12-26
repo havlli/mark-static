@@ -64,12 +64,23 @@ const docSection = {
 		};
 	},
 	renderer({ heading, entries }) {
-		const { api, value } = this.parser.options;
+		const { api, value, attributeRoot } = this.parser.options;
 		let html = '<p><strong>' + heading + '</strong></p><ul>';
 		for (const { name, type, tokens } of entries) {
 			let label = '<code>' + escapeHtml(name) + '</code>';
 			if (api && heading === 'Modules' && value.module && /^[a-zA-Z_]\w*$/.test(name))
 				label = api.link(value.qualified + '.' + name, label);
+			// Instance fields may be documented only in the class docstring.
+			// Never read the constructor body or replace a declared member's ID.
+			if (api && heading === 'Attributes' && attributeRoot) {
+				const prefix = value.qualified.split('.').at(-1) + '.';
+				const key = name.startsWith(prefix) ? name.slice(prefix.length) : name;
+				if (/^[a-zA-Z]\w*$/.test(key) && !value.members.has(key)) {
+					const symbol = attributeRoot + '.' + key;
+					const marker = api.target(symbol, value.qualified + '.' + key);
+					label = '<span id="' + symbol + '"' + marker + '>' + label + '</span>';
+				}
+			}
 			if (type) {
 				const types = escapeHtml(type).replace(/[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*/g, (term) => {
 					const symbol = value.qualify(term, true);
@@ -216,7 +227,13 @@ function pythonHtml(ref, resolve, { wholePage, heading, budget, api }) {
 		else text += '<' + tag + attrs + '><code>' + escapeHtml(title) + '</code></' + tag + '>\n';
 		if (value.signature)
 			text += '<pre><code class="language-python">' + signatureHtml(value, api) + '</code></pre>\n';
-		if (value.doc) text += prose.parse(value.doc, { api, value });
+		if (value.doc) {
+			const allMembers =
+				depth !== level ||
+				(!options.filters?.length && (options.members === undefined || options.members === true));
+			const attributeRoot = value.members && !value.module && allMembers ? path : undefined;
+			text += prose.parse(value.doc, { api, value, attributeRoot });
+		}
 		for (const [param, doc] of value.parameters ?? []) {
 			text +=
 				'<p><strong><code>' +

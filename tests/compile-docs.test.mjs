@@ -4474,3 +4474,40 @@ test('Python summaries and structured docstrings link published members, modules
 	assert.match(home, /\[example\]\[tools.Client\]/);
 	assert.doesNotMatch(home, /href="#tools.DEFAULT"|_hidden|private|tools.unknown/);
 });
+
+test('docstring-only instance attributes are destinations without exposing filtered or private members', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Guide\n\n[items][pkg.Client.items] [state][pkg.Client.state] [unrelated][pkg.Client.id]',
+		'client.md': '::: pkg.Client',
+		'pkg.py': [
+			'class Client:',
+			'    """Client.',
+			'',
+			'    Attributes:',
+			'        Client.items (list): Items in the client.',
+			'        state (str): Current state.',
+			'        _private (str): Internal.',
+			'        Other.id (int): External.',
+			'    """',
+			'    state: str',
+			'    def __init__(self):',
+			'        self.items = ["never reveal"]'
+		].join('\n')
+	});
+	const { html } = await compileDocs(options);
+	const client = html.get('/content/client');
+	assert.match(html.get('/'), /href="\/manual\/content\/client#pkg.Client.items"/);
+	assert.match(client, /<span id="pkg.Client.items"><code>Client.items<\/code><\/span>/);
+	assert.match(client, /<h2 id="pkg.Client.state">/);
+	assert.doesNotMatch(
+		client,
+		/pkg.Client.state-1|id="pkg.Client._private"|pkg.Client.id|never reveal/
+	);
+	await fs.writeFile(
+		path.join(options.rootDir, 'docs/client.md'),
+		'::: pkg.Client\n    options:\n        members: false'
+	);
+	const filtered = await compileDocs(options);
+	assert.doesNotMatch(filtered.html.get('/'), /href=/);
+});
