@@ -23,7 +23,7 @@ The dev server reuses parsed Markdown and rendered pages between edits. It updat
 
 Run `npx mark-static preview ./docs` or `npx mark-static dev ./docs` to browse the source while you repair links. Missing pages, headings and files have a warning marker. Missing images show their alt text or file path.
 
-Open **Unresolved links and images** above the article. Select a target to jump to its first occurrence, or select a source file to open another affected page. The preview counts repeated references and groups them by target. Fix a link or restore a file to see the report update.
+Open **Unresolved links and images** above the article. The panel is called **Content and link issues** when it also lists incomplete articles, template calls, visible MDX imports or unavailable includes. Select a link target to jump to its first occurrence, or select a source file to open another affected page. The preview counts repeated references and updates as you edit.
 
 Run `npx mark-static check ./docs` for all diagnostics and `npx mark-static import ./docs --guide` to review suggested repairs. Production builds still fail on missing local pages, assets and cross-page headings. Add `--strict` to fail on warnings as well. After a successful build, run `npx mark-static preview` without a directory to serve the built site.
 

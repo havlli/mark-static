@@ -22,7 +22,7 @@ During development, the compiler caches Markdown and rendered pages in memory. A
 
 Start browsing before you finish the import. Missing local pages, files and headings keep their labels with a warning marker. Missing images show their alt text or file path. The preview skips requests to missing targets. Working links, images and search remain available.
 
-Open **Unresolved links and images** above the article to see the affected source file, build errors and warnings. Select a target to jump to its first occurrence, or follow a source filename to another affected page. Counts include repeated references. The report lists up to 20 targets on this page and 10 other pages with the most issues. It disappears when you resolve the last reference.
+Open **Unresolved links and images** above the article to see the affected source file, build errors and warnings. The panel is called **Content and link issues** when there are also incomplete articles, unavailable includes or unexpanded expressions. Select a link target to jump to its first occurrence, or follow a source filename to another affected page. Counts include repeated references. The report lists up to 20 link targets and 20 content issues on this page, plus the 10 other pages with the most issues. It disappears when you resolve the last issue.
 
 Run `npx mark-static check ./docs` for the complete validation report or `npx mark-static import ./docs --guide` to review suggested repairs. The markers only appear during live preview. Missing pages, files, images and cross-page headings still stop a production build. Use `build --strict` to fail on warnings too.
 
@@ -50,6 +50,23 @@ npx mark-static build --strict
 ```
 
 Use `--static-mdx` during both review and writing to include MDX files as static Markdown. JSX components and framework-specific templates may need a trusted transform. For an existing config, run the read-only report and merge the settings you want by hand. Use `--json` for all diagnostics and `--dry-run` to explicitly request the default read-only behavior.
+
+### Check content fidelity
+
+An article can have valid links and still be missing its examples or instructions. Run `npx mark-static import ./docs --json` to see `contentIssues` after automatic and selected repairs. Each entry identifies the source file, kind, occurrence count and, where applicable, the original target. Repeated occurrences can share a warning.
+
+| Kind                  | What to review                                                                                                                             |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `removed-link`        | The label lost its destination. Restore the heading, supply repository metadata or review the link with `--guide`.                         |
+| `page-fallback`       | The link still opens the page but lost its section. Check the original fragment.                                                           |
+| `unavailable-include` | An example or included file could not be expanded. Check the path, selector and trusted `includeRoots`.                                    |
+| `empty-article`       | No text or image remains after rendering. Replace unsupported components with Markdown. A generated overview with links counts as content. |
+| `template-call`       | A call such as `{{ install() }}` appears in the article. Expand it upstream or put literal examples in code.                               |
+| `mdx-import`          | Static MDX still displays an import statement. Convert the affected components to Markdown.                                                |
+
+These checks use the rendered article and the compiler's link and include decisions. They never run template calls or imported components. Review custom templates visually as well. A clean report cannot establish that every upstream feature survived.
+
+Ordinary builds warn about incomplete content. Run `npx mark-static check` or `npx mark-static build --strict` to fail on warnings. Existing errors, including unsafe includes and missing local pages, still stop ordinary builds.
 
 ### Recover files from a local checkout
 

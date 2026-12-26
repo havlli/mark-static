@@ -230,3 +230,14 @@ pnpm docs:check
 ```
 
 The checker validates generated pages for missing titles, duplicate sibling headings, missing image alt text, missing local assets, broken internal routes, and broken heading links.
+
+### Check content fidelity
+
+Run `npx mark-static import ./docs --json` to review `contentIssues` after repairs. Each entry includes a source file, kind and occurrence count. Check its target when present. Multiple occurrences can share one warning.
+
+- A `removed-link` leaves its label as text. A `page-fallback` still opens the destination page but loses the requested section.
+- An `unavailable-include` leaves a placeholder. Check the original file, selected lines and trusted `includeRoots`.
+- An `empty-article` has no visible text or image. A generated overview with links counts as content.
+- A `template-call` such as `{{ install() }}` or an `mdx-import` appears as prose. Generate static Markdown before importing, or put literal examples in code.
+
+Review the affected files in live preview. These checks do not execute templates or components. Ordinary builds warn about incomplete articles. Use `npx mark-static check` or `npx mark-static build --strict` to fail on warnings.
