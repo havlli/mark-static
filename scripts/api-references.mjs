@@ -100,7 +100,7 @@ const prose = new Marked({
 	extensions: [docSection],
 	tokenizer: {
 		reflink(src, links) {
-			return symbolicReference(src, links, this.lexer, true) ?? false;
+			return symbolicReference(src, links, this.lexer) ?? false;
 		}
 	},
 	renderer: {

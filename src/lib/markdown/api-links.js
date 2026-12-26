@@ -3,7 +3,7 @@ import { parseDocument } from 'htmlparser2';
 
 // Only symbolic references can become links. In particular a Markdown URL
 // in a docstring is never treated as a path or a request to read a file.
-export function symbolicReference(src, links, lexer, scoped = false) {
+export function symbolicReference(src, links, lexer, allowGuideSymbol) {
 	if (lexer.state.inLink || lexer.state.inRawBlock) return;
 	const match = /^(!?)\[([^\]\n[<>]+)\](\n?)\[([\w.]*)\](?!\()/.exec(src);
 	if (!match) return;
@@ -11,8 +11,8 @@ export function symbolicReference(src, links, lexer, scoped = false) {
 	const symbol = key || label.replace(/^`([^`]+)`$/, '$1');
 	if (
 		!/^[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*$/.test(symbol) ||
-		(!scoped && (!key || wrap) && !symbol.includes('.')) ||
-		Object.hasOwn(links, (key || label).toLowerCase())
+		Object.hasOwn(links, (key || label).toLowerCase()) ||
+		(allowGuideSymbol && !allowGuideSymbol(symbol))
 	)
 		return;
 	// Consume the opening bracket too. Marked otherwise advances past just

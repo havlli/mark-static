@@ -4511,3 +4511,30 @@ test('docstring-only instance attributes are destinations without exposing filte
 	const filtered = await compileDocs(options);
 	assert.doesNotMatch(filtered.html.get('/'), /href=/);
 });
+
+test('guide symbols follow additions and removals without changing unrelated Markdown or search text', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n[use][lib.run] and [literal][pkg.name]',
+		'lib.py': 'def run(): pass'
+	});
+	const compile = createDocsCompiler(options);
+	const before = await compile();
+	assert.match(
+		before.manifest.pages[0].searchText,
+		/\[use\]\[lib.run\] and \[literal\]\[pkg.name\]/
+	);
+	const file = path.join(options.rootDir, 'docs/target.md');
+	await fs.writeFile(file, '::: lib.run');
+	const linked = await compile([file]);
+	assert.match(linked.html.get('/'), /href="\/manual\/content\/target#lib.run">use<\/a>/);
+	assert.match(linked.manifest.pages[0].searchText, /use and \[literal\]\[pkg.name\]/);
+	await fs.writeFile(file, '---\nslug: moved\n---\n::: lib.run');
+	assert.match(
+		(await compile([file])).html.get('/'),
+		/href="\/manual\/content\/moved#lib.run">use<\/a>/
+	);
+	await fs.unlink(file);
+	const removed = await compile([file]);
+	assert.deepEqual(removed.html, before.html);
+	assert.deepEqual(removed.manifest.searchIndex, before.manifest.searchIndex);
+});

@@ -122,6 +122,7 @@ export function fileIncludes(context, source, body) {
 	if (!includeStart.test(body) && !body.includes('8<-') && !body.includes(':::')) return;
 	const { contentRoot, includeRoots, includeDrafts, editionRoot } = context;
 	const files = new Map();
+	const apiSymbols = new Set();
 	const resolvePython = pythonResolver(context, files);
 	const warnings = new Set();
 	const errors = new Set();
@@ -150,6 +151,18 @@ export function fileIncludes(context, source, body) {
 		return { file: candidates[0] ?? slug, root: true, raw: match[0], problem };
 	}
 	function extension(onUnavailable, onReference, api) {
+		// Metadata runs before any articles are prepared. Limit guide syntax
+		// to names supplied by this edition, then verify the final DOM IDs.
+		api ??= {
+			target(symbol, qualified) {
+				apiSymbols.add(symbol);
+				if (qualified) apiSymbols.add(qualified);
+				return '';
+			},
+			link(symbol, label) {
+				return label;
+			}
+		};
 		const stack = [source];
 		const snapshots = context.generatedDocs?.[source]?.apiReferences;
 		let inSnapshot = false;
@@ -311,5 +324,5 @@ export function fileIncludes(context, source, body) {
 			}
 		};
 	}
-	return { extension, files, warnings, errors, missingRoots };
+	return { extension, files, warnings, errors, missingRoots, apiSymbols };
 }

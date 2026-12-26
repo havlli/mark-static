@@ -213,6 +213,7 @@ async function readNodeDescriptor(context, absolutePath, segment, fallbackOrder,
 		document = null;
 	}
 	const { frontmatter = {}, markdownTitle, htmlTitle } = document ?? {};
+	for (const symbol of document?.includes?.apiSymbols ?? []) context.apiSymbols.set(symbol, true);
 	// A site-wide HTML banner is a real H1, but reusing it for every navigation
 	// entry would hide the individual page names.
 	const title =
@@ -453,12 +454,16 @@ async function readNavigationNode(descriptor, context, parent) {
 		const allowAlias = (alias) =>
 			!Object.hasOwn(context.fragmentAliases, sourceContentPath + '#' + alias);
 		const prepared =
-			previous?.body === body && previous.includes === document.includes
+			previous?.body === body &&
+			previous.includes === document.includes &&
+			[...previous.guideSymbols].every(
+				([symbol, known]) => context.apiSymbols.has(symbol) === known
+			)
 				? previous
 				: {
 						body,
 						includes: document.includes,
-						...(await prepareMarkdown(body, allowAlias, document.includes))
+						...(await prepareMarkdown(body, allowAlias, document.includes, context.apiSymbols))
 					};
 		context.prepared?.set(sourceContentPath, prepared);
 		const page = {
@@ -572,6 +577,7 @@ export async function createContentManifest(options = {}) {
 	const editions = [];
 	for (const { root, ...edition } of planned) {
 		context.edition = edition;
+		context.apiSymbols = new Map();
 		context.candidates = [];
 		context.editionRoot = root;
 		// A flat preview (--no-config) may contain all translations in one tree.

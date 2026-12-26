@@ -123,11 +123,18 @@ function reference(src, prefix, tokenize, refs) {
 
 class DocsTokenizer extends MarkdownTokenizer {
 	refs = new Map();
+	guideSymbols = new Map();
 
 	reflink(src, links) {
 		const token = super.reflink(src, links);
-		if (token?.type !== 'text') return token;
-		return symbolicReference(src, links, this.lexer) ?? token;
+		if (!this.apiSymbols || token?.type !== 'text') return token;
+		return (
+			symbolicReference(src, links, this.lexer, (symbol) => {
+				const known = this.apiSymbols.get(symbol) === true;
+				this.guideSymbols.set(symbol, known);
+				return known;
+			}) ?? token
+		);
 	}
 
 	// Option lists in Python-Markdown use bold terms as fragment targets.
@@ -471,8 +478,9 @@ function inspectArticle(document) {
 
 // Index the sanitized DOM so code samples and stripped tags cannot satisfy links.
 // The compiler needs all destinations before it can rewrite the first link.
-export async function prepareMarkdown(body, allowAlias = () => true, includes) {
+export async function prepareMarkdown(body, allowAlias = () => true, includes, apiSymbols) {
 	const tokenizer = new DocsTokenizer();
+	tokenizer.apiSymbols = apiSymbols;
 	// Includes are lexed again for metadata. Count only the rendering pass,
 	// never a reader's literal "Include unavailable" code example.
 	const unavailable = new Map();
@@ -526,6 +534,7 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes) {
 		article: inspectArticle(document),
 		unavailable,
 		apiReferences,
+		guideSymbols: tokenizer.guideSymbols,
 		apiTargets,
 		apiLinks,
 		headings,

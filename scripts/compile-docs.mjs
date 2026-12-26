@@ -1226,8 +1226,14 @@ export async function compileDocs(options, cache) {
 			// an unchanged source's DOM only when a destination has changed.
 			const render =
 				result.render ??
-				(await prepareMarkdown(result.body, (alias) => result.aliases.has(alias), result.includes))
-					.render;
+				(
+					await prepareMarkdown(
+						result.body,
+						(alias) => result.aliases.has(alias),
+						result.includes,
+						result.guideSymbols
+					)
+				).render;
 			result.html = render(urls, alts, apiUrls);
 			result.render = undefined;
 			result.urls = urls;
