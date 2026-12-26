@@ -186,14 +186,14 @@ function renderIpLiteral(renderer, token) {
 	return Renderer.prototype[token.type].call(renderer, token).replace(encodeURI(host), host);
 }
 
-function createParser(includes, refs) {
+function createParser(includeExtension, refs) {
 	const slugger = new GithubSlugger();
 	const explicit = new Set();
 	return new Marked(highlight, {
 		extensions: [
 			docsBlock,
 			{ name: 'blockquote', renderer: renderQuote },
-			...(includes ? [includes.extension()] : [])
+			...(includeExtension ? [includeExtension] : [])
 		],
 		walkTokens(token) {
 			if (token.type !== 'heading') return;
@@ -402,11 +402,51 @@ function headingAliases(elements, anchors, headings, allowAlias) {
 	return aliases;
 }
 
+// Inspect the sanitized article before adding preview markers or aliases. Code
+// and images are content, but examples and attributes are not template calls.
+function inspectArticle(document) {
+	const templateCalls = new Map();
+	let imports = 0;
+	let visible = false;
+	function visit(node) {
+		if (node.type === 'text') {
+			const text = node.data;
+			if (!visible && /[^\s\u200b]/.test(text)) visible = true;
+			if (text.includes('{{')) {
+				const call = /\{\{\s*([a-zA-Z_]\w*(?:\.\w+)*)\s*\([^{}]*?\)\s*\}\}/g;
+				for (const [, name] of text.matchAll(call))
+					templateCalls.set(name, (templateCalls.get(name) ?? 0) + 1);
+			}
+			if (text.includes('import')) {
+				const statement =
+					/^[ \t]*import\s+(?:[\w$]+\s*,\s*)?(?:[\w$]+|\{[^{}]*\}|\*\s+as\s+[\w$]+)\s+from\s*['"][^'"\n]+['"]/gm;
+				imports += text.match(statement)?.length ?? 0;
+			}
+			return;
+		}
+		if (node.type !== 'tag') return;
+		if (node.name === 'img' && node.attribs.src) visible = true;
+		if (['pre', 'code', 'kbd', 'samp'].includes(node.name)) {
+			if (!visible && innerText(node).trim()) visible = true;
+			return;
+		}
+		for (const child of node.children) visit(child);
+	}
+	for (const child of document.children) visit(child);
+	return { visible, templateCalls, imports };
+}
+
 // Index the sanitized DOM so code samples and stripped tags cannot satisfy links.
 // The compiler needs all destinations before it can rewrite the first link.
 export async function prepareMarkdown(body, allowAlias = () => true, includes) {
 	const tokenizer = new DocsTokenizer();
-	const html = await createParser(includes, tokenizer.refs).parse(body, { tokenizer });
+	// Includes are lexed again for metadata. Count only the rendering pass,
+	// never a reader's literal "Include unavailable" code example.
+	const unavailable = new Map();
+	const extension = includes?.extension((file) =>
+		unavailable.set(file, (unavailable.get(file) ?? 0) + 1)
+	);
+	const html = await createParser(extension, tokenizer.refs).parse(body, { tokenizer });
 	const document = parseDocument(sanitizeRenderedMarkdown(html));
 	const anchors = new Set();
 	const elements = findAll(
@@ -440,6 +480,8 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes) {
 	const { headings, headingGroups, sections } = indexSections(document);
 	return {
 		anchors,
+		article: inspectArticle(document),
+		unavailable,
 		headings,
 		headingGroups,
 		sections,

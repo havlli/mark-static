@@ -472,6 +472,116 @@ test('accepts a single opening H2 after an attribution and keeps its original an
 	assert.match(html.get('/'), /href="#history-of-tools"/);
 });
 
+test('checks visible prose after sanitization while keeping code, media and generated overviews valid', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '---\ntitle: Library\n---\n<Home />',
+		'guide.md': [
+			'# Guide',
+			'{{ install(extras=["foo"]) }} and {{ install() }}',
+			'**{{ docs.start() }}**',
+			'{{ variable }} and `{{ literal() }}`',
+			'<pre>{{ pre() }}</pre> <kbd>{{ key() }}</kbd> <code>{{ code() }}</code>',
+			'<script>{{ script() }}</script>\n\n<style>{{ style() }}</style>',
+			'<!-- {{ comment() }} -->',
+			'<a title="{{ attr() }}">See details</a>',
+			'~~~md\n{{ fenced() }}\nInclude unavailable: example.py\n~~~'
+		].join('\n\n'),
+		'blank.md': '---\ntitle: Blank\n---\n<script setup>run()</script>\n\n<Demo />',
+		'image.md': '---\ntitle: Map\n---\n![Map](map.png)',
+		'map.png': 'image',
+		'code.md': '---\ntitle: Example\n---\n~~~js\n{{ example() }}\n~~~',
+		'draft.md': '---\ndraft: true\n---\n{{ secret() }}'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual(result.errors, []);
+	assert.equal(result.warnings.length, 2);
+	assert.match(result.warnings.join('\n'), /blank.md: empty article/);
+	assert.match(
+		result.warnings.join('\n'),
+		/guide.md: unexpanded template call: install\(\), docs.start\(\)/
+	);
+	assert.deepEqual(result.contentIssues, [
+		{ source: 'blank.md', kind: 'empty-article', occurrences: 1 },
+		{ source: 'guide.md', kind: 'template-call', target: 'install', occurrences: 2 },
+		{ source: 'guide.md', kind: 'template-call', target: 'docs.start', occurrences: 1 }
+	]);
+	assert.match(result.html.get('/content/guide'), /install\(extras=/);
+	assert.doesNotMatch(JSON.stringify(result.manifest), /contentIssues|unexpanded template/);
+});
+
+test('counts actual link removals, page fallbacks and include placeholders once per rendering', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Manual',
+			'[First](#gone) [Again](#gone) [Source](../README.md)',
+			'[Topic]({{< ref "topic.md#old" >}})',
+			'{{#include missing.txt}}',
+			'{{#include missing.txt}}',
+			'~~~rust\n{{#include ../examples/demo.rs}}\n~~~',
+			'`Include unavailable: fake.txt`'
+		].join('\n\n'),
+		'topic.md': '# Topic'
+	});
+	const compile = createDocsCompiler(options);
+	const original = await compile();
+	const expected = [
+		{ source: 'index.md', kind: 'unavailable-include', target: 'missing.txt', occurrences: 2 },
+		{
+			source: 'index.md',
+			kind: 'unavailable-include',
+			target: '../examples/demo.rs',
+			occurrences: 1
+		},
+		{ source: 'index.md', kind: 'removed-link', target: '#gone', occurrences: 2 },
+		{ source: 'index.md', kind: 'removed-link', target: '../README.md', occurrences: 1 },
+		{ source: 'index.md', kind: 'page-fallback', target: 'topic.md#old', occurrences: 1 }
+	];
+	assert.deepEqual(original.contentIssues, expected);
+	assert.deepEqual((await compile()).contentIssues, expected);
+	const preview = await compileDocs({ ...options, preview: true });
+	assert.deepEqual(preview.contentIssues, expected);
+	assert.deepEqual(preview.warnings, original.warnings);
+	assert.match(original.html.get('/'), /href="\/manual\/content\/topic"/);
+	const file = path.join(options.rootDir, 'docs/missing.txt');
+	await fs.writeFile(file, 'recovered');
+	const fixed = await compile([file]);
+	assert.deepEqual(fixed.contentIssues, expected.slice(1));
+	assert.match(fixed.html.get('/'), /recovered/);
+	const restored = await compileDocs({
+		...options,
+		config: {
+			site: { repositoryUrl: 'https://github.com/acme/demo' },
+			fragmentAliases: { 'index.md#gone': '#manual', 'topic.md#old': '#topic' }
+		}
+	});
+	assert.deepEqual(restored.contentIssues, [expected[1]]);
+});
+
+test('rechecks static MDX imports and template calls after edits without diagnosing supported tabs', async (t) => {
+	const options = await fixture(t, {
+		'page.mdx': [
+			'import Tabs from "@theme/Tabs"',
+			'import TabItem from "@theme/TabItem"',
+			'import {\n  DatabaseTab,\n  DatabaseTabs,\n} from "@site/components"',
+			'# Guide',
+			'{{ start() }}',
+			'~~~js\nimport Other from "unrelated"\n~~~'
+		].join('\n\n')
+	});
+	const compile = createDocsCompiler({ ...options, config: { staticMdx: true } });
+	const page = path.join(options.rootDir, 'docs/page.mdx');
+	const original = await compile();
+	assert.deepEqual(original.contentIssues, [
+		{ source: 'page.mdx', kind: 'template-call', target: 'start', occurrences: 1 },
+		{ source: 'page.mdx', kind: 'mdx-import', occurrences: 1 }
+	]);
+	assert.match(original.warnings.join('\n'), /page.mdx: MDX import visible/);
+	await fs.writeFile(page, '# Guide\n\n`{{ start() }}`');
+	const changed = await compile([page]);
+	assert.deepEqual(changed.contentIssues, []);
+	assert.deepEqual(changed.warnings, []);
+});
+
 test('still warns on missing titles, examples, stripped HTML and ambiguous H2s', async (t) => {
 	const files = {
 		'empty.md': '<h1>  <script>invisible</script> </h1>',
@@ -484,9 +594,13 @@ test('still warns on missing titles, examples, stripped HTML and ambiguous H2s',
 		'peers.md': '## First\n\n## Second',
 		'deep.md': '### Subsection'
 	};
-	const { errors, warnings } = await compileDocs(await fixture(t, files));
+	const { errors, warnings, contentIssues } = await compileDocs(await fixture(t, files));
 	assert.deepEqual(errors, []);
-	assert.equal(warnings.length, Object.keys(files).length);
+	assert.deepEqual(
+		contentIssues.map((item) => item.source),
+		['comment.md', 'empty.md']
+	);
+	assert.equal(warnings.length, Object.keys(files).length + 2);
 	for (const file of Object.keys(files)) {
 		assert.ok(
 			warnings.some((warning) => warning.startsWith(file + ': missing page title')),

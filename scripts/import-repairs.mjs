@@ -14,6 +14,10 @@ const actions = {
 	repository: 'Set site.repositoryUrl and site.repositoryPath to keep source links.',
 	include:
 		'Check include paths and ranges. Restore examples or map trusted folders in includeRoots.',
+	'empty-article':
+		'Check for stripped components or missing generated content. Add visible Markdown.',
+	'template-call': 'Expand templates before importing or put literal examples in code.',
+	'mdx-import': 'Convert component imports and their content to static Markdown.',
 	title: 'Add a page title, an H1 or a fallbackTitles entry.',
 	duplicate: 'Give sibling headings distinct titles.',
 	alt: 'Describe the image in Markdown or add a fallbackImageAlts entry.',

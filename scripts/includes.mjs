@@ -109,7 +109,7 @@ export function fileIncludes(context, source, body) {
 					: undefined;
 		return { file: candidates[0] ?? slug, root: true, raw: match[0], problem };
 	}
-	function extension() {
+	function extension(onUnavailable) {
 		const stack = [source];
 		let remaining = 4 * 1024 * 1024;
 		let count = 0;
@@ -118,6 +118,7 @@ export function fileIncludes(context, source, body) {
 			const fenced = !lexer;
 			const name = path.posix.join(root ? '.' : path.posix.dirname(stack.at(-1)), file);
 			function unavailable(reason, fatal = true) {
+				onUnavailable?.(file);
 				if (reason)
 					(fatal ? errors : warnings).add(
 						source + ': ' + reason + ': ' + file + (selector ? ':' + selector : '')

@@ -653,6 +653,10 @@ function resolveLocalResource(context, page, url, key, label, shortcode) {
 			});
 		}
 		const error = severity === 'error';
+		// Count the links that really lose their destination, after repairs.
+		// A warning with a working page fallback still leaves a usable link.
+		if (!error && key === 'href')
+			context.record(source, fallback === null ? 'removed-link' : 'page-fallback', url);
 		context.report(
 			error ? 'error' : 'linkWarning',
 			kind,
@@ -941,6 +945,13 @@ export async function compileDocs(options, cache) {
 	const contentRoot = path.resolve(options.rootDir, options.contentDir);
 	const errors = [],
 		warnings = [];
+	const contentIssues = new Map();
+	function record(source, kind, target, occurrences = 1) {
+		const key = JSON.stringify([source, kind, target]);
+		const previous = contentIssues.get(key);
+		if (previous) previous.occurrences += occurrences;
+		else contentIssues.set(key, { source, kind, ...(target && { target }), occurrences });
+	}
 	const linkWarnings = new Set();
 	// Report the resolved destination while it's still available. Keep the
 	// same ordering and deduplication as the plain check/build diagnostics.
@@ -980,6 +991,7 @@ export async function compileDocs(options, cache) {
 		prepared,
 		documentsByRoute,
 		assets: new Map(),
+		record,
 		report
 	};
 	const redirects = planRedirects(options.config?.redirects, context, (page, hash) =>
@@ -996,6 +1008,9 @@ export async function compileDocs(options, cache) {
 	const companionFiles = new Set();
 	const missingRoots = new Map();
 	const imageAlts = fallbackImageAlts(options.config?.fallbackImageAlts);
+	const overviews = new Set(
+		manifest.editions.flatMap(({ overview }) => (overview?.links.length ? [overview.route] : []))
+	);
 	for (const page of manifest.pages) {
 		const source = sourceOf(page);
 		const {
@@ -1012,6 +1027,45 @@ export async function compileDocs(options, cache) {
 		} = documentsByRoute.get(page.route);
 		const untitled = !page.frontmatter.title && !markdownTitle && !htmlTitle && !fallbackTitle;
 		const result = prepared.get(source);
+		// The article inspection is cached with the sanitized DOM's metadata.
+		// Recheck generated overviews and link destinations on every compilation.
+		const { visible, templateCalls, imports } = result.article;
+		if (!visible && !overviews.has(page.route)) {
+			record(source, 'empty-article');
+			report(
+				'linkWarning',
+				'empty-article',
+				source +
+					': empty article after rendering. Add visible Markdown or generate the missing content.',
+				source
+			);
+		}
+		for (const [name, occurrences] of templateCalls)
+			record(source, 'template-call', name, occurrences);
+		if (templateCalls.size) {
+			const names = [...templateCalls.keys()].slice(0, 3).map((name) => name + '()');
+			report(
+				'linkWarning',
+				'template-call',
+				source +
+					': unexpanded template call: ' +
+					names.join(', ') +
+					'. Generate the Markdown or put examples in code.',
+				source
+			);
+		}
+		if (imports && /\.mdx$/i.test(source)) {
+			record(source, 'mdx-import', undefined, imports);
+			report(
+				'linkWarning',
+				'mdx-import',
+				source +
+					': MDX import visible in article text. Convert unsupported components to static Markdown.',
+				source
+			);
+		}
+		for (const [file, occurrences] of result.unavailable)
+			record(source, 'unavailable-include', file, occurrences);
 		if (result.includes) {
 			for (const [prefix, paths] of result.includes.missingRoots) {
 				if (!missingRoots.has(prefix)) missingRoots.set(prefix, new Set());
@@ -1137,6 +1191,7 @@ export async function compileDocs(options, cache) {
 	warnings.push(...linkWarnings);
 	return {
 		manifest,
+		contentIssues: [...contentIssues.values()],
 		unresolved,
 		includePrefixes,
 		companionFiles,
