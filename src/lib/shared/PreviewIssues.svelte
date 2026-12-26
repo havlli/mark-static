@@ -2,6 +2,12 @@
 	import BaseAnchor from './BaseAnchor.svelte';
 
 	let { report } = $props();
+	const labels = {
+		'empty-article': 'Empty article after rendering',
+		'unavailable-include': 'Unavailable include',
+		'template-call': 'Unexpanded template call',
+		'mdx-import': 'MDX import visible in article text'
+	};
 </script>
 
 <!-- Include the marker styles only on pages that show the live report. -->
@@ -50,12 +56,19 @@
 	class="ms-preview-issues my-4 rounded-lg border border-amber-500/60 bg-amber-500/10 px-4 py-3 text-left text-sm"
 >
 	<summary class="cursor-pointer font-semibold">
-		Unresolved links and images
+		{report.hasContent ? 'Content and link issues' : 'Unresolved links and images'}
 		<span class="font-normal"> · {report.count} on this page · {report.total} in total</span>
 	</summary>
 	{#if report.count}
 		<p class="mt-3 font-semibold"><bdi>{report.source}</bdi></p>
 		<ul class="mt-1 space-y-1">
+			{#each report.review as item (JSON.stringify([item.kind, item.target]))}
+				<li>
+					<span class="font-semibold">{labels[item.kind]}</span>
+					{#if item.target}<code><bdi>{item.target}</bdi></code>{/if}
+					{#if item.occurrences > 1}<span>× {item.occurrences}</span>{/if}
+				</li>
+			{/each}
 			{#each report.targets as issue (issue.id)}
 				<li>
 					<span class="font-semibold">
@@ -70,6 +83,9 @@
 				</li>
 			{/each}
 		</ul>
+		{#if report.reviewCount > report.review.length}
+			<p>Showing {report.review.length} of {report.reviewCount} content issues.</p>
+		{/if}
 		{#if report.targetCount > report.targets.length}
 			<p>Showing {report.targets.length} of {report.targetCount} targets.</p>
 		{/if}

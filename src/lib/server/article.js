@@ -3,15 +3,21 @@ import html, { unresolved } from 'virtual:mark-static/pages';
 
 // Keep the full diagnostics server-side. Only send the current article's
 // targets and a short list of other affected pages, even on large imports.
-const affected = Array.from(unresolved, ([route, { source, issues }]) => ({
+function issueCount({ issues, review = [] }) {
+	return review.reduce((count, item) => count + item.occurrences, issues.length);
+}
+
+const affected = Array.from(unresolved, ([route, entry]) => ({
 	route,
-	source,
-	count: issues.length
+	source: entry.source,
+	count: issueCount(entry)
 })).sort((a, b) => b.count - a.count);
 const total = affected.reduce((sum, page) => sum + page.count, 0);
+const hasContent = [...unresolved.values()].some((entry) => entry.review?.length);
 
 function previewReport(route) {
-	const { source, issues = [] } = unresolved.get(route) ?? {};
+	const entry = unresolved.get(route) ?? { issues: [] };
+	const { source, issues, review = [] } = entry;
 	const grouped = new Map();
 	for (const issue of issues) {
 		const key = JSON.stringify([issue.reason, issue.url]);
@@ -25,7 +31,10 @@ function previewReport(route) {
 	return {
 		total,
 		source,
-		count: issues.length,
+		count: issueCount(entry),
+		hasContent,
+		review: review.slice(0, 20),
+		reviewCount: review.length,
 		targets: targets.slice(0, 20),
 		targetCount: targets.length,
 		others: others.slice(0, 10),

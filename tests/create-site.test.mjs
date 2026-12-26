@@ -435,7 +435,7 @@ test('import reports content loss after repairs and check catches it even with v
 	assert.equal(saved.config.contentIssues, undefined);
 	assert.deepEqual(saved.unresolvedLinks, []);
 	await assert.rejects(run('check'), /guide.md: unexpanded template call: render/);
-	await fs.writeFile(path.join(cwd, 'docs/guide.md'), '# Guide\n\nExample: \`{{ render() }}\`');
+	await fs.writeFile(path.join(cwd, 'docs/guide.md'), '# Guide\n\nExample: `{{ render() }}`');
 	await fs.writeFile(path.join(cwd, 'docs/blank.md'), '# Filled');
 	await fs.mkdir(path.join(cwd, 'docs/docs_src'));
 	await fs.writeFile(path.join(cwd, 'docs/docs_src/demo.py'), 'print("hello")');

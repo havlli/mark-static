@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { clearTimeout, setTimeout } from 'node:timers';
-import { assertValid, createDocsCompiler, resolveImageRoot } from './scripts/compile-docs.mjs';
+import {
+	assertValid,
+	createDocsCompiler,
+	resolveImageRoot,
+	sourceOf
+} from './scripts/compile-docs.mjs';
 import { manifestModule } from './scripts/generate-content.mjs';
 import { resolveIncludeRoots } from './scripts/includes.mjs';
 import { redirectHtml } from './scripts/redirects.mjs';
@@ -77,6 +82,23 @@ function previewReport(errors, warnings) {
 	return lines.join('\n');
 }
 
+// Broken destinations already have individual markers. Keep other content
+// issues on the owning page without generating anchors in the article.
+function addContentReview(unresolved, pages, contentIssues) {
+	const notes = contentIssues.filter(
+		({ kind }) => kind !== 'removed-link' && kind !== 'page-fallback'
+	);
+	if (!notes.length) return;
+	const bySource = Map.groupBy(notes, (item) => item.source);
+	for (const page of pages) {
+		const source = sourceOf(page);
+		const review = bySource.get(source);
+		if (!review) continue;
+		const entry = unresolved.get(page.route) ?? { source, issues: [] };
+		unresolved.set(page.route, { ...entry, review });
+	}
+}
+
 export default function dataGenerator(options) {
 	const { rootDir, contentDir, config } = options;
 	const { site, theme, homepage, content } = config;
@@ -90,16 +112,26 @@ export default function dataGenerator(options) {
 	let lastReport = '';
 	let legacyPages = new Map();
 	async function refresh(changed = []) {
-		const { manifest, html, assets, redirects, errors, warnings, linkWarnings, unresolved } =
-			await compile(changed);
+		const {
+			manifest,
+			html,
+			assets,
+			redirects,
+			errors,
+			warnings,
+			linkWarnings,
+			unresolved,
+			contentIssues
+		} = await compile(changed);
 		if (options.build) {
 			assertValid(config.strict ? [...errors, ...warnings] : errors);
 			buildWarnings = linkWarnings;
 		} else if (options.preview) {
+			addContentReview(unresolved, manifest.pages, contentIssues);
 			const report = previewReport(errors, linkWarnings);
 			if (report !== lastReport) {
 				if (report) console.warn(report);
-				else console.log('Live preview · All link and include issues resolved.');
+				else console.log('Live preview · All link and content issues resolved.');
 				lastReport = report;
 			}
 		}

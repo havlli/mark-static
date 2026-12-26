@@ -548,16 +548,25 @@ async function exerciseManagedSite(cli, fixture) {
 	await fs.writeFile(reference, '# Reference\n\n## Renamed');
 	await assert.rejects(build(), /heading link target not found/);
 	assert.equal(await read('index.html'), home);
-	await fs.writeFile(
-		reference,
-		files['reference.md'] + '\n\n[Stale](#old) [Outside](../README.md)'
-	);
+	const incomplete = files['reference.md'] + '\n\n{{ render_example() }}';
+	await fs.writeFile(reference, incomplete);
+	const review = /reference\.md: unexpanded template call: render_example\(\)/;
+	const report = JSON.parse((await runNode([cli, 'import', '--json'], { cwd })).stdout);
+	assert.deepEqual(report.contentIssues, [
+		{ source: 'reference.md', kind: 'template-call', target: 'render_example', occurrences: 1 }
+	]);
+	await assert.rejects(runNode([cli, 'check'], { cwd }), review);
+	await assert.rejects(runNode([cli, 'build', '--strict'], { cwd }), review);
+	await fs.writeFile(reference, incomplete + '\n\n[Stale](#old) [Outside](../README.md)');
 	await assert.rejects(runNode([cli, 'check'], { cwd }), /#old/);
 	await assert.rejects(runNode([cli, 'build', '--strict'], { cwd }), /#old/);
 	const { stderr } = await build();
+	assert.match(stderr, review);
 	assert.match(stderr, /Warning: reference.md:.*#old/);
 	assert.match(stderr, /Warning: reference.md:.*README.md/);
 	const imported = await read('content/reference.html');
+	assert.match(imported, /\{\{ render_example\(\) \}\}/);
+	assert.doesNotMatch(imported, /Content and link issues|unexpanded template call/i);
 	assert.match(imported, /<span>Stale<\/span> <span>Outside<\/span>/);
 	assert.doesNotMatch(imported, /Unresolved links and images|data-ms-unresolved/);
 	assert.doesNotMatch(imported, /href="(#old|\.\.\/README.md)"/);
@@ -756,10 +765,28 @@ async function exerciseSourcePreview(cli, fixture) {
 			assert.match(updated, /href="\/content\/missing"/);
 			assert.match(updated, /src="\/content\/absent.png"/);
 			assert.equal(await (await request('/content/absent.png')).text(), 'diagram');
-			assert.match(logs(), /All link and include issues resolved/);
+			assert.match(logs(), /All link and content issues resolved/);
+			await fs.writeFile(
+				more,
+				'# More\n\n{{ draw() }} {{ draw() }}\n\n{{#include missing.rs}}\n\n[Old](#gone)'
+			);
+			const review = await waitFor('/content/more', 'Unexpanded template call');
+			assert.match(review, /Content and link issues/);
+			assert.match(review, /4 on this page · 4 in total/);
+			assert.match(review, /Unavailable include/);
+			assert.match(review, /× 2/);
+			assert.match(review, /href="#ms-unresolved-1"/);
+			const outside = await (await request('/')).text();
+			assert.match(outside, /0 on this page · 4 in total/);
+			assert.doesNotMatch(outside, /missing\.rs|Unexpanded template call/);
+			await fs.writeFile(more, '---\ntitle: Empty\n---\n<Demo />');
+			const blank = await waitFor('/content/more', 'Empty article after rendering');
+			assert.match(blank, /1 on this page · 1 in total/);
+			assert.doesNotMatch(blank, /missing\.rs|Unexpanded template call/);
 			const links = Array.from({ length: 24 }, (_, i) => `[Item](lost-${i}.md)`);
 			await fs.writeFile(more, '# More\n\n' + links.join(' '));
 			const large = await waitFor('/content/more', '24 on this page');
+			assert.doesNotMatch(large, /Content and link issues|Empty article after rendering/);
 			assert.match(large, /Showing 20 of 24 targets/);
 			assert.equal(large.match(/data-ms-unresolved="link"/g)?.length, 24);
 			assert.match(logs(), /19 more/);
