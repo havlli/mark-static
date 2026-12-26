@@ -4229,3 +4229,104 @@ test('Python API filters exclude private and prefixed members and render symboli
 	assert.match(html.get('/'), /id="cli.Client.connect"/);
 	assert.doesNotMatch(html.get('/'), /_private|skip_this|connect_old/);
 });
+
+test('Python cross-references link formatted docstring and parameter labels to final API IDs', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '::: lib.open',
+		'client.md':
+			'---\nslug: api\n---\n# Client {#lib.Client.run}\n\n::: lib.Client\n    options:\n        show_root_heading: false',
+		'lib.py': [
+			'def open(name: Annotated[str, Doc("See [the **method**][lib.Client.run].")]):',
+			'    """Return a [`lib.Client`][] or [open again][lib.open].',
+			'',
+			'    [missing][lib.Missing] [unsafe](javascript:bad) [local](secret.txt)',
+			'    [external](https://example.org) ![image](secret.png)',
+			'',
+			'    `[literal][lib.open]`',
+			'',
+			'    ```md',
+			'    [sample][lib.Client]',
+			'    ```',
+			'    """',
+			'class Client:',
+			'    def run(self):',
+			'        """[lib.open][] and [run][lib.Client.run]"""'
+		].join('\n')
+	});
+	const result = await compileDocs({ ...options, preview: true });
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	assert.equal(result.unresolved.size, 0);
+	assert.equal(result.assets.size, 0);
+	const home = result.html.get('/');
+	assert.match(home, /<a href="\/manual\/content\/api#lib.Client"><code>lib.Client<\/code><\/a>/);
+	assert.match(home, /<a href="#lib.open">open again<\/a>/);
+	assert.match(
+		home,
+		/<a href="\/manual\/content\/api#lib.Client.run-1">the <strong>method<\/strong><\/a>/
+	);
+	assert.match(home, /missing unsafe local\s+external image/);
+	assert.match(home, /<code>\[literal\]\[lib.open\]<\/code>/);
+	assert.match(home, /\[sample\]\[lib.Client\]/);
+	assert.doesNotMatch(home, /javascript:|secret|example.org|data-ms-api/);
+	const client = result.html.get('/content/api');
+	assert.match(client, /<span id="lib.Client"><\/span>/);
+	assert.match(client, /id="lib.Client.run-1"/);
+	assert.match(
+		client,
+		/<a href="\/manual\/#lib.open">lib.open<\/a> and <a href="#lib.Client.run-1">run<\/a>/
+	);
+	assert.deepEqual(result.html, (await compileDocs(options)).html);
+});
+
+test('Python cross-references stay within the edition and never guess between published targets', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Guide\n\n::: lib.read\n\n## Other {#lib.fake}\n\n<span id="lib.fake2" data-ms-api="0"></span>',
+		'one.md': '::: lib.A',
+		'two.md': '::: lib.A',
+		'draft.md': '---\ndraft: true\n---\n::: lib.Draft',
+		'old/index.md': '::: lib.read',
+		'old/one.md': '::: lib.A',
+		'old/draft.md': '::: lib.Draft',
+		'lib.py': [
+			'def read():',
+			'    """[A][lib.A] [draft][lib.Draft] [fake][lib.fake] [other][lib.fake2]"""',
+			'class A:',
+			'    """[self][lib.A]"""',
+			'class Draft: pass'
+		].join('\n')
+	});
+	options.config = { versions: ['current', 'old'] };
+	const { html, errors, warnings } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	assert.match(html.get('/'), /A draft fake other/);
+	assert.doesNotMatch(html.get('/'), /data-ms-api|href=/);
+	assert.match(html.get('/content/one'), /href="#lib.A">self/);
+	assert.match(html.get('/content/old'), /href="\/manual\/content\/old\/one#lib.A">A/);
+	assert.match(html.get('/content/old'), /href="\/manual\/content\/old\/draft#lib.Draft">draft/);
+});
+
+test('incremental compilation refreshes incoming API links after target changes', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '::: lib.open',
+		'lib.py': 'def open():\n    """[run][lib.Client.run]"""\nclass Client:\n    def run(self): pass'
+	});
+	const compile = createDocsCompiler(options);
+	const file = path.join(options.rootDir, 'docs/target.md');
+	assert.doesNotMatch((await compile()).html.get('/'), /href=/);
+	for (const [contents, expected] of [
+		['::: lib.Client', '/manual/content/target#lib.Client.run'],
+		['---\nslug: new\n---\n::: lib.Client', '/manual/content/new#lib.Client.run'],
+		['::: lib.Client\n    options:\n        members: false', null],
+		['::: lib.Client.run', '/manual/content/target#lib.Client.run'],
+		[null, null]
+	]) {
+		if (contents) await fs.writeFile(file, contents);
+		else await fs.unlink(file);
+		const result = await compile([file]);
+		assert.deepEqual(result.html, (await compileDocs(options)).html);
+		if (expected) assert.ok(result.html.get('/').includes('href="' + expected + '">run'));
+		else assert.doesNotMatch(result.html.get('/'), /href=/);
+		assert.equal((await compile()).stats.rendered, 0);
+	}
+});

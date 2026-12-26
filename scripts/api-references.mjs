@@ -1,6 +1,7 @@
 import matter from 'gray-matter';
 import { Marked } from 'marked';
 import { escapeHtml } from '../src/lib/markdown/blocks.js';
+import { symbolicReference } from '../src/lib/markdown/api-links.js';
 
 // mkdocstrings directives occupy a Markdown block. A single word can also
 // start a custom container, so require evidence before consuming one.
@@ -27,20 +28,12 @@ export function readApiReference(src) {
 	return { raw, target };
 }
 
-// Treat docstrings as formatting only. They cannot import more files, set
-// page anchors, execute HTML, or register resources in the manual.
+// Docstrings cannot import more files, set page anchors, execute HTML, or
+// register resources. Only the compiler can supply a symbolic link's URL.
 const prose = new Marked({
 	tokenizer: {
-		// mkdocstrings resolves symbolic references without Markdown link
-		// definitions. Keep their labels, including code spans, in the prose.
-		reflink(src) {
-			const match = /^\[([^\]\n[]+)\]\[([\w.]*)\]/.exec(src);
-			if (
-				!match ||
-				!/^[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)+$/.test(match[2] || match[1].replace(/^`|`$/g, ''))
-			)
-				return false;
-			return { type: 'link', raw: match[0], href: '', tokens: this.lexer.inlineTokens(match[1]) };
+		reflink(src, links) {
+			return symbolicReference(src, links, this.lexer) ?? false;
 		}
 	},
 	renderer: {
@@ -50,8 +43,9 @@ const prose = new Marked({
 		heading({ tokens }) {
 			return '<p><strong>' + this.parser.parseInline(tokens) + '</strong></p>';
 		},
-		link({ tokens }) {
-			return this.parser.parseInline(tokens);
+		link({ tokens, symbol }) {
+			const label = this.parser.parseInline(tokens);
+			return symbol && this.options.api ? this.options.api.link(symbol, label) : label;
 		},
 		image({ text }) {
 			return escapeHtml(text);
@@ -118,7 +112,7 @@ function selected(object, options) {
 	});
 }
 
-function pythonHtml(ref, resolve, { wholePage, heading, budget }) {
+function pythonHtml(ref, resolve, { wholePage, heading, budget, api }) {
 	const { target, raw } = ref;
 	const options = settings(raw);
 	if (!options || budget <= 0) return;
@@ -146,16 +140,19 @@ function pythonHtml(ref, resolve, { wholePage, heading, budget }) {
 				? path
 				: path.split('.').at(-1);
 		const tag = 'h' + Math.min(6, depth);
-		if (depth === level && hideRoot) text += '<span id="' + path + '"></span>';
-		else
-			text +=
-				'<' + tag + ' id="' + path + '"><code>' + escapeHtml(title) + '</code></' + tag + '>\n';
+		const attrs = ' id="' + path + '"' + (api?.target(path) ?? '');
+		if (depth === level && hideRoot) text += '<span' + attrs + '></span>';
+		else text += '<' + tag + attrs + '><code>' + escapeHtml(title) + '</code></' + tag + '>\n';
 		if (value.signature)
 			text +=
 				'<pre><code class="language-python">' + escapeHtml(value.signature) + '</code></pre>\n';
-		if (value.doc) text += prose.parse(value.doc);
+		if (value.doc) text += prose.parse(value.doc, { api });
 		for (const [param, doc] of value.parameters ?? []) {
-			text += '<p><strong><code>' + escapeHtml(param) + '</code></strong></p>' + prose.parse(doc);
+			text +=
+				'<p><strong><code>' +
+				escapeHtml(param) +
+				'</code></strong></p>' +
+				prose.parse(doc, { api });
 		}
 		for (const child of children) {
 			const full = path + '.' + child;

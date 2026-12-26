@@ -8,12 +8,13 @@ import sanitizeHtml from 'sanitize-html';
 import GithubSlugger, { slug } from 'github-slugger';
 import { headingTitle, MarkdownTokenizer, parseMarkdown, splitHeading } from './metadata.js';
 import { docsBlock, escapeHtml, renderQuote } from './blocks.js';
+import { apiMarkup } from './api-links.js';
 
 export function isExternalUrl(url) {
 	return /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(url);
 }
 
-const headingAttrs = ['id', 'class', 'title', 'lang', 'dir', 'aria-label'];
+const headingAttrs = ['id', 'class', 'title', 'lang', 'dir', 'aria-label', 'data-ms-api'];
 const sanitizeRenderedMarkdown = (html) =>
 	sanitizeHtml(html, {
 		allowedTags: sanitizeHtml.defaults.allowedTags.concat([
@@ -52,7 +53,7 @@ const sanitizeRenderedMarkdown = (html) =>
 			details: ['id', 'open'],
 			img: ['src', 'alt', 'title', 'width', 'height', 'loading'],
 			pre: ['class'],
-			span: ['class', 'id'],
+			span: ['class', 'id', 'data-ms-api'],
 			div: ['id', 'data-ms-notice', 'data-ms-tabs', 'data-ms-panel', 'data-ms-default'],
 			td: ['align'],
 			th: ['align']
@@ -468,19 +469,27 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes) {
 	// never a reader's literal "Include unavailable" code example.
 	const unavailable = new Map();
 	const apiReferences = [];
+	const api = apiMarkup();
 	const extension = includes?.extension(
 		(file) => unavailable.set(file, (unavailable.get(file) ?? 0) + 1),
-		(ref) => apiReferences.push(ref)
+		(ref) => apiReferences.push(ref),
+		api
 	);
 	const html = await createParser(extension, tokenizer.refs).parse(body, { tokenizer });
 	const document = parseDocument(sanitizeRenderedMarkdown(html));
 	const anchors = new Set();
 	const elements = findAll(
 		({ attribs }) =>
-			attribs.id || attribs.name || attribs.src || attribs.href || attribs['data-ms-panel'],
+			attribs.id ||
+			attribs.name ||
+			attribs.src ||
+			attribs.href ||
+			attribs['data-ms-panel'] ||
+			attribs['data-ms-api'] !== undefined,
 		document.children
 	);
 	deduplicateIds(elements);
+	const { apiTargets, apiLinks, renderApiLinks } = api.collect(elements);
 	const links = elements.filter(({ attribs }) => {
 		if (attribs.id) anchors.add(attribs.id);
 		if (attribs.name) anchors.add(attribs.name);
@@ -509,12 +518,15 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes) {
 		article: inspectArticle(document),
 		unavailable,
 		apiReferences,
+		apiTargets,
+		apiLinks,
 		headings,
 		headingGroups,
 		sections,
 		aliases: headingAliases(elements, anchors, headings, allowAlias),
 		resources,
-		render(urls, fallbackAlts) {
+		render(urls, fallbackAlts, apiUrls) {
+			renderApiLinks(apiUrls);
 			for (const [i, url] of urls.entries()) {
 				const { key, attribs, url: original } = resources[i];
 				if (key === 'src' && !attribs.alt?.trim() && fallbackAlts?.has(original))

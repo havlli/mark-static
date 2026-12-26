@@ -149,7 +149,7 @@ export function fileIncludes(context, source, body) {
 					: undefined;
 		return { file: candidates[0] ?? slug, root: true, raw: match[0], problem };
 	}
-	function extension(onUnavailable, onReference) {
+	function extension(onUnavailable, onReference, api) {
 		const stack = [source];
 		const snapshots = context.generatedDocs?.[source]?.apiReferences;
 		let inSnapshot = false;
@@ -268,6 +268,7 @@ export function fileIncludes(context, source, body) {
 							return { type: 'docsBlock', kind: 'plain', raw: ref.raw, tokens };
 						}
 						const token = renderApiReference(ref, onReference, resolvePython, {
+							api,
 							wholePage: body.trim() === ref.raw,
 							heading: this.lexer.tokens.findLast((t) => t.type === 'heading')?.text,
 							budget: remaining

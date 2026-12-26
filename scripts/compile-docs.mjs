@@ -49,6 +49,33 @@ function isScript(root, file) {
 	return /\.m?js$/i.test(file) && isPublicFile(root, file);
 }
 
+// Index only emitted API declarations, using their final IDs. A local
+// declaration wins when several pages document the same object. Otherwise
+// there must be exactly one destination in this version and language.
+function apiDestinations(pages, prepared, basePath) {
+	const editions = new Map();
+	for (const page of pages) {
+		const { edition, route } = page;
+		const { apiTargets } = prepared.get(sourceOf(page));
+		if (!apiTargets.length) continue;
+		if (!editions.has(edition)) editions.set(edition, new Map());
+		const symbols = editions.get(edition);
+		for (const { symbol, id } of apiTargets) {
+			if (!symbols.has(symbol)) symbols.set(symbol, new Map());
+			const routes = symbols.get(symbol);
+			routes.set(route, routes.has(route) ? null : '#' + encodeURIComponent(id));
+		}
+	}
+	return ({ edition, route }, symbol) => {
+		const routes = editions.get(edition)?.get(symbol);
+		if (!routes) return;
+		if (routes.has(route)) return routes.get(route);
+		if (routes.size !== 1) return;
+		const [[target, fragment]] = routes;
+		if (fragment) return basePath + target + fragment;
+	};
+}
+
 function indexPages(pages, draftPaths, documentsByRoute) {
 	const sources = new Map();
 	const stems = new Map();
@@ -1005,6 +1032,7 @@ export async function compileDocs(options, cache) {
 		for (const file of files) context.redirects.set('/' + file, targets);
 	}
 	const html = new Map();
+	const apiDestination = apiDestinations(manifest.pages, prepared, context.basePath);
 	const unresolved = new Map();
 	const includePrefixes = new Set();
 	const companionFiles = new Set();
@@ -1181,16 +1209,22 @@ export async function compileDocs(options, cache) {
 				? previous
 				: { ...resolved, id };
 		});
-		if (!result.urls || urls.some((url, i) => url !== result.urls[i])) {
+		const apiUrls = result.apiLinks.map((symbol) => apiDestination(page, symbol));
+		if (
+			!result.urls ||
+			urls.some((url, i) => url !== result.urls[i]) ||
+			apiUrls.some((url, i) => url !== result.apiUrls[i])
+		) {
 			// Cache HTML and link metadata, not a DOM for every page. Recreate
 			// an unchanged source's DOM only when a destination has changed.
 			const render =
 				result.render ??
 				(await prepareMarkdown(result.body, (alias) => result.aliases.has(alias), result.includes))
 					.render;
-			result.html = render(urls, alts);
+			result.html = render(urls, alts, apiUrls);
 			result.render = undefined;
 			result.urls = urls;
+			result.apiUrls = apiUrls;
 			stats.rendered++;
 		}
 		html.set(page.route, result.html);
