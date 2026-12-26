@@ -131,11 +131,15 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		);
 		await fs.writeFile(
 			path.join(content, 'api.md'),
-			'# API\n\nThe reference.\n\n| Example |\n| --- |\n| Prefix(\\`http://example.org\\`) |'
+			'# API\n\nThe reference.\n\n| Example |\n| --- |\n| Prefix(\\`http://example.org\\`) |\n\n::: sdk.Client'
+		);
+		await fs.writeFile(
+			path.join(content, 'sdk.py'),
+			'class Client:\n    """See [run][sdk.Client.run]."""\n    def run(self): pass'
 		);
 		await fs.writeFile(
 			path.join(content, 'intro.md'),
-			'---\nslug: begin\ndescription: "Read <b>this</b> first."\n---\n# Getting Started'
+			'---\nslug: begin\ndescription: "Read <b>this</b> first."\n---\n# Getting Started\n\n[Start here][sdk.Client.run]'
 		);
 		await fs.writeFile(
 			path.join(content, 'de/index.md'),
@@ -145,6 +149,14 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		await runNode([cli, 'check'], { cwd });
 		await runNode([cli, 'build', '--base', '/book', '--strict'], { cwd });
 		const read = (file) => fs.readFile(path.join(cwd, 'build', file), 'utf8');
+		assert.match(
+			await read('content/begin.html'),
+			/href="\/book\/content\/api#sdk.Client.run">Start here<\/a>/
+		);
+		const api = await read('content/api.html');
+		assert.match(api, /href="#sdk.Client.run">run<\/a>/);
+		assert.match(api, /id="sdk.Client.run"/);
+		assert.doesNotMatch(api, /data-ms-api/);
 		assert.match(
 			await read('content/api.html'),
 			/Prefix\(`<a href="http:\/\/example.org"[^>]*>http:\/\/example.org<\/a>`\)/
@@ -160,7 +172,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		assert.match(de, /class="ms-start" href="\/book\/content\/de\/start"/);
 		assert.doesNotMatch(de, /UNSAFE|<Home|class="ms-topic"/);
 		assert.match(await read('content/de/start.html'), /<p>Starten Sie hier\.<\/p>/);
-		assert.deepEqual((await fs.readdir(content)).sort(), ['api.md', 'de', 'intro.md']);
+		assert.deepEqual((await fs.readdir(content)).sort(), ['api.md', 'de', 'intro.md', 'sdk.py']);
 	});
 	await t.test('renders an existing Markdown folder without a scaffold', async () => {
 		await exerciseManagedSite(cli, fixture);
