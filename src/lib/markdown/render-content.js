@@ -49,7 +49,7 @@ const sanitizeRenderedMarkdown = (html) =>
 			h6: headingAttrs,
 			hr: ['id'],
 			strong: ['id'],
-			details: ['id'],
+			details: ['id', 'open'],
 			img: ['src', 'alt', 'title', 'width', 'height', 'loading'],
 			pre: ['class'],
 			span: ['class', 'id'],

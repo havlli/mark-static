@@ -167,10 +167,11 @@ export function escapeHtml(text) {
 		.replaceAll('"', '&quot;');
 }
 
-function notice(kind, title, body, id) {
+function notice(kind, title, body, id, open) {
 	const label = title || kind[0].toUpperCase() + kind.slice(1);
 	const anchor = id ? ` id="${escapeHtml(id)}"` : '';
-	if (kind === 'details') return `<details${anchor}><summary>${label}</summary>${body}</details>\n`;
+	if (kind === 'details')
+		return `<details${anchor}${open ? ' open' : ''}><summary>${label}</summary>${body}</details>\n`;
 	return `<div data-ms-notice="${kind}"${anchor}><strong>${label}</strong>\n${body}</div>\n`;
 }
 
@@ -188,16 +189,64 @@ export function renderQuote(token) {
 	return notice(match[1].toLowerCase(), '', this.parser.parse(rest));
 }
 
+// MkDocs and PyMdown nest Markdown under a four-space indent. Re-lex the
+// body so fences, including file snippets, stay attached to their examples.
+function indentedBody(src, start) {
+	const lines = [];
+	let end = start;
+	for (const [raw] of src.slice(start).matchAll(/[^\n]*\n|[^\n]+$/g)) {
+		if (!/^(?: {4}|\t|\s*$)/.test(raw)) break;
+		lines.push(raw.replace(/^(?: {4}|\t)/, ''));
+		end += raw.length;
+	}
+	const body = lines.join('');
+	if (body.trim()) return { body, end };
+}
+
+function indentedNotice(lexer, src) {
+	const match = /^ {0,3}(!!!|\?\?\?\+?)[ \t]+([a-z][\w-]*)(?:[ \t]+"([^"\n]*)")?[ \t]*\n/i.exec(
+		src
+	);
+	const block = match && indentedBody(src, match[0].length);
+	if (!block) return;
+	const [, marker, kind, label] = match;
+	const title = label ?? kind[0].toUpperCase() + kind.slice(1);
+	return {
+		type: 'docsBlock',
+		raw: src.slice(0, block.end),
+		kind: marker === '!!!' ? 'notice' : 'details',
+		noticeKind: kind.toLowerCase(),
+		open: marker === '???+',
+		title: lexer.inline(title),
+		tokens: blocks(lexer, block.body)
+	};
+}
+
+function indentedTabs(lexer, src) {
+	const tokens = [];
+	let offset = 0;
+	while (true) {
+		const tab = /^ {0,3}===[ \t]+"([^"\n]+)"[ \t]*\n/.exec(src.slice(offset));
+		const block = tab && indentedBody(src, offset + tab[0].length);
+		if (!block) break;
+		tokens.push({ type: 'panel', label: tab[1], tokens: blocks(lexer, block.body) });
+		offset = block.end;
+	}
+	if (tokens.length) return { type: 'docsBlock', raw: src.slice(0, offset), kind: 'tabs', tokens };
+}
+
 export const docsBlock = {
 	name: 'docsBlock',
 	level: 'block',
 	start(src) {
 		const index = src.search(
-			/\n {0,3}(?=:::|\/{3,}\s|\{\{[<%]\s*(?:note|tip|info|important|warning|caution|danger|details|tabs|steps)\b|\{#|<(?:Tabs|code-group)[ >]|import (?:Tabs|TabItem) )/
+			/\n {0,3}(?=!!!|===[ \t]+"|\?\?\?|:::|\/{3,}\s|\{\{[<%]\s*(?:note|tip|info|important|warning|caution|danger|details|tabs|steps)\b|\{#|<(?:Tabs|code-group)[ >]|import (?:Tabs|TabItem) )/
 		);
 		if (index !== -1) return index + 1;
 	},
 	tokenizer(src) {
+		if (/^ {0,3}===[ \t]+"/.test(src)) return indentedTabs(this.lexer, src);
+		if (/^ {0,3}(?:!!!|\?\?\?)/.test(src)) return indentedNotice(this.lexer, src);
 		if (!/^ {0,3}(?=:::|\/\/\/|\{\{[<%]|<[A-Z]|<code-group[ >]|import\s|\{#)/.test(src)) return;
 		const anchor = /^ {0,3}\{#([\p{L}\p{M}\p{N}_.:-]+)\}[ \t]*(?:\n|$)/u.exec(src);
 		if (anchor)
@@ -266,7 +315,7 @@ export const docsBlock = {
 		const title = this.lexer.inline(label.slice(0, suffix?.index));
 		return { ...token, title, id: suffix?.[1], tokens };
 	},
-	renderer({ kind, group, title, tokens, id }) {
+	renderer({ kind, group, title, tokens, id, open, noticeKind }) {
 		if (kind === 'plain') return this.parser.parse(tokens);
 		if (kind === 'steps')
 			return (
@@ -275,7 +324,13 @@ export const docsBlock = {
 				'</ol>\n'
 			);
 		if (kind !== 'tabs' && kind !== 'code-group')
-			return notice(kind, this.parser.parseInline(title), this.parser.parse(tokens), id);
+			return notice(
+				kind === 'notice' ? noticeKind : kind,
+				this.parser.parseInline(title),
+				this.parser.parse(tokens),
+				id,
+				open
+			);
 
 		const panels = tokens.map(({ label, value, selected, tokens }) => {
 			const active = selected ? ' data-ms-default="true"' : '';

@@ -412,3 +412,54 @@ test('single-line Hugo notices can nest without bare paths closing their parent'
 	assert.match(html, /After<\/p>\s*<\/div>/);
 	assert.doesNotMatch(html, /\{\{/);
 });
+test('MkDocs and PyMdown preserve indented notice, tab and fence boundaries', async () => {
+	const html = await renderMarkdownContent(
+		[
+			'# Examples',
+			'',
+			'???+ example "Run **locally**"',
+			'',
+			'    === "Shell"',
+			'',
+			'        ~~~sh',
+			'        echo hello',
+			'        ~~~',
+			'',
+			'    === "Other"',
+			'',
+			'        !!! warning "Review"',
+			'',
+			'            **Read** first.',
+			'',
+			'??? tip',
+			'',
+			'    An additional note.',
+			'',
+			'After both examples.',
+			'',
+			'~~~md',
+			'!!! warning',
+			'    Literal note.',
+			'~~~',
+			'',
+			'Setext title',
+			'===',
+			'',
+			'!!! note',
+			'No indented body.'
+		].join('\n'),
+		testPage
+	);
+	assert.match(html, /<details open><summary>Run <strong>locally<\/strong><\/summary>/);
+	assert.match(html, /data-ms-panel="Shell"/);
+	assert.match(html, /data-ms-panel="Other"/);
+	assert.match(html, /language-sh/);
+	assert.match(html, /data-ms-notice="warning"><strong>Review<\/strong>\s*<p><strong>Read/);
+	assert.match(
+		html,
+		/<details><summary>Tip<\/summary>[\s\S]*<\/details>\s*<p>After both examples\./
+	);
+	assert.match(html, /!!! warning/);
+	assert.match(html, /<h1 id="setext-title">Setext title<\/h1>/);
+	assert.match(html, /!!! note\nNo indented body/);
+});
