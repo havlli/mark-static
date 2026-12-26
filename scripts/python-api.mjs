@@ -217,20 +217,20 @@ function declarations(node, read, owner) {
 function parseModule(text, parts, isPackage) {
 	const read = (node) => text.slice(node.from, node.to);
 	const tree = parser.parse(text);
-	const result = declarations(
-		tree.topNode.firstChild,
-		read,
-		isPackage ? parts : parts.slice(0, -1)
-	);
+	const owner = isPackage ? parts : parts.slice(0, -1);
+	const result = declarations(tree.topNode.firstChild, read, owner);
 	result.module = parts;
 	// Bind after reading the entire module, including forward declarations.
 	// References never cause another module to be opened or imported.
-	function qualify(name) {
+	function qualify(name, relative = false) {
 		const [head, ...tail] = name.split('.');
+		if (head === parts[0] && tail.length) return name;
 		const binding = result.members.get(head);
 		if (binding?.alias) return [...binding.alias, ...tail].join('.');
 		if (binding) return [...parts, name].join('.');
-		if (head === parts[0]) return name;
+		// In docstring type fields, "models.Client" may refer to a sibling
+		// module even without a runtime import. Never search by basename.
+		if (relative && tail.length && owner.length) return [...owner, name].join('.');
 	}
 	function bind(value, qualified) {
 		value.qualified = qualified;

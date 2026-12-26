@@ -4426,3 +4426,51 @@ test('direct API declarations take precedence over ambiguous re-exports', async 
 		/href="\/manual\/content\/actual#acme.impl.Thing"/
 	);
 });
+
+test('Python summaries and structured docstrings link published members, modules and scoped types', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'::: tools\n    options:\n        summary:\n            classes: true\n            functions: true',
+		'models.md': '::: tools.models',
+		'tools/__init__.py': [
+			'"""Toolkit.',
+			'',
+			'Modules:',
+			'    models: Models for [`Client`][].',
+			'    unknown: Available separately.',
+			'"""',
+			'class Client:',
+			'    """See [open][Client.open].',
+			'',
+			'    Attributes:',
+			'        item (models.Item): Current item.',
+			'    """',
+			'    def open(self):',
+			'        """Choose a client.',
+			'',
+			'        Args:',
+			'            client (list[Client]): Existing clients.',
+			'',
+			'                See [details][tools.models.Item].',
+			'',
+			'                ```md',
+			'                [example][tools.Client]',
+			'                ```',
+			'        """',
+			'    def _hidden(self): pass',
+			'DEFAULT: str = "private"'
+		].join('\n'),
+		'tools/models.py': 'class Item: pass'
+	});
+	const { html, errors, warnings } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	const home = html.get('/');
+	assert.match(home, /href="\/manual\/content\/models#tools.models"><code>models<\/code>/);
+	assert.match(home, /href="\/manual\/content\/models#tools.models.Item">models.Item/);
+	assert.match(home, /href="\/manual\/content\/models#tools.models.Item">details/);
+	assert.match(home, /list\[<a href="#tools.Client">Client<\/a>\]/);
+	assert.equal(home.match(/href="#tools.Client"><code>Client/g).length, 2);
+	assert.equal(home.match(/href="#tools.Client.open"/g).length, 2);
+	assert.match(home, /\[example\]\[tools.Client\]/);
+	assert.doesNotMatch(home, /href="#tools.DEFAULT"|_hidden|private|tools.unknown/);
+});

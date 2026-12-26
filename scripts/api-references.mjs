@@ -1,6 +1,6 @@
 import matter from 'gray-matter';
 import { Marked } from 'marked';
-import { escapeHtml } from '../src/lib/markdown/blocks.js';
+import { blocks, escapeHtml } from '../src/lib/markdown/blocks.js';
 import { symbolicReference } from '../src/lib/markdown/api-links.js';
 
 // mkdocstrings directives occupy a Markdown block. A single word can also
@@ -28,12 +28,68 @@ export function readApiReference(src) {
 	return { raw, target };
 }
 
+// Google-style entries indent their descriptions by another four spaces.
+// Parse those as Markdown in the entry, where a new paragraph is prose
+// and a fenced or further-indented example is still literal code.
+const docSection = {
+	name: 'docSection',
+	level: 'block',
+	tokenizer(src) {
+		const heading =
+			/^(Modules|Attributes|Args|Arguments|Parameters|Keyword [Aa]rguments): *\n/.exec(src);
+		if (!heading) return;
+		let end = heading[0].length;
+		const entries = [];
+		for (const [line] of src.slice(end).matchAll(/[^\n]*\n|[^\n]+$/g)) {
+			if (line.trim() && !line.startsWith('    ')) break;
+			const match = /^ {4}(\*{0,2}[\w.]+)(?: \(([\w., |[\]]+)\))?: *(.*)/.exec(line);
+			if (match) {
+				const [, name, type, text] = match;
+				entries.push({ name, type, lines: [text] });
+			} else if (!line.trim() || line.startsWith('        ')) {
+				entries.at(-1)?.lines.push(line.slice(8).trimEnd());
+			} else return;
+			end += line.length;
+		}
+		if (!entries.length) return;
+		return {
+			type: 'docSection',
+			raw: src.slice(0, end),
+			heading: heading[1],
+			entries: entries.map(({ name, type, lines }) => ({
+				name,
+				type,
+				tokens: blocks(this.lexer, lines.join('\n').trimEnd())
+			}))
+		};
+	},
+	renderer({ heading, entries }) {
+		const { api, value } = this.parser.options;
+		let html = '<p><strong>' + heading + '</strong></p><ul>';
+		for (const { name, type, tokens } of entries) {
+			let label = '<code>' + escapeHtml(name) + '</code>';
+			if (api && heading === 'Modules' && value.module && /^[a-zA-Z_]\w*$/.test(name))
+				label = api.link(value.qualified + '.' + name, label);
+			if (type) {
+				const types = escapeHtml(type).replace(/[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*/g, (term) => {
+					const symbol = value.qualify(term, true);
+					return api && symbol ? api.link(symbol, term) : term;
+				});
+				label += ' (<code>' + types + '</code>)';
+			}
+			html += '<li>' + label + this.parser.parse(tokens) + '</li>';
+		}
+		return html + '</ul>\n';
+	}
+};
+
 // Docstrings cannot import more files, set page anchors, execute HTML, or
 // register resources. Only the compiler can supply a symbolic link's URL.
 const prose = new Marked({
+	extensions: [docSection],
 	tokenizer: {
 		reflink(src, links) {
-			return symbolicReference(src, links, this.lexer) ?? false;
+			return symbolicReference(src, links, this.lexer, true) ?? false;
 		}
 	},
 	renderer: {
@@ -45,7 +101,8 @@ const prose = new Marked({
 		},
 		link({ tokens, symbol }) {
 			const label = this.parser.parseInline(tokens);
-			return symbol && this.options.api ? this.options.api.link(symbol, label) : label;
+			const { api, value } = this.options;
+			return symbol && api ? api.link(value.qualify(symbol) ?? symbol, label) : label;
 		},
 		image({ text }) {
 			return escapeHtml(text);
@@ -159,14 +216,16 @@ function pythonHtml(ref, resolve, { wholePage, heading, budget, api }) {
 		else text += '<' + tag + attrs + '><code>' + escapeHtml(title) + '</code></' + tag + '>\n';
 		if (value.signature)
 			text += '<pre><code class="language-python">' + signatureHtml(value, api) + '</code></pre>\n';
-		if (value.doc) text += prose.parse(value.doc, { api });
+		if (value.doc) text += prose.parse(value.doc, { api, value });
 		for (const [param, doc] of value.parameters ?? []) {
 			text +=
 				'<p><strong><code>' +
 				escapeHtml(param) +
 				'</code></strong></p>' +
-				prose.parse(doc, { api });
+				prose.parse(doc, { api, value });
 		}
+		const start = text.length;
+		const summary = [];
 		for (const child of children) {
 			const full = path + '.' + child;
 			let member = value.members?.get(child);
@@ -177,7 +236,14 @@ function pythonHtml(ref, resolve, { wholePage, heading, budget, api }) {
 			}
 			if (!append(member, full, depth + 1, depth === level ? selected(member, {}) : []))
 				return false;
+			if (options.summary && api) {
+				const kind = member.members ? 'classes' : member.parameters ? 'functions' : 'attributes';
+				if (options.summary === true || options.summary[kind] === true)
+					summary.push(api.link(full, '<code>' + escapeHtml(child) + '</code>'));
+			}
 		}
+		if (summary.length)
+			text = text.slice(0, start) + '<p>' + summary.join(' · ') + '</p>\n' + text.slice(start);
 		return text.length <= budget;
 	}
 	if (!append(object, target, level, selected(object, options))) return;
