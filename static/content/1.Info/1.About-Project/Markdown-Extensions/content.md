@@ -170,6 +170,26 @@ To publish only selected members, put the options on the nested class directive.
 
 Use `::: acme.Client.Options.timeout` to document a single field. Each member keeps its full path in links and search, including when you re-export the outer class under another name. The compiler follows up to 24 parts in a qualified name, including the module. It skips classes inside functions and control flow.
 
+### Document special methods and attributes
+
+Give a Python special method its own docstring. For an attribute, place the docstring immediately after the declaration.
+
+```python
+class Results:
+    __match_args__ = ("items",)
+    """Fields used for positional pattern matching."""
+
+    def __iter__(self):
+        """Yield results in the order they arrived."""
+        return iter(self.items)
+```
+
+`::: acme.Results` includes both members in the reference and search. Use `[Iterate][acme.Results.__iter__]` to link to the method. The same rules apply to nested classes and classes exported under another name.
+
+Automatic discovery requires exactly two underscores at each end of the name and a nonempty literal docstring. The compiler always includes declared `__init__` and `__call__` methods by default. To omit all underscore names, use `filters: ["!^_"]` on the class directive. To publish specific members, including an undocumented method, use a list such as `members: [__iter__, __len__]`.
+
+Some libraries provide a signature only for type checkers. The compiler also looks for documented special members directly inside a class's `if TYPE_CHECKING:` or `if typing.TYPE_CHECKING:` block without an `elif` or `else` branch. Direct class and instance declarations take precedence. The compiler never evaluates the condition.
+
 ### Document instance attributes
 
 The compiler finds fields declared directly on the instance in `__init__`. Give the field a type annotation, a literal docstring immediately after the assignment, or both.
@@ -186,7 +206,7 @@ class Client:
 
 In the `acme` package, `::: acme.Client` includes both fields. Use `members: [region]` to select one, or `::: acme.Client.region` to give it its own page. Link to it with `[Region][acme.Client.region]`. The name, annotation and description are searchable. The assigned expression stays out of the reference.
 
-Class declarations, methods and properties take precedence. A constructor field can supply a missing annotation or description for a class attribute. Names starting with an underscore are hidden by default. The compiler skips chained assignments, unpacking, nested blocks and assignments in other methods. For an unannotated field without its own docstring, a class docstring's `Attributes` section can still provide a link target.
+Class declarations, methods and properties take precedence. A constructor field can supply a missing annotation or description for a class attribute. Private names such as `_region` and `__region` stay hidden by default. The compiler skips chained assignments, unpacking, nested blocks and assignments in other methods. For an unannotated field without its own docstring, a class docstring's `Attributes` section can still provide a link target.
 
 ### Include Python submodules
 

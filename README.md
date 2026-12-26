@@ -177,6 +177,8 @@ The compiler reads local Python declarations without running Python or installin
 
 Public nested classes expand automatically. If `Client` defines an `Options` class, `::: acme.Client` includes its fields and methods. Use `::: acme.Client.Options` to document just the nested class or `::: acme.Client.Options.timeout` for one field.
 
+Class references include special methods and attributes such as `__iter__` and `__match_args__` when they have their own docstrings. Link to them with `[Iterate][acme.Client.__iter__]`. The compiler keeps `__init__` and `__call__` visible even without docstrings. Use `members` or `filters` on the class directive to control the selection.
+
 For instance attributes, add a type annotation to a direct assignment in `__init__` or put a docstring on the next line. For example, `self.region: str = region` makes `acme.Client.region` searchable and linkable without publishing the assigned value. You can also document the field on its own with `::: acme.Client.region`.
 
 Link to a documented symbol from any guide or docstring with `[connect][acme.Client.connect]` or `[acme.Client.connect][]`. The link follows the published page and anchor in the current version and language. Explicit Markdown definitions take precedence. If the destination is missing or ambiguous, the guide keeps the original markup and the docstring keeps the formatted label.
