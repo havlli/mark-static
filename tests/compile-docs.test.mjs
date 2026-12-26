@@ -5029,6 +5029,91 @@ test('Python summaries and structured docstrings link published members, modules
 	assert.doesNotMatch(home, /href="#tools.DEFAULT"|_hidden|private|tools.unknown/);
 });
 
+test('documented Python special methods and attributes appear under the exported class name', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Guide\n\n[iterate][api.Items.__iter__] [fields][api.impl.Collection.__match_args__]',
+		'api.md': '## ::: api\n    options:\n        summary: true',
+		'api/__init__.py': 'from .impl import Collection as Items\n__all__ = ["Items"]',
+		'api/impl.py': [
+			'class Collection:',
+			'    __match_args__: tuple[str, ...] = ("internal-value",)',
+			'    """Fields used for pattern matching."""',
+			'    def __init__(self):',
+			'        self.__state__ = load("secret")',
+			'        """Current state."""',
+			'    def __iter__(self) -> Cursor:',
+			'        """Iterate through the collection."""',
+			'    @classmethod',
+			'    def __new__(cls):',
+			'        """Allocate a collection."""',
+			'    class Cursor:',
+			'        def __next__(self):',
+			'            """Read the next item."""'
+		].join('\n')
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	const api = result.html.get('/content/api');
+	const guide = result.html.get('/');
+	assert.match(guide, /href="\/manual\/content\/api#api.Items.__iter__">iterate/);
+	assert.match(guide, /href="\/manual\/content\/api#api.Items.__match_args__">fields/);
+	assert.match(api, /-&gt; <a href="#api.Items.Cursor">Cursor/);
+	const entries = result.manifest.searchIndex.find((p) => p.route === '/content/api').sections;
+	for (const [member, code, text] of [
+		['__iter__', 'def __iter__(self) -> Cursor', 'Iterate through the collection.'],
+		['__new__', 'def __new__(cls)', 'Allocate a collection.'],
+		['__match_args__', '__match_args__: tuple[str, ...]', 'Fields used for pattern matching.'],
+		['__state__', '__state__', 'Current state.'],
+		['Cursor.__next__', 'def __next__(self)', 'Read the next item.']
+	]) {
+		const id = 'api.Items.' + member;
+		assert.ok(api.includes('id="' + id + '"'));
+		assert.ok(api.includes('href="#' + id + '"'));
+		const matches = entries.filter((entry) => entry.id === id);
+		assert.equal(matches.length, 1);
+		assert.equal(matches[0].code, code);
+		assert.equal(matches[0].text, text);
+	}
+	assert.doesNotMatch(api + JSON.stringify(entries), /internal-value|secret/);
+});
+
+test('Python special member discovery respects visibility, explicit selections and filters', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '::: tools',
+		'filtered.md': '::: tools.Box\n    options:\n        filters: ["!^__r"]',
+		'selected.md': '::: tools.Box\n    options:\n        members: [__len__, __tag__]',
+		'none.md': '::: tools.Box\n    options:\n        members: false',
+		'tools.py': [
+			'__version__ = "1.0"',
+			'"""Module metadata."""',
+			'class Box:',
+			'    __tag__: str',
+			'    def __init__(self): pass',
+			'    def __call__(self): pass',
+			'    def __repr__(self): """Display the box."""',
+			'    def __str__(self): """Describe the box."""',
+			'    def __len__(self): pass',
+			'    def __bool__(self): """   """',
+			'    def __hash__(self): return "not a docstring"',
+			'    def __eq__(self, other): f"dynamic"',
+			'    def _helper(self): """Private."""',
+			'    def __hidden(self): """Mangled."""',
+			'    def ___extra__(self): """Extra prefix."""',
+			'    def __extra___(self): """Extra suffix."""',
+			'    def ____(self): """Empty name."""'
+		].join('\n')
+	});
+	const { html, errors, warnings } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	const ids = (route) => [...html.get(route).matchAll(/id="tools\.Box\.(\w+)"/g)].map((m) => m[1]);
+	assert.deepEqual(ids('/'), ['__init__', '__call__', '__repr__', '__str__']);
+	assert.doesNotMatch(html.get('/'), /__version__|Module metadata/);
+	assert.deepEqual(ids('/content/filtered'), ['__init__', '__call__', '__str__']);
+	assert.deepEqual(ids('/content/selected'), ['__len__', '__tag__']);
+	assert.deepEqual(ids('/content/none'), []);
+});
+
 test('nested Python classes expand their own members under the public name', async (t) => {
 	const options = await fixture(t, {
 		'index.md':

@@ -2,6 +2,7 @@ import matter from 'gray-matter';
 import { Marked } from 'marked';
 import { blocks, escapeHtml } from '../src/lib/markdown/blocks.js';
 import { apiDirective, symbolicReference } from '../src/lib/markdown/api-links.js';
+import { isDocumentedSpecial } from './python-api.mjs';
 
 // mkdocstrings directives occupy a Markdown block. A single word can also
 // start a custom container, so require evidence before consuming one.
@@ -188,7 +189,9 @@ function selected(object, options, modules = []) {
 	const filters = options.filters ?? [];
 	return [...new Set([...names, ...modules])].filter((key) => {
 		const visible =
-			!key.startsWith('_') || key === '__init__' || (!object.module && key === '__call__');
+			!key.startsWith('_') ||
+			key === '__init__' ||
+			(!object.module && (key === '__call__' || isDocumentedSpecial(key, object.members.get(key))));
 		if (!filters.length) return visible;
 		let keep = filters[0].startsWith('!') && visible;
 		for (const filter of filters) {

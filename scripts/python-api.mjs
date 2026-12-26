@@ -7,6 +7,12 @@ import { publicEntry, resolveDirectory } from './content-paths.mjs';
 const identifier = /^[a-zA-Z_]\w*$/;
 const maxSymbolParts = 24;
 
+// Require a nonempty name between exactly two leading and trailing underscores.
+// The declaration's own docstring distinguishes an API from implementation details.
+export function isDocumentedSpecial(name, member) {
+	return !!member?.doc && !member.members && /^__(?!_)\w+(?<!_)__$/.test(name);
+}
+
 export function resolvePythonPackages(content, packages = {}) {
 	if (!packages || typeof packages !== 'object' || Array.isArray(packages))
 		throw new Error('pythonPackages must map package names to directories.');
