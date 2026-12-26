@@ -147,7 +147,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			await waitFor('/', Buffer.from(changed).toString('base64'));
 		});
 	});
-	await t.test('refreshes Python submodules, nested and special members', async () => {
+	await t.test('refreshes Python wildcard exports, submodules and members', async () => {
 		const cwd = path.join(fixture, 'namespace');
 		const pkg = path.join(cwd, 'src/handlers/python');
 		await fs.mkdir(pkg, { recursive: true });
@@ -157,7 +157,16 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			path.join(cwd, 'docs/index.md'),
 			'# ::: handlers.python\n    options:\n        show_submodules: true'
 		);
-		await fs.writeFile(path.join(pkg, '__init__.py'), '"""Python adapter."""');
+		await fs.writeFile(
+			path.join(pkg, '__init__.py'),
+			'"""Python adapter."""\nfrom ._api import *\nfrom ._other import *\n__all__ = ["connect"]'
+		);
+		await fs.writeFile(
+			path.join(pkg, '_api.py'),
+			'__all__ = "connect",\ndef connect(): """Connect to a handler."""'
+		);
+		const other = path.join(pkg, '_other.py');
+		await fs.writeFile(other, '__all__ = []');
 		await fs.writeFile(path.join(pkg, '_secret.py'), 'class Secret: pass');
 		const client = path.join(pkg, 'client.py');
 		const source = [
@@ -176,13 +185,14 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		await fs.writeFile(client, source);
 		await fs.writeFile(
 			path.join(cwd, 'docs/guide.md'),
-			'# Guide\n\n[Region][handlers.python.client.Client.region] [Wait][handlers.python.client.Client.Options.timeout] [Describe][handlers.python.client.Client.Options.__repr__]'
+			'# Guide\n\n[Connect][handlers.python.connect] [Region][handlers.python.client.Client.region] [Wait][handlers.python.client.Client.Options.timeout] [Describe][handlers.python.client.Client.Options.__repr__]'
 		);
 		const plan = JSON.parse((await runNode([cli, 'import', '--write', '--json'], { cwd })).stdout);
 		assert.deepEqual(plan.config.pythonPackages, { handlers: '../src/handlers' });
 		assert.deepEqual([...plan.errors, ...plan.warnings], []);
 		await runNode([cli, 'build', '--strict'], { cwd });
 		const home = await fs.readFile(path.join(cwd, 'build/index.html'), 'utf8');
+		assert.match(home, /id="handlers\.python\.connect"/);
 		assert.match(home, /id="handlers\.python\.client\.Client"/);
 		assert.match(home, /id="handlers\.python\.client\.Client\.region"/);
 		assert.match(home, /id="handlers\.python\.client\.Client\.Options\.timeout"/);
@@ -192,6 +202,8 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		const nested = 'href="/#handlers.python.client.Client.Options.timeout"';
 		const special = 'href="/#handlers.python.client.Client.Options.__repr__"';
 		const guide = await fs.readFile(path.join(cwd, 'build/content/guide.html'), 'utf8');
+		const connect = 'href="/#handlers.python.connect"';
+		assert.ok(guide.includes(connect));
 		assert.ok(guide.includes(link));
 		assert.ok(guide.includes(nested));
 		assert.ok(guide.includes(special));
@@ -199,6 +211,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			f.startsWith('mark-static-search')
 		);
 		const search = await fs.readFile(path.join(cwd, 'build', index), 'utf8');
+		assert.match(search, /Connect to a handler/);
 		assert.match(search, /Preferred service region/);
 		assert.match(search, /Maximum wait in seconds/);
 		assert.match(search, /Describe these options/);
@@ -213,6 +226,11 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			await waitFor('/content/guide', link);
 			await waitFor('/content/guide', nested);
 			await waitFor('/content/guide', special);
+			await waitFor('/content/guide', connect);
+			await fs.writeFile(other, '__all__ = ["connect"]\ndef connect(): pass');
+			await waitFor('/content/guide', '[Connect][handlers.python.connect]');
+			await fs.writeFile(other, '__all__ = []');
+			await waitFor('/content/guide', connect);
 			await fs.writeFile(
 				client,
 				source

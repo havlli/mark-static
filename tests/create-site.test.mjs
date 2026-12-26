@@ -2938,7 +2938,7 @@ test('generated API recovery declines unexpanded, draft, mismatched and ambiguou
 	assert.equal(r.config.generatedDocs, undefined);
 });
 
-test('imports Python API references from a matched workspace and makes a portable standalone export', async (t) => {
+test('imports Python wildcard re-exports from a matched workspace and keeps standalone lookups portable', async (t) => {
 	const page = [
 		'# Guide',
 		'::: acme.Client\n    options:\n        members: [run, region]',
@@ -2950,8 +2950,10 @@ test('imports Python API references from a matched workspace and makes a portabl
 		'project/docs/index.md': page,
 		'project/pyproject.toml': '[project]',
 		'project/src/sdk/pyproject.toml': '[project]',
-		'project/src/sdk/acme/__init__.py': 'from .client import Client',
+		'project/src/sdk/acme/__init__.py': 'from .client import *\nfrom .options import *',
+		'project/src/sdk/acme/options.py': '__all__ = ["Options"]\nclass Options: pass',
 		'project/src/sdk/acme/client.py': [
+			'__all__ = "Client",',
 			'class Client:',
 			'    """API description."""',
 			'    class Options:',
@@ -2990,7 +2992,8 @@ test('imports Python API references from a matched workspace and makes a portabl
 	assert.equal(await read('static/content/index.md'), page);
 	assert.deepEqual((await fs.readdir(path.join(exported, 'api-sources/acme'))).sort(), [
 		'__init__.py',
-		'client.py'
+		'client.py',
+		'options.py'
 	]);
 	const generated = await read('src/lib/generated/content.js');
 	assert.match(generated, /API description/);
