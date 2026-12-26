@@ -45,8 +45,8 @@ export function apiMarkup() {
 		return ' data-ms-api="' + key + '"';
 	}
 	return {
-		target(symbol) {
-			return marker({ symbol, target: true });
+		target(symbol, qualified) {
+			return marker({ symbol, qualified, target: true });
 		},
 		link(symbol, label, suffix) {
 			return '<span' + marker({ symbol, suffix }) + '>' + label + '</span>';
@@ -62,7 +62,12 @@ export function apiMarkup() {
 				const entry = markers.get(key);
 				if (!entry) continue;
 				if (entry.target) {
-					if (node.attribs.id) apiTargets.push({ symbol: entry.symbol, id: node.attribs.id });
+					if (node.attribs.id)
+						apiTargets.push({
+							symbol: entry.symbol,
+							qualified: entry.qualified,
+							id: node.attribs.id
+						});
 				} else {
 					apiLinks.push(entry.symbol);
 					nodes.push({ node, suffix: entry.suffix });

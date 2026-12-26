@@ -4364,3 +4364,65 @@ test('Markdown guide cross-references respect definitions and leave unmatched re
 	assert.equal(guide.match(/href=/g).length, 7);
 	assert.doesNotMatch(guide, /data-ms-api/);
 });
+
+test('Python signatures link only declared bases and type positions, retaining exact source text', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '::: sdk.client',
+		'model.md': '::: sdk.Model',
+		'sdk/__init__.py': 'from .types import Data as Model',
+		'sdk/types.py': 'class Data:\n    def save(self): pass',
+		'sdk/client.py': [
+			'from .types import Data as Base',
+			'from . import types as model',
+			'if TYPE_CHECKING:',
+			'    from . import Model',
+			'class Client(Base, metaclass=Base):',
+			'    """See [save][sdk.types.Data.save]."""',
+			'    data: model.Data',
+			'    def send(self, first: Annotated[Base, Doc("A value.")], second: list[Model] | None = None) -> "Client": pass',
+			'def plain(Base=Base, text="Model", arg: Literal["Model"] = "Client", other: Annotated[int, Base] = 0): pass',
+			'def unknown(arg: Data, arg2: Other.Client) -> external.Model: pass'
+		].join('\n')
+	});
+	const { html, errors, warnings } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	const home = html.get('/');
+	const modelLink = '<a href="/manual/content/model#sdk.Model">';
+	assert.ok(home.includes('class Client(' + modelLink + 'Base</a>, metaclass=Base)'));
+	assert.ok(home.includes('data: ' + modelLink + 'model.Data</a>'));
+	assert.ok(
+		home.includes('first: ' + modelLink + 'Base</a>, second: list[' + modelLink + 'Model</a>]')
+	);
+	assert.match(home, /&quot;<a href="#sdk.client.Client">Client<\/a>&quot;/);
+	assert.match(home, /href="\/manual\/content\/model#sdk.Model.save">save/);
+	assert.equal(home.match(/href=/g).length, 6);
+	const snippets = findAll((node) => node.name === 'pre', parseDocument(home).children).map(
+		innerText
+	);
+	assert.ok(
+		snippets.includes('def send(self, first: Base, second: list[Model] | None = None) -> "Client"')
+	);
+	assert.ok(
+		snippets.includes(
+			'def plain(Base=Base, text="Model", arg: Literal["Model"] = "Client", other: Annotated[int, Base] = 0)'
+		)
+	);
+});
+
+test('direct API declarations take precedence over ambiguous re-exports', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n[See type][acme.impl.Thing]',
+		'one.md': '::: acme.First',
+		'two.md': '::: acme.Second',
+		'acme/__init__.py': 'from .impl import Thing as First\nfrom .impl import Thing as Second',
+		'acme/impl.py': 'class Thing: pass'
+	});
+	const compile = createDocsCompiler(options);
+	assert.doesNotMatch((await compile()).html.get('/'), /href=/);
+	const direct = path.join(options.rootDir, 'docs/actual.md');
+	await fs.writeFile(direct, '::: acme.impl.Thing');
+	assert.match(
+		(await compile([direct])).html.get('/'),
+		/href="\/manual\/content\/actual#acme.impl.Thing"/
+	);
+});

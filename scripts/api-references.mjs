@@ -112,6 +112,20 @@ function selected(object, options) {
 	});
 }
 
+function signatureHtml(value, api) {
+	const { signature, types } = value;
+	if (!api || !types?.length) return escapeHtml(signature);
+	let html = '';
+	let start = 0;
+	for (const { from, to, name } of types) {
+		const symbol = value.qualify(name);
+		if (!symbol) continue;
+		html += escapeHtml(signature.slice(start, from)) + api.link(symbol, escapeHtml(name));
+		start = to;
+	}
+	return html + escapeHtml(signature.slice(start));
+}
+
 function pythonHtml(ref, resolve, { wholePage, heading, budget, api }) {
 	const { target, raw } = ref;
 	const options = settings(raw);
@@ -140,12 +154,11 @@ function pythonHtml(ref, resolve, { wholePage, heading, budget, api }) {
 				? path
 				: path.split('.').at(-1);
 		const tag = 'h' + Math.min(6, depth);
-		const attrs = ' id="' + path + '"' + (api?.target(path) ?? '');
+		const attrs = ' id="' + path + '"' + (api?.target(path, value.qualified) ?? '');
 		if (depth === level && hideRoot) text += '<span' + attrs + '></span>';
 		else text += '<' + tag + attrs + '><code>' + escapeHtml(title) + '</code></' + tag + '>\n';
 		if (value.signature)
-			text +=
-				'<pre><code class="language-python">' + escapeHtml(value.signature) + '</code></pre>\n';
+			text += '<pre><code class="language-python">' + signatureHtml(value, api) + '</code></pre>\n';
 		if (value.doc) text += prose.parse(value.doc, { api });
 		for (const [param, doc] of value.parameters ?? []) {
 			text +=

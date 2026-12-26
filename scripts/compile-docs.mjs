@@ -58,16 +58,23 @@ function apiDestinations(pages, prepared, basePath) {
 		const { edition, route } = page;
 		const { apiTargets } = prepared.get(sourceOf(page));
 		if (!apiTargets.length) continue;
-		if (!editions.has(edition)) editions.set(edition, new Map());
-		const symbols = editions.get(edition);
-		for (const { symbol, id } of apiTargets) {
-			if (!symbols.has(symbol)) symbols.set(symbol, new Map());
-			const routes = symbols.get(symbol);
+		if (!editions.has(edition)) editions.set(edition, { direct: new Map(), aliases: new Map() });
+		const { direct, aliases } = editions.get(edition);
+		function add(index, symbol, id) {
+			if (!index.has(symbol)) index.set(symbol, new Map());
+			const routes = index.get(symbol);
 			routes.set(route, routes.has(route) ? null : '#' + encodeURIComponent(id));
+		}
+		for (const { symbol, qualified, id } of apiTargets) {
+			add(direct, symbol, id);
+			// A public re-export can be the only page documenting the original
+			// name. A directly documented name always takes precedence.
+			if (qualified && qualified !== symbol) add(aliases, qualified, id);
 		}
 	}
 	return ({ edition, route }, symbol) => {
-		const routes = editions.get(edition)?.get(symbol);
+		const index = editions.get(edition);
+		const routes = index?.direct.get(symbol) ?? index?.aliases.get(symbol);
 		if (!routes) return;
 		if (routes.has(route)) return routes.get(route);
 		if (routes.size !== 1) return;

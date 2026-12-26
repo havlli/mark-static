@@ -60,36 +60,76 @@ function imports(node, read, owner, members) {
 	}
 }
 
+// Only inspect type positions. Never turn arbitrary signature text (such as
+// defaults, calls, Literal values or Annotated metadata) into references.
+function typeSpans(node, read, offset, spans, depth = 0) {
+	if (!node || depth > 24) return;
+	const visit = (child) => typeSpans(child, read, offset, spans, depth + 1);
+	if (node.name === 'MemberExpression' && node.lastChild.name === 'Subscript') {
+		const base = read(node.firstChild);
+		visit(node.firstChild);
+		if (/(?:^|\.)Literal$/.test(base)) return;
+		for (let arg = node.lastChild.firstChild.nextSibling; arg; arg = arg.nextSibling) {
+			visit(arg);
+			if (/(?:^|\.)Annotated$/.test(base)) break;
+		}
+	} else if (['VariableName', 'MemberExpression', 'String'].includes(node.name)) {
+		const text = read(node);
+		const name = node.name === 'String' ? literal(text) : text;
+		if (!name || !/^[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*$/.test(name)) return;
+		const from = node.from - offset + (node.name === 'String' ? text.indexOf(name, 1) : 0);
+		spans.push({ from, to: from + name.length, name });
+	} else if (
+		['TypeDef', 'ParenthesizedExpression', 'BinaryExpression', 'ArrayExpression'].includes(
+			node.name
+		)
+	) {
+		for (let child = node.firstChild; child; child = child.nextSibling) visit(child);
+	}
+}
+
 // Annotated[T, Doc("...")] can contain pages of examples. Move only this
 // literal form out of the signature, keeping other annotations intact.
+function annotatedDoc(type, read) {
+	const param = type.prevSibling;
+	const annotation = type.getChild('MemberExpression');
+	if (param?.name !== 'VariableName' || !annotation || read(annotation.firstChild) !== 'Annotated')
+		return;
+	const base = annotation.getChild('Subscript')?.firstChild?.nextSibling;
+	const call = base?.nextSibling?.nextSibling;
+	if (call?.name !== 'CallExpression' || read(call.firstChild) !== 'Doc') return;
+	const end = call.nextSibling;
+	if ((end?.name === ',' ? end.nextSibling : end)?.name !== ']') return;
+	const value = call.getChild('ArgList')?.firstChild?.nextSibling;
+	if (value?.name !== 'String' || value.nextSibling?.name !== ')') return;
+	const text = description(value, read);
+	if (text) return { annotation, base, param: read(param), text };
+}
+
 function functionHeader(def, body, read) {
 	const parameters = [];
+	const types = [];
+	for (let base = def.getChild('ArgList')?.firstChild; base; base = base.nextSibling) {
+		if (base.nextSibling?.name === 'AssignOp') break;
+		typeSpans(base, read, def.from, types);
+	}
 	let signature = '';
 	let from = def.from;
 	for (const type of def.getChild('ParamList')?.getChildren('TypeDef') ?? []) {
-		const param = type.prevSibling;
-		const annotation = type.getChild('MemberExpression');
-		if (
-			param?.name !== 'VariableName' ||
-			!annotation ||
-			read(annotation.firstChild) !== 'Annotated'
-		)
+		const doc = annotatedDoc(type, read);
+		if (!doc) {
+			typeSpans(type, read, from - signature.length, types);
 			continue;
-		const base = annotation.getChild('Subscript')?.firstChild?.nextSibling;
-		const call = base?.nextSibling?.nextSibling;
-		if (call?.name !== 'CallExpression' || read(call.firstChild) !== 'Doc') continue;
-		const end = call.nextSibling;
-		if ((end?.name === ',' ? end.nextSibling : end)?.name !== ']') continue;
-		const value = call.getChild('ArgList')?.firstChild?.nextSibling;
-		if (value?.name !== 'String' || value.nextSibling?.name !== ')') continue;
-		const text = description(value, read);
-		if (!text) continue;
-		parameters.push([read(param), text]);
-		signature += read({ from, to: annotation.from }) + read(base);
-		from = annotation.to;
+		}
+		parameters.push([doc.param, doc.text]);
+		signature += read({ from, to: doc.annotation.from });
+		typeSpans(doc.base, read, doc.base.from - signature.length, types);
+		signature += read(doc.base);
+		from = doc.annotation.to;
 	}
+	typeSpans(def.getChild('TypeDef'), read, from - signature.length, types);
 	signature += read({ from, to: body.from });
-	return { signature: signature.trim(), parameters };
+	return { signature: signature.trim(), parameters, types };
 }
 
 function declarations(node, read, owner) {
@@ -129,11 +169,15 @@ function declarations(node, read, owner) {
 				const doc = docstring(item.nextSibling, read);
 				const string =
 					item.lastChild.name === 'String' && literal(read(item.lastChild)) !== undefined;
-				if (doc || type || string)
+				if (doc || type || string) {
+					const types = [];
+					if (type) typeSpans(type, read, type.from - name.length, types);
 					object.members.set(name, {
 						doc,
+						types,
 						signature: name + (type ? read(type) : string ? ': str' : '')
 					});
+				}
 			}
 			continue;
 		}
@@ -151,8 +195,8 @@ function declarations(node, read, owner) {
 			if (node.type.isError) broken = true;
 		});
 		if (broken) continue;
-		const { signature, parameters } = functionHeader(def, body, read);
-		if (signature.length > 16384) continue;
+		const header = functionHeader(def, body, read);
+		if (header.signature.length > 16384) continue;
 		const start = body.firstChild.nextSibling;
 		const child =
 			def.name === 'ClassDefinition' && module
@@ -165,7 +209,7 @@ function declarations(node, read, owner) {
 			read(item.firstChild).includes('.setter')
 		)
 			continue;
-		object.members.set(name, { ...child, signature, parameters });
+		object.members.set(name, { ...child, ...header });
 	}
 	return object;
 }
@@ -179,6 +223,22 @@ function parseModule(text, parts, isPackage) {
 		isPackage ? parts : parts.slice(0, -1)
 	);
 	result.module = parts;
+	// Bind after reading the entire module, including forward declarations.
+	// References never cause another module to be opened or imported.
+	function qualify(name) {
+		const [head, ...tail] = name.split('.');
+		const binding = result.members.get(head);
+		if (binding?.alias) return [...binding.alias, ...tail].join('.');
+		if (binding) return [...parts, name].join('.');
+		if (head === parts[0]) return name;
+	}
+	function bind(value, qualified) {
+		value.qualified = qualified;
+		value.qualify = qualify;
+		for (const [name, child] of value.members ?? [])
+			if (!child.alias) bind(child, qualified + '.' + name);
+	}
+	bind(result, parts.join('.'));
 	return result;
 }
 
