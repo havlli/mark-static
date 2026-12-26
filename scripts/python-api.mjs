@@ -594,6 +594,29 @@ export function pythonResolver(context, files) {
 		return bindings.get(key);
 	}
 
+	// A named import specifies its module exactly. Looking up the entire
+	// dotted path could select a sibling file instead of the declaration,
+	// or reinterpret a missing module as a class in its parent.
+	function exportedBinding(source, name, depth) {
+		if (source.shadowed?.has(name) || source.unknownStars) return;
+		const member = source.members.get(name);
+		let next;
+		if (member?.alias) {
+			const parts = member.alias;
+			if (depth >= maxReexports || parts[0] !== source.module[0] || !validPythonSymbol(parts))
+				return;
+			const owner = load(parts.slice(0, -1));
+			if (!owner) return;
+			next = exportedBinding(owner, parts.at(-1), depth + 1);
+			if (!next) return;
+		} else if (member) return { member };
+		else if (source.stars) {
+			next = wildcardMember(source, name, depth, true);
+			if (!next) return next;
+		} else return null;
+		return { member: next.member, via: [source.qualified + '.' + name, ...(next.via ?? [])] };
+	}
+
 	// null proves absence. An unknown, ambiguous or incomplete branch
 	// returns undefined and must invalidate matches from its siblings.
 	function selectWildcard(parent, name, depth) {
@@ -604,28 +627,14 @@ export function pythonResolver(context, files) {
 		for (const source of sources) {
 			if (source.wildcardExports ? !source.wildcardExports.has(name) : name.startsWith('_'))
 				continue;
-			if (source.shadowed?.has(name) || source.unknownStars) return;
-			let member = source.members.get(name);
-			let via;
-			if (member?.alias) {
-				if (member.alias[0] !== source.module[0]) return;
-				via = [source.qualified + '.' + name];
-				member = resolve(member.alias, via, depth + 1, false);
-				if (!member || member.module) return;
-			} else if (!member && source.stars) {
-				const next = wildcardMember(source, name, depth);
-				if (next === undefined) return;
-				if (next) {
-					member = next.member;
-					via = [source.qualified + '.' + name, ...(next.via ?? [])];
-				}
-			}
-			if (!member) {
+			const binding = exportedBinding(source, name, depth);
+			if (binding === undefined) return;
+			if (binding === null) {
 				if (source.wildcardExports || !source.importsOnly) return;
 				continue;
 			}
 			if (found) return;
-			found = { member, via };
+			found = binding;
 		}
 		return found;
 	}

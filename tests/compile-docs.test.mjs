@@ -4979,6 +4979,28 @@ test('multi-level exports decline conditional overrides and unresolved local bas
 	assert.doesNotMatch(result.html.get('/'), /def open|def run/);
 });
 
+test('named imports behind a wildcard require the exact module and an unshadowed declaration', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# ::: lib.Real\n\n## ::: lib.Missing\n\n## ::: lib.Replaced',
+		'lib/__init__.py': 'from .api import *\nclass missing:\n    class Hidden: pass',
+		'lib/api.py': [
+			'from .impl import Real',
+			'from .missing import Hidden as Missing',
+			'from .impl import Replaced'
+		].join('\n'),
+		'lib/impl/__init__.py':
+			'class Real: """Actual declaration."""\nclass Replaced: pass\nReplaced = None',
+		'lib/impl/Real.py': '"""Unrelated submodule."""'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		['lib.Missing', 'lib.Replaced']
+	);
+	assert.match(result.html.get('/'), /Actual declaration/);
+	assert.doesNotMatch(result.html.get('/'), /Unrelated submodule|class Hidden|class Replaced/);
+});
+
 test('named and wildcard imports share one depth limit and still resolve shorter paths', async (t) => {
 	const files = {
 		'index.md': '# API\n\n## ::: pkg.run\n\n## ::: pkg.layer1.run\n\n## ::: pkg.layer2.run',
