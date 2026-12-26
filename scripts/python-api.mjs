@@ -606,20 +606,26 @@ export function pythonResolver(context, files) {
 				continue;
 			if (source.shadowed?.has(name) || source.unknownStars) return;
 			let member = source.members.get(name);
+			let via;
 			if (member?.alias) {
 				if (member.alias[0] !== source.module[0]) return;
-				member = resolve(member.alias, depth + 1, false);
+				via = [source.qualified + '.' + name];
+				member = resolve(member.alias, via, depth + 1, false);
 				if (!member || member.module) return;
 			} else if (!member && source.stars) {
-				member = wildcardMember(source, name, depth);
-				if (member === undefined) return;
+				const next = wildcardMember(source, name, depth);
+				if (next === undefined) return;
+				if (next) {
+					member = next.member;
+					via = [source.qualified + '.' + name, ...(next.via ?? [])];
+				}
 			}
 			if (!member) {
 				if (source.wildcardExports || !source.importsOnly) return;
 				continue;
 			}
 			if (found) return;
-			found = member;
+			found = { member, via };
 		}
 		return found;
 	}
@@ -634,7 +640,7 @@ export function pythonResolver(context, files) {
 		if (!imported && source.shadowed?.has(head)) return;
 		if (!qualified && !imported) {
 			if (source.stars && !tail.length && head !== 'object')
-				return wildcardMember(source, head, 0, true) ?? undefined;
+				return wildcardMember(source, head, 0, true)?.member;
 			// A bare, unbound name may be a builtin such as object or dict.
 			return null;
 		}
@@ -646,7 +652,7 @@ export function pythonResolver(context, files) {
 			for (const part of parts.slice(source.module.length)) local = local?.members?.get(part);
 			if (local && !local.alias) return local;
 		}
-		return resolve(parts, 0, false);
+		return resolve(parts, undefined, 0, false);
 	}
 
 	function methodOrder(value, orders, depth = 0) {
@@ -685,7 +691,9 @@ export function pythonResolver(context, files) {
 		return inherited;
 	}
 
-	function resolve(parts, depth = 0, inherit = true) {
+	// Record only the intermediate names on this lookup's path. Never add
+	// them to the shared declaration, which may have other public names.
+	function resolve(parts, via, depth = 0, inherit = true) {
 		if (depth > maxReexports || !validPythonSymbol(parts)) return;
 		// Prefer the longest module prefix, then follow the remaining names
 		// through declared classes and their members.
@@ -697,7 +705,14 @@ export function pythonResolver(context, files) {
 			for (let j = i; j < parts.length; j++) {
 				const name = parts[j];
 				let member = value.members?.get(name);
-				if (!member && value.stars) member = wildcardMember(value, name, depth);
+				if (!member && value.stars) {
+					const binding = wildcardMember(value, name, depth);
+					if (!binding) return;
+					member = binding.member;
+					if (depth) via?.push(parts.join('.'));
+					for (const alias of binding.via ?? [])
+						via?.push([alias, ...parts.slice(j + 1)].join('.'));
+				}
 				if (!member && inherit && value.sourceModule) {
 					member = inheritedMembers(value)?.get(name);
 					inheritedAs ??= [value.qualified, ...parts.slice(j)].join('.');
@@ -706,7 +721,8 @@ export function pythonResolver(context, files) {
 				if (!value) return;
 				if (value.alias) {
 					if (value.alias[0] !== parts[0]) return;
-					return resolve([...value.alias, ...parts.slice(j + 1)], depth + 1, inherit);
+					if (depth) via?.push(parts.join('.'));
+					return resolve([...value.alias, ...parts.slice(j + 1)], via, depth + 1, inherit);
 				}
 			}
 			return inheritedAs ? { ...value, inheritedAs } : value;

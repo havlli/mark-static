@@ -68,11 +68,12 @@ function apiDestinations(pages, prepared, basePath) {
 			const routes = index.get(symbol);
 			routes.set(route, routes.has(route) ? null : '#' + encodeURIComponent(id));
 		}
-		for (const { symbol, qualified, origin, id } of apiTargets) {
+		for (const { symbol, qualified, origin, via, id } of apiTargets) {
 			add(direct, symbol, id);
 			// A public re-export can be the only page documenting the original
 			// name. A directly documented name always takes precedence.
 			if (qualified && qualified !== symbol) add(aliases, qualified, id);
+			for (const name of via ?? []) add(aliases, name, id);
 			// An inherited copy must not compete with the base class's own page.
 			if (origin && origin !== qualified) add(inherited, origin, id);
 		}

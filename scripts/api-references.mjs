@@ -81,7 +81,7 @@ const docSection = {
 		};
 	},
 	renderer({ heading, entries }) {
-		const { api, value, attributeRoot, inherited } = this.parser.options;
+		const { api, value, attributeRoot, inherited, via } = this.parser.options;
 		let html = '<p><strong>' + heading + '</strong></p><ul>';
 		for (const { name, type, tokens } of entries) {
 			let label = '<code>' + escapeHtml(name) + '</code>';
@@ -94,7 +94,12 @@ const docSection = {
 				const key = name.startsWith(prefix) ? name.slice(prefix.length) : name;
 				if (/^[a-zA-Z]\w*$/.test(key) && !value.members.has(key) && !inherited?.has(key)) {
 					const symbol = attributeRoot + '.' + key;
-					const marker = api.target(symbol, value.qualified + '.' + key);
+					const marker = api.target(
+						symbol,
+						value.qualified + '.' + key,
+						undefined,
+						via.map((name) => name + '.' + key)
+					);
 					label = '<span id="' + symbol + '"' + marker + '>' + label + '</span>';
 				}
 			}
@@ -236,7 +241,8 @@ function pythonHtml(
 	const { target, raw } = ref;
 	const options = settings(raw);
 	if (!options || budget <= 0) return;
-	const object = resolve(target.split('.'));
+	const reexports = [];
+	const object = resolve(target.split('.'), reexports);
 	if (!object) return;
 	const level =
 		ref.depth ??
@@ -259,7 +265,7 @@ function pythonHtml(
 	const ancestors = new Set();
 	let text = '';
 	let count = 0;
-	function append(value, path, depth, qualified = value.inheritedAs ?? value.qualified) {
+	function append(value, path, depth, via, qualified = value.inheritedAs ?? value.qualified) {
 		if (++count > 2048 || text.length > budget) return false;
 		let inherited;
 		if ((inherit === true || explicit?.size) && value.sourceModule) {
@@ -279,7 +285,7 @@ function pythonHtml(
 				? path
 				: path.split('.').at(-1);
 		const tag = 'h' + Math.min(6, depth);
-		const attrs = ' id="' + path + '"' + (api?.target(path, qualified, value.qualified) ?? '');
+		const attrs = ' id="' + path + '"' + (api?.target(path, qualified, value.qualified, via) ?? '');
 		if (depth === level && hideRoot) text += '<span' + attrs + '></span>';
 		else text += '<' + tag + attrs + '><code>' + escapeHtml(title) + '</code></' + tag + '>\n';
 		if (value.signature)
@@ -289,7 +295,7 @@ function pythonHtml(
 				depth !== level ||
 				(!options.filters?.length && (options.members === undefined || options.members === true));
 			const attributeRoot = value.members && !value.module && allMembers ? path : undefined;
-			text += prose.parse(value.doc, { api, value, attributeRoot, inherited });
+			text += prose.parse(value.doc, { api, value, attributeRoot, inherited, via });
 		}
 		for (const [param, doc] of value.parameters ?? []) {
 			text +=
@@ -314,8 +320,10 @@ function pythonHtml(
 		ancestors.add(value);
 		for (const child of selected(value, selection, modules, inherited, explicit)) {
 			const full = path + '.' + child;
+			const aliases = via.map((name) => name + '.' + child);
 			let member = value.members?.get(child) ?? inherited?.get(child);
-			if (member?.alias || (!member && value.module)) member = resolve([...value.module, child]);
+			if (member?.alias || (!member && value.module))
+				member = resolve([...value.module, child], aliases);
 			// A re-export can point back to an ancestor or into private source.
 			// Recurse only into a physical child of the current package.
 			if (
@@ -334,8 +342,8 @@ function pythonHtml(
 				unsupportedInheritance = true;
 				continue;
 			}
-			if (!append(member, full, depth + 1, subclass ? qualified + '.' + child : member.qualified))
-				return false;
+			const destination = subclass ? qualified + '.' + child : member.qualified;
+			if (!append(member, full, depth + 1, aliases, destination)) return false;
 			if (options.summary && api) {
 				const kind = member.module
 					? 'modules'
@@ -353,7 +361,7 @@ function pythonHtml(
 			text = text.slice(0, start) + '<p>' + summary.join(' · ') + '</p>\n' + text.slice(start);
 		return text.length <= budget;
 	}
-	if (!append(object, target, level)) return;
+	if (!append(object, target, level, reexports)) return;
 	if (!object.doc && !object.signature && count === 1 && !missing.length) return;
 	ref.via = 'python';
 	if (missing.length) ref.missing = [...new Set(missing)];

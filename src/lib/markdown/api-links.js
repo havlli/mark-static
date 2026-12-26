@@ -57,8 +57,8 @@ export function apiMarkup() {
 		return ' data-ms-api="' + key + '"';
 	}
 	return {
-		target(symbol, qualified, origin) {
-			return marker({ symbol, qualified, origin, target: true });
+		target(symbol, qualified, origin, via) {
+			return marker({ symbol, qualified, origin, via, target: true });
 		},
 		link(symbol, label, suffix) {
 			return '<span' + marker({ symbol, suffix }) + '>' + label + '</span>';
@@ -79,6 +79,7 @@ export function apiMarkup() {
 							symbol: entry.symbol,
 							qualified: entry.qualified,
 							origin: entry.origin,
+							via: entry.via,
 							id: node.attribs.id
 						});
 				} else {

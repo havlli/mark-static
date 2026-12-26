@@ -4852,6 +4852,45 @@ test('multi-level Python re-exports keep public anchors, source links and inheri
 	assert.match(JSON.stringify(result.manifest.searchIndex), /Close a graph/);
 });
 
+test('links through intermediate re-exports follow unique published targets and prefer direct pages', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Guide',
+			'[Bridge][sdk.bridge.Client.run] [Original][sdk.core.Session.run]',
+			'[Alias][sdk.models.Public.run] [Base][sdk.bridge.Client.close]',
+			'[Nested][sdk.models.Public.Options.timeout] [Other][sdk.unrelated.Client.run]'
+		].join('\n\n'),
+		'api.md': '# ::: sdk\n    options:\n        inherited_members: true',
+		'sdk/__init__.py': 'from .bridge import *\n__all__ = ["Client"]',
+		'sdk/bridge.py': 'from .models import Public as Client',
+		'sdk/models.py': 'from .core import Session as Public',
+		'sdk/core.py': [
+			'class Base:',
+			'    def close(self): pass',
+			'class Session(Base):',
+			'    class Options:',
+			'        timeout: int',
+			'    def run(self): pass'
+		].join('\n'),
+		'sdk/unrelated.py': 'from .core import Session as Client'
+	});
+	const compile = createDocsCompiler(options);
+	const initial = await compile();
+	const guide = initial.html.get('/');
+	assert.equal(guide.match(/href="\/manual\/content\/api#sdk.Client.run"/g)?.length, 3);
+	assert.match(guide, /href="\/manual\/content\/api#sdk.Client.close"/);
+	assert.match(guide, /href="\/manual\/content\/api#sdk.Client.Options.timeout"/);
+	assert.match(guide, /\[Other\]\[sdk.unrelated.Client.run\]/);
+	const direct = path.join(options.rootDir, 'docs/direct.md');
+	await fs.writeFile(direct, '::: sdk.bridge.Client.run');
+	const added = await compile([direct]);
+	assert.match(added.html.get('/'), /href="\/manual\/content\/direct#sdk.bridge.Client.run"/);
+	assert.match(added.html.get('/'), /\[Alias\]\[sdk.models.Public.run\]/);
+	assert.deepEqual(added.html, (await compileDocs(options)).html);
+	await fs.unlink(direct);
+	assert.deepEqual((await compile([direct])).html, initial.html);
+});
+
 test('multi-level wildcard exports honor literal lists, selection and nested exclusions', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '# ::: sdk\n\n## ::: sdk.public\n    options:\n        members: [create]',

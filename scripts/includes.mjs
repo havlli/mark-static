@@ -184,9 +184,10 @@ export function fileIncludes(context, source, body) {
 		// Metadata runs before any articles are prepared. Limit guide syntax
 		// to names supplied by this edition, then verify the final DOM IDs.
 		api ??= {
-			target(symbol, qualified) {
+			target(symbol, qualified, origin, via = []) {
 				apiSymbols.add(symbol);
 				if (qualified) apiSymbols.add(qualified);
+				for (const name of via) apiSymbols.add(name);
 				return '';
 			},
 			link(symbol, label) {
