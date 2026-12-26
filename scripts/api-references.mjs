@@ -30,6 +30,19 @@ export function readApiReference(src) {
 // Treat docstrings as formatting only. They cannot import more files, set
 // page anchors, execute HTML, or register resources in the manual.
 const prose = new Marked({
+	tokenizer: {
+		// mkdocstrings resolves symbolic references without Markdown link
+		// definitions. Keep their labels, including code spans, in the prose.
+		reflink(src) {
+			const match = /^\[([^\]\n[]+)\]\[([\w.]*)\]/.exec(src);
+			if (
+				!match ||
+				!/^[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)+$/.test(match[2] || match[1].replace(/^`|`$/g, ''))
+			)
+				return false;
+			return { type: 'link', raw: match[0], href: '', tokens: this.lexer.inlineTokens(match[1]) };
+		}
+	},
 	renderer: {
 		html({ text }) {
 			return escapeHtml(text);
@@ -81,19 +94,25 @@ function settings(raw) {
 	return { ...options, members, filters };
 }
 
+function filterMatches(filter, key) {
+	if (filter === '!^_[^_]') return /^_[^_]/.test(key);
+	const pattern = filter.replace(/^!/, '');
+	const term = pattern.replace(/^\^|\$$/g, '');
+	if (pattern.startsWith('^')) return pattern.endsWith('$') ? key === term : key.startsWith(term);
+	return pattern.endsWith('$') ? key.endsWith(term) : key.includes(term);
+}
+
 function selected(object, options) {
-	if (!object.members || options.members === false) return [];
 	if (Array.isArray(options.members)) return [...new Set(options.members)];
+	if (!object.members || options.members === false) return [];
 	const names =
 		object.exports ?? [...object.members].filter(([, item]) => !item.alias).map(([key]) => key);
 	const filters = options.filters ?? [];
 	return [...new Set(names)].filter((key) => {
 		if (!filters.length) return !key.startsWith('_') || key === '__init__';
-		let keep = filters[0].startsWith('!');
-		for (const f of filters) {
-			if (f === '!^_[^_]') {
-				if (/^_[^_]/.test(key)) keep = false;
-			} else if (f.replace(/^!?\^?|\$$/g, '') === key) keep = !f.startsWith('!');
+		let keep = filters[0].startsWith('!') && (!key.startsWith('_') || key === '__init__');
+		for (const filter of filters) {
+			if (filterMatches(filter, key)) keep = !filter.startsWith('!');
 		}
 		return keep;
 	});
@@ -141,7 +160,7 @@ function pythonHtml(ref, resolve, { wholePage, heading, budget }) {
 		for (const child of children) {
 			const full = path + '.' + child;
 			let member = value.members?.get(child);
-			if (member?.alias || !member) member = resolve(full.split('.'));
+			if (member?.alias || (!member && value.module)) member = resolve(full.split('.'));
 			if (!member || member.module) {
 				if (Array.isArray(options.members) && depth === level) missing.push(full);
 				continue;

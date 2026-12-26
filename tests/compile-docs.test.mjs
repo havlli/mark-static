@@ -4207,3 +4207,25 @@ test('Python API references separate literal Annotated parameter docs from the s
 	assert.match(html.get('/'), /An <strong>option<\/strong>/);
 	assert.doesNotMatch(html.get('/'), /Doc\(/);
 });
+
+test('Python API filters exclude private and prefixed members and render symbolic docstring labels', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '::: cli.Client\n    options:\n        filters: ["!^_", "!^skip", "!_old$"]',
+		'cli.py': [
+			'class Client:',
+			'    """See [`cli.open`][] or [close][cli.close]. Keep `[a][cli.b]` literal."""',
+			'    def _private(self): pass',
+			'    def skip_this(self): pass',
+			'    def connect_old(self): pass',
+			'    def connect(self): pass'
+		].join('\n')
+	});
+	const { html, warnings } = await compileDocs(options);
+	assert.deepEqual(warnings, []);
+	assert.match(
+		html.get('/'),
+		/See <code>cli.open<\/code> or close\. Keep <code>\[a\]\[cli.b\]<\/code> literal/
+	);
+	assert.match(html.get('/'), /id="cli.Client.connect"/);
+	assert.doesNotMatch(html.get('/'), /_private|skip_this|connect_old/);
+});
