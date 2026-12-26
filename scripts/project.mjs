@@ -136,6 +136,7 @@ export async function loadProject(values, directory) {
 			repositoryLinks: config.repositoryLinks,
 			imageRoot: config.imageRoot,
 			includeRoots: config.includeRoots,
+			pythonPackages: config.pythonPackages,
 			versions: config.versions,
 			locales: config.locales,
 			plugins: config.plugins
@@ -157,6 +158,7 @@ export async function copyApp(workspace) {
 		'scripts/includes.mjs',
 		'scripts/pymdown-snippets.mjs',
 		'scripts/api-references.mjs',
+		'scripts/python-api.mjs',
 		'scripts/redirects.mjs',
 		'scripts/url-prefixes.mjs',
 		'scripts/editions.mjs',

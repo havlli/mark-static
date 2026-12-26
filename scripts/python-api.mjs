@@ -1,0 +1,221 @@
+import { isUtf8 } from 'node:buffer';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { parser } from '@lezer/python';
+import { publicEntry, resolveDirectory } from './content-paths.mjs';
+
+const identifier = /^[a-zA-Z_]\w*$/;
+
+export function resolvePythonPackages(content, packages = {}) {
+	if (!packages || typeof packages !== 'object' || Array.isArray(packages))
+		throw new Error('pythonPackages must map package names to directories.');
+	const roots = new Map();
+	for (const [name, dir] of Object.entries(packages)) {
+		if (!identifier.test(name) || name === '__proto__' || typeof dir !== 'string')
+			throw new Error('Invalid pythonPackages entry: ' + name);
+		roots.set(name, resolveDirectory(content, dir, 'pythonPackages'));
+	}
+	return roots;
+}
+
+function literal(text) {
+	return /^[ru]?("""|'''|"|')([\s\S]*)\1$/i.exec(text)?.[2];
+}
+
+function docstring(node, read) {
+	while (node?.name === 'Comment') node = node.nextSibling;
+	if (node?.name !== 'ExpressionStatement' || node.firstChild?.name !== 'String') return '';
+	const value = literal(read(node.firstChild));
+	if (!value) return '';
+	const [first, ...lines] = value.replaceAll('\t', '        ').split('\n');
+	let margin = Infinity;
+	for (const line of lines) if (line.trim()) margin = Math.min(margin, line.search(/\S/));
+	return [first.trim(), ...lines.map((line) => line.slice(margin))].join('\n').trim();
+}
+
+// Only bind names from explicit "from ... import ..." statements. No Python
+// imports run, and the resolver below never follows an external package.
+function imports(node, read, owner, members) {
+	if (node.firstChild.name !== 'from') return;
+	const keyword = node.getChild('import');
+	if (!keyword) return;
+	const source = read(node)
+		.slice(4, keyword.from - node.from)
+		.trim();
+	const [, dots, rest] = /^(\.*)([\w.]*)$/.exec(source) ?? [];
+	if (!dots && !rest) return;
+	if (dots.length > owner.length) return;
+	const base = dots ? owner.slice(0, owner.length - dots.length + 1) : [];
+	if (rest) base.push(...rest.split('.'));
+	for (let part = keyword.nextSibling; part; part = part.nextSibling) {
+		if (part.name !== 'VariableName') continue;
+		const original = read(part);
+		if (part.nextSibling?.name === 'as' && part.nextSibling.nextSibling)
+			part = part.nextSibling.nextSibling;
+		members.set(read(part), { alias: [...base, original] });
+	}
+}
+
+function declarations(node, read, owner) {
+	const module = !!owner;
+	const object = { members: new Map(), doc: docstring(node, read) };
+	for (let item = node; item; item = item.nextSibling) {
+		// Libraries often declare lazy public re-exports for type checkers
+		// or guard optional imports. Read only imports in the primary branch.
+		if (
+			module &&
+			((item.name === 'IfStatement' &&
+				item.firstChild.nextSibling?.name === 'VariableName' &&
+				read(item.firstChild.nextSibling) === 'TYPE_CHECKING') ||
+				(item.name === 'TryStatement' &&
+					item.getChild('VariableName') &&
+					read(item.getChild('VariableName')) === 'ImportError'))
+		) {
+			for (const statement of item.getChild('Body')?.getChildren('ImportStatement') ?? [])
+				imports(statement, read, owner, object.members);
+		}
+		if (module && item.name === 'ImportStatement') {
+			imports(item, read, owner, object.members);
+			continue;
+		}
+		if (item.name === 'AssignStatement' && item.firstChild.name === 'VariableName') {
+			const name = read(item.firstChild);
+			if (name === '__all__' && module) {
+				const list = item.getChild('ArrayExpression') ?? item.getChild('TupleExpression');
+				if (list)
+					object.exports = list
+						.getChildren('String')
+						.map((s) => literal(read(s)))
+						.filter((key) => key && identifier.test(key));
+			} else {
+				// Expose the annotation and attribute docstring, never the assigned value.
+				const type = item.getChild('TypeDef');
+				const doc = docstring(item.nextSibling, read);
+				const string =
+					item.lastChild.name === 'String' && literal(read(item.lastChild)) !== undefined;
+				if (doc || type || string)
+					object.members.set(name, {
+						doc,
+						signature: name + (type ? read(type) : string ? ': str' : '')
+					});
+			}
+			continue;
+		}
+		const def = item.name === 'DecoratedStatement' ? item.lastChild : item;
+		if (def?.name !== 'FunctionDefinition' && def?.name !== 'ClassDefinition') continue;
+		const id = def.getChild('VariableName');
+		const body = def.getChild('Body');
+		if (!body || !id || body.firstChild?.name !== ':') continue;
+		const name = read(id);
+		// Syntax recovery inside a method must not invalidate its siblings.
+		// Reject damaged signatures without walking any implementation.
+		let broken = false;
+		def.cursor().iterate((node) => {
+			if (node.name === 'Body') return false;
+			if (node.type.isError) broken = true;
+		});
+		if (broken) continue;
+		const signature = read({ from: def.from, to: body.from }).trim();
+		if (signature.length > 16384) continue;
+		const start = body.firstChild.nextSibling;
+		const child =
+			def.name === 'ClassDefinition' && module
+				? declarations(start, read)
+				: { doc: docstring(start, read) };
+		// Prefer a property's getter over its setter.
+		if (
+			object.members.has(name) &&
+			item.name === 'DecoratedStatement' &&
+			read(item.firstChild).includes('.setter')
+		)
+			continue;
+		object.members.set(name, { ...child, signature });
+	}
+	return object;
+}
+
+function parseModule(text, parts, isPackage) {
+	const read = (node) => text.slice(node.from, node.to);
+	const tree = parser.parse(text);
+	const result = declarations(
+		tree.topNode.firstChild,
+		read,
+		isPackage ? parts : parts.slice(0, -1)
+	);
+	result.module = parts;
+	return result;
+}
+
+// Cache parsed declarations across pages in one compilation. Record both hits
+// and misses on each reader so incremental edits invalidate the right pages.
+export function pythonResolver(context, files) {
+	const { contentRoot, pythonPackages, pythonModules } = context;
+	// A module name must also match on a case-insensitive filesystem.
+	function exact(root, file) {
+		let dir = root;
+		for (const part of file.split('/')) {
+			if (!context.pythonDirectories.has(dir))
+				context.pythonDirectories.set(dir, new Set(readdirSync(dir)));
+			if (!context.pythonDirectories.get(dir).has(part)) return false;
+			dir = path.join(dir, part);
+		}
+		return true;
+	}
+	const seen = new Set();
+	let bytes = 0;
+	function load(parts) {
+		const [name, ...rest] = parts;
+		const root = pythonPackages.get(name) ?? contentRoot;
+		const local = !pythonPackages.has(name);
+		const stem = (local ? parts : rest).join('/');
+		const found = [];
+		for (const file of stem ? [stem + '.py', stem + '/__init__.py'] : ['__init__.py']) {
+			const absolute = path.join(root, file);
+			if (!seen.has(absolute)) {
+				if (seen.size >= 2048) return;
+				seen.add(absolute);
+				files.set(absolute, { absolute, relative: file, apiPackage: local ? undefined : name });
+			}
+			const entry = publicEntry(root, file);
+			if (entry?.isFile() && exact(root, file)) found.push({ file, absolute, size: entry.size });
+		}
+		if (found.length !== 1) return;
+		const { file, absolute, size } = found[0];
+		const input = files.get(absolute);
+		if (!input.included) bytes += size;
+		if (size > 1024 * 1024 || bytes > 8 * 1024 * 1024) return;
+		const key = absolute + '\0' + parts.join('.');
+		if (!pythonModules.has(key)) {
+			const data = readFileSync(absolute);
+			if (!isUtf8(data) || data.includes(0)) return;
+			pythonModules.set(key, parseModule(data.toString(), parts, file.endsWith('__init__.py')));
+		}
+		input.included = true;
+		return pythonModules.get(key);
+	}
+
+	function resolve(parts, depth = 0) {
+		if (
+			depth > 12 ||
+			parts.length > 24 ||
+			!parts.every((part) => part.length <= 240 && identifier.test(part)) ||
+			parts.join('.').length > 768
+		)
+			return;
+		// A name can be a module, a class or a method on a class.
+		for (let i = parts.length; i >= Math.max(1, parts.length - 2); i--) {
+			let value = load(parts.slice(0, i));
+			if (!value) continue;
+			for (let j = i; j < parts.length; j++) {
+				value = value.members?.get(parts[j]);
+				if (!value) return;
+				if (value.alias) {
+					if (value.alias[0] !== parts[0]) return;
+					return resolve([...value.alias, ...parts.slice(j + 1)], depth + 1);
+				}
+			}
+			return value;
+		}
+	}
+	return resolve;
+}

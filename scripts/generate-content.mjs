@@ -11,6 +11,7 @@ import { prepareMarkdown } from '../src/lib/markdown/render-content.js';
 import { planHomepage } from '../src/lib/markdown/homepage.js';
 import { createSearchEntry, searchBody } from '../src/lib/search.js';
 import { planEditions } from './editions.mjs';
+import { resolvePythonPackages } from './python-api.mjs';
 import { fileIncludes, resolveIncludeRoots } from './includes.mjs';
 import { loadPlugins, runPlugins } from './plugins.mjs';
 import siteConfig from '../markstatic.config.js';
@@ -547,6 +548,9 @@ export async function createContentManifest(options = {}) {
 		contentRoot,
 		excluded,
 		includeRoots: resolveIncludeRoots(contentRoot, config.includeRoots),
+		pythonPackages: resolvePythonPackages(contentRoot, config.pythonPackages),
+		pythonModules: new Map(),
+		pythonDirectories: new Map(),
 		staticMdx: config.staticMdx,
 		generatedDocs: config.generatedDocs,
 		draftPaths: options.draftPaths,

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { blocks } from '../src/lib/markdown/blocks.js';
 import { parseMarkdown } from '../src/lib/markdown/metadata.js';
+import { pythonResolver } from './python-api.mjs';
 import { readApiReference, renderApiReference } from './api-references.mjs';
 import { absent, isPublicPath, publicEntry, resolveDirectory } from './content-paths.mjs';
 import { expandFigures, readSnippets, selectSnippet, snippetImage } from './pymdown-snippets.mjs';
@@ -121,6 +122,7 @@ export function fileIncludes(context, source, body) {
 	if (!includeStart.test(body) && !body.includes('8<-') && !body.includes(':::')) return;
 	const { contentRoot, includeRoots, includeDrafts, editionRoot } = context;
 	const files = new Map();
+	const resolvePython = pythonResolver(context, files);
 	const warnings = new Set();
 	const errors = new Set();
 	const missingRoots = new Map();
@@ -265,7 +267,13 @@ export function fileIncludes(context, source, body) {
 							onReference?.({ ...ref, via: 'generated' });
 							return { type: 'docsBlock', kind: 'plain', raw: ref.raw, tokens };
 						}
-						return renderApiReference(ref, onReference);
+						const token = renderApiReference(ref, onReference, resolvePython, {
+							wholePage: body.trim() === ref.raw,
+							heading: this.lexer.tokens.findLast((t) => t.type === 'heading')?.text,
+							budget: remaining
+						});
+						remaining -= token.text.length;
+						return token;
 					}
 				}
 				if (/^ {0,3};*-+8<-/.test(src)) {

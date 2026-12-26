@@ -59,6 +59,7 @@ const requiredPackageFiles = [
 	'scripts/includes.mjs',
 	'scripts/pymdown-snippets.mjs',
 	'scripts/api-references.mjs',
+	'scripts/python-api.mjs',
 	'scripts/redirects.mjs',
 	'scripts/url-prefixes.mjs',
 	'scripts/editions.mjs',

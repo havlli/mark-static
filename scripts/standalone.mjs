@@ -221,14 +221,19 @@ async function copySite(targetDir, project, config) {
 	// Rebase companion source directories outside static/. Never copy an entire
 	// directory or publish the original code as a downloadable script.
 	const roots = new Map();
-	for (const { absolute, prefix, relative } of external.values()) {
-		if (!roots.has(prefix)) roots.set(prefix, '../../includes/' + roots.size);
-		const destination = path.join(targetDir, defaultContentDir, roots.get(prefix), relative);
+	const python = new Map();
+	for (const { absolute, prefix, apiPackage, relative } of external.values()) {
+		if (apiPackage) python.set(apiPackage, '../../api-sources/' + apiPackage);
+		else if (!roots.has(prefix)) roots.set(prefix, '../../includes/' + roots.size);
+		const dir = apiPackage ? python.get(apiPackage) : roots.get(prefix);
+		const destination = path.join(targetDir, defaultContentDir, dir, relative);
 		await fs.mkdir(path.dirname(destination), { recursive: true });
 		await fs.copyFile(absolute, destination);
 	}
 	if (roots.size) config.includeRoots = Object.fromEntries(roots);
 	else delete config.includeRoots;
+	if (python.size) config.pythonPackages = Object.fromEntries(python);
+	else delete config.pythonPackages;
 	if (pluginEntries(project.config.plugins).some((item) => item.local)) {
 		const dir = path.join(project.root, 'plugins');
 		await fs.cp(dir, path.join(targetDir, 'plugins'), {
@@ -324,6 +329,8 @@ export async function eject(args) {
 	const inputs = [project.content, project.themeDir];
 	const { resolveIncludeRoots } = await import('./includes.mjs');
 	inputs.push(...resolveIncludeRoots(project.content, project.config.includeRoots).values());
+	const { resolvePythonPackages } = await import('./python-api.mjs');
+	inputs.push(...resolvePythonPackages(project.content, project.config.pythonPackages).values());
 	const { repositoryDirectory, resolveImageRoot } = await import('./compile-docs.mjs');
 	if (project.config.imageRoot !== undefined) {
 		inputs.push(resolveImageRoot(project.content, project.config.imageRoot));

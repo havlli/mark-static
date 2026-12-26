@@ -4050,3 +4050,138 @@ test('API directives report visible blocks once per occurrence and leave literal
 	assert.match(html, /After\./);
 	assert.doesNotMatch(JSON.stringify(result.manifest.searchIndex), /hidden_setting|heading_level/);
 });
+
+test('Python API references render exported declarations, searchable methods and safe docstrings', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '::: tools\n    options:\n        members: [Client, open_file, FIRST]',
+		'guide.md': '# Guide\n\n[Connect](index.md#tools.Client.connect)',
+		'../src/tools/__init__.py': [
+			'"""Toolkit for scripts."""',
+			'raise RuntimeError("never run")',
+			'from .client import Session as Client',
+			'if TYPE_CHECKING:',
+			'    from .files import open_file',
+			'FIRST: str = "opaque-value"',
+			'def unpublished(): pass'
+		].join('\n'),
+		'../src/tools/client.py': [
+			'class Session:',
+			'    """Read **carefully**.',
+			'',
+			'    <script>alert("boom")</script>',
+			'',
+			'    [Unsafe](javascript:bad) ![Image](missing.png)',
+			'    """',
+			'    @classmethod',
+			'    async def connect(cls, timeout: int = 0) -> bool:',
+			'        """Establish a connection."""',
+			'        return secret_implementation()',
+			'    def _private(self): pass'
+		].join('\n'),
+		'../src/tools/files.py': 'def open_file(name):\n    """Read a file."""\n    pass'
+	});
+	options.config = { pythonPackages: { tools: '../src/tools' } };
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	const html = result.html.get('/');
+	assert.match(html, /<h1 id="tools">/);
+	assert.match(html, /id="tools.Client.connect"/);
+	assert.match(html, /async def connect\(cls, timeout: int = 0\) -&gt; bool/);
+	assert.match(html, /Read <strong>carefully<\/strong>/);
+	assert.match(html, /id="tools.open_file"/);
+	assert.match(html, /FIRST: str/);
+	assert.doesNotMatch(
+		html,
+		/<script|<img|javascript:|opaque-value|secret_implementation|_private|unpublished|never run/
+	);
+	assert.match(result.html.get('/content/guide'), /#tools.Client.connect"/);
+	assert.match(JSON.stringify(result.manifest.searchIndex), /Establish a connection/);
+	assert.equal(result.assets.size, 0);
+});
+
+test('Python API references track missing and changed modules and report individual missing members', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Manual\n\n::: acme.client.Client\n    handler: python\n    options:\n        heading_level: 3\n        members: [connect, close]',
+		'acme/__init__.py': ''
+	});
+	const compile = createDocsCompiler(options);
+	const file = path.join(options.rootDir, 'docs/acme/client.py');
+	assert.equal((await compile()).contentIssues[0].target, 'acme.client.Client');
+	const partial =
+		'class Client:\n    def connect(self):\n        """First."""\n    def unused(self): pass';
+	await fs.writeFile(file, partial);
+	const result = await compile([file]);
+	assert.match(result.html.get('/'), /<h3 id="acme.client.Client">/);
+	assert.match(result.html.get('/'), /First\./);
+	assert.doesNotMatch(result.html.get('/'), /unused/);
+	assert.deepEqual(result.contentIssues, [
+		{
+			kind: 'api-reference',
+			source: 'index.md',
+			target: 'acme.client.Client.close',
+			occurrences: 1
+		}
+	]);
+	await fs.writeFile(file, partial.replace('First', 'Updated') + '\n    def close(self): pass');
+	const fixed = await compile([file]);
+	assert.deepEqual(fixed.warnings, []);
+	assert.match(fixed.html.get('/'), /Updated/);
+	assert.deepEqual(fixed.html, (await compileDocs(options)).html);
+	await fs.unlink(file);
+	assert.equal((await compile([file])).contentIssues[0].target, 'acme.client.Client');
+});
+
+test('Python API references honor constructor filters, member suppression and literal exports', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# API\n\n::: pkg\n    options:\n        members: false\n\n::: pkg.Class\n    options:\n        filters: ["__init__"]',
+		'module.md': '::: pkg',
+		'pkg/__init__.py':
+			'"""Public module."""\n__all__ = ["Class"]\nfrom .inner import Class\nclass Omitted: pass',
+		'pkg/inner.py': 'class Class:\n    def __init__(self): pass\n    def render(self): pass'
+	});
+	const { html, warnings } = await compileDocs(options);
+	assert.deepEqual(warnings, []);
+	assert.match(html.get('/'), /Public module/);
+	assert.match(html.get('/'), /pkg.Class.__init__/);
+	assert.doesNotMatch(html.get('/'), /render|Omitted/);
+	assert.doesNotMatch(html.get('/content/module'), /Omitted/);
+	assert.match(html.get('/content/module'), /pkg.Class.render/);
+});
+
+test('Python API references decline ambiguous files, broken signatures, cycles, symlinks and unsafe settings', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Manual',
+			'::: app.private',
+			'::: app.cycle',
+			'::: app.ambiguous',
+			'::: app.broken',
+			'::: app.go\n    handler: shell',
+			'::: app.go\n    options: [',
+			'::: app.go\n    options:\n        filters: ["(a+)+"]'
+		].join('\n\n'),
+		'app/__init__.py':
+			'from . import cycle\nfrom external import private\ndef go(): pass\ndef broken(:\n    pass',
+		'app/ambiguous.py': '"""Private A"""',
+		'app/ambiguous/__init__.py': '"""Private B"""',
+		'external.py': '"""Private C"""',
+		'../private.py': '"""Private D"""'
+	});
+	await fs.symlink(
+		path.join(options.rootDir, 'private.py'),
+		path.join(options.rootDir, 'docs/app/private.py')
+	);
+	const result = await compileDocs(options);
+	assert.equal(
+		result.contentIssues.reduce((sum, item) => sum + item.occurrences, 0),
+		7
+	);
+	assert.doesNotMatch(result.html.get('/'), /Private|def go/);
+	for (const entry of ['/private', 'app/private.py'])
+		await assert.rejects(
+			compileDocs({ ...options, config: { pythonPackages: { app: entry } } }),
+			/pythonPackages/
+		);
+});

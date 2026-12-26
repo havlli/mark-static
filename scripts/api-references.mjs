@@ -1,3 +1,5 @@
+import matter from 'gray-matter';
+import { Marked } from 'marked';
 import { escapeHtml } from '../src/lib/markdown/blocks.js';
 
 // mkdocstrings directives occupy a Markdown block. A single word can also
@@ -25,14 +27,138 @@ export function readApiReference(src) {
 	return { raw, target };
 }
 
-export function renderApiReference(ref, onReference) {
-	const { raw, target } = ref;
+// Treat docstrings as formatting only. They cannot import more files, set
+// page anchors, execute HTML, or register resources in the manual.
+const prose = new Marked({
+	renderer: {
+		html({ text }) {
+			return escapeHtml(text);
+		},
+		heading({ tokens }) {
+			return '<p><strong>' + this.parser.parseInline(tokens) + '</strong></p>';
+		},
+		link({ tokens }) {
+			return this.parser.parseInline(tokens);
+		},
+		image({ text }) {
+			return escapeHtml(text);
+		}
+	}
+});
+
+const name = /^[a-zA-Z_]\w*$/;
+function settings(raw) {
+	if (!raw.includes('\n')) return {};
+	if (raw.length > 32768) return;
+	let data;
+	try {
+		data = matter.engines.yaml.parse(raw.slice(raw.indexOf('\n')).replace(/^\t/gm, '    '));
+	} catch {
+		return;
+	}
+	if (!data || (data.handler !== undefined && data.handler !== 'python')) return;
+	if (
+		[data.selection, data.rendering, data.options].some(
+			(value) => value != null && (typeof value !== 'object' || Array.isArray(value))
+		)
+	)
+		return;
+	const options = { ...data.selection, ...data.rendering, ...data.options };
+	const members = options.members ?? data.members;
+	if (
+		members !== undefined &&
+		typeof members !== 'boolean' &&
+		(!Array.isArray(members) || !members.every((x) => typeof x === 'string' && name.test(x)))
+	)
+		return;
+	const filters = options.filters ?? [];
+	// Never execute arbitrary regular expressions from a manual.
+	if (
+		!Array.isArray(filters) ||
+		!filters.every((f) => typeof f === 'string' && /^(?:!\^_\[\^_\]|!?\^?[a-zA-Z_]\w*\$?)$/.test(f))
+	)
+		return;
+	return { ...options, members, filters };
+}
+
+function selected(object, options) {
+	if (!object.members || options.members === false) return [];
+	if (Array.isArray(options.members)) return [...new Set(options.members)];
+	const names =
+		object.exports ?? [...object.members].filter(([, item]) => !item.alias).map(([key]) => key);
+	const filters = options.filters ?? [];
+	return [...new Set(names)].filter((key) => {
+		if (!filters.length) return !key.startsWith('_') || key === '__init__';
+		let keep = filters[0].startsWith('!');
+		for (const f of filters) {
+			if (f === '!^_[^_]') {
+				if (/^_[^_]/.test(key)) keep = false;
+			} else if (f.replace(/^!?\^?|\$$/g, '') === key) keep = !f.startsWith('!');
+		}
+		return keep;
+	});
+}
+
+function pythonHtml(ref, resolve, { wholePage, heading, budget }) {
+	const { target, raw } = ref;
+	const options = settings(raw);
+	if (!options || budget <= 0) return;
+	const object = resolve(target.split('.'));
+	if (!object) return;
+	const level = Number.isInteger(options.heading_level)
+		? Math.min(6, Math.max(1, options.heading_level))
+		: wholePage
+			? 1
+			: 2;
+	const hideRoot =
+		options.show_root_heading === false ||
+		(options.show_root_heading === undefined &&
+			(heading === target || heading === '`' + target + '`'));
+	const missing = [];
+	let text = '';
+	let count = 0;
+	function append(value, path, depth, children) {
+		if (++count > 2048 || text.length > budget) return false;
+		const title =
+			(depth === level && options.show_root_full_path !== false) ||
+			(depth === level + 1 && object.module)
+				? path
+				: path.split('.').at(-1);
+		const tag = 'h' + Math.min(6, depth);
+		if (depth === level && hideRoot) text += '<span id="' + path + '"></span>';
+		else
+			text +=
+				'<' + tag + ' id="' + path + '"><code>' + escapeHtml(title) + '</code></' + tag + '>\n';
+		if (value.signature)
+			text +=
+				'<pre><code class="language-python">' + escapeHtml(value.signature) + '</code></pre>\n';
+		if (value.doc) text += prose.parse(value.doc);
+		for (const child of children) {
+			const full = path + '.' + child;
+			let member = value.members?.get(child);
+			if (member?.alias || !member) member = resolve(full.split('.'));
+			if (!member || member.module) {
+				if (Array.isArray(options.members) && depth === level) missing.push(full);
+				continue;
+			}
+			if (!append(member, full, depth + 1, depth === level ? selected(member, {}) : []))
+				return false;
+		}
+		return text.length <= budget;
+	}
+	if (!append(object, target, level, selected(object, options))) return;
+	if (!object.doc && !object.signature && count === 1) return;
+	ref.via = 'python';
+	if (missing.length) ref.missing = missing;
+	return text;
+}
+
+export function renderApiReference(ref, onReference, resolve, context) {
+	let text = pythonHtml(ref, resolve, context) ?? '';
+	for (const target of ref.missing ?? (ref.via ? [] : [ref.target])) {
+		text +=
+			'<p><strong>API reference unavailable</strong> <code>' + escapeHtml(target) + '</code></p>\n';
+	}
 	onReference?.(ref);
-	return {
-		type: 'html',
-		raw,
-		block: true,
-		text:
-			'<p><strong>API reference unavailable</strong> <code>' + escapeHtml(target) + '</code></p>\n'
-	};
+	return { type: 'html', raw: ref.raw, block: true, text };
 }

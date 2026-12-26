@@ -67,6 +67,7 @@
 		"scripts/includes.mjs",
 		"scripts/pymdown-snippets.mjs",
 		"scripts/api-references.mjs",
+		"scripts/python-api.mjs",
 		"scripts/redirects.mjs",
 		"scripts/url-prefixes.mjs",
 		"scripts/editions.mjs",
@@ -115,6 +116,7 @@
 	},
 	"dependencies": {
 		"@fortawesome/fontawesome-free": "^7.2.0",
+		"@lezer/python": "1.1.22",
 		"@skeletonlabs/skeleton": "4.15.2",
 		"@sveltejs/adapter-static": "^4.0.2",
 		"@sveltejs/kit": "^3.7.0",
