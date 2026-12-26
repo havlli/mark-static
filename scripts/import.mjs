@@ -400,6 +400,7 @@ function printContentIssues(issues) {
 		'page-fallback': 'page fallback',
 		'unavailable-include': 'unavailable include',
 		'empty-article': 'empty article',
+		'api-reference': 'unavailable API reference',
 		'template-call': 'unexpanded template call',
 		'mdx-import': 'visible MDX import'
 	};

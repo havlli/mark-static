@@ -3989,3 +3989,64 @@ test('glossary definitions follow additions, edits and ambiguity during preview'
 	assert.doesNotMatch(ambiguous.html.get('/'), /Alternate|Revised/);
 	assert.deepEqual(ambiguous.html, (await compileDocs(options)).html);
 });
+
+test('API directives report visible blocks once per occurrence and leave literal examples alone', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Manual',
+			'',
+			'::: acme.client.connect',
+			'    options:',
+			'        members: [hidden_setting]',
+			'',
+			'??? abstract "API Reference"',
+			'    ::: acme.client.connect',
+			'        handler: python',
+			'',
+			'--8<-- "partials/api.markdown"',
+			'',
+			'::: note',
+			'A notice.',
+			':::',
+			'',
+			'::: correct',
+			'Custom container.',
+			':::',
+			'',
+			'~~~md',
+			'::: example.fenced',
+			'~~~',
+			'',
+			'    ::: example.indented',
+			'',
+			'Inline `::: example.inline`',
+			'',
+			'<!--',
+			'::: example.comment',
+			'-->',
+			'',
+			'After.'
+		].join('\n'),
+		'partials/api.markdown': '::: acme\n    options:\n        heading_level: 3',
+		'draft.md': '---\ndraft: true\n---\n::: acme.private'
+	});
+	const compile = createDocsCompiler(options);
+	const result = await compile();
+	const expected = [
+		{ source: 'index.md', kind: 'api-reference', target: 'acme.client.connect', occurrences: 2 },
+		{ source: 'index.md', kind: 'api-reference', target: 'acme', occurrences: 1 }
+	];
+	assert.deepEqual(result.errors, []);
+	assert.deepEqual(result.contentIssues, expected);
+	assert.deepEqual((await compile()).contentIssues, expected);
+	assert.deepEqual((await compileDocs({ ...options, preview: true })).contentIssues, expected);
+	assert.equal(result.warnings.length, 1);
+	const html = result.html.get('/');
+	assert.equal(html.match(/API reference unavailable/g).length, 3);
+	assert.doesNotMatch(html, /hidden_setting|heading_level|acme.private|::: acme/);
+	assert.match(html, /data-ms-notice="note"/);
+	assert.match(html, /::: example.fenced/);
+	assert.match(html, /::: example.indented/);
+	assert.match(html, /After\./);
+	assert.doesNotMatch(JSON.stringify(result.manifest.searchIndex), /hidden_setting|heading_level/);
+});

@@ -2727,3 +2727,19 @@ test('imports Typer companion sources and exports only referenced examples outsi
 	await fs.rename(path.join(cwd, 'docs_src'), path.join(cwd, 'old'));
 	await runCli(['check'], { cwd: exported });
 });
+
+test('unavailable API references appear in guided import and block strict publication', async (t) => {
+	const { run, inspect } = await importFixture(t, {
+		'docs/index.md':
+			'# Manual\n\n::: package.Client\n    options:\n        members: [open]\n\n::: package.Client'
+	});
+	const plan = await inspect();
+	assert.deepEqual(plan.errors, []);
+	assert.deepEqual(plan.contentIssues, [
+		{ source: 'index.md', kind: 'api-reference', target: 'package.Client', occurrences: 2 }
+	]);
+	assert.match(plan.issueGroups[0].action, /Python/);
+	assert.match((await run('import', '--guide')).stdout, /2 unavailable API references/);
+	await assert.rejects(run('check'), /unavailable API reference: package.Client/);
+	await assert.rejects(run('build', '--strict'), /unavailable API reference: package.Client/);
+});

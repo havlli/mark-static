@@ -467,8 +467,10 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes) {
 	// Includes are lexed again for metadata. Count only the rendering pass,
 	// never a reader's literal "Include unavailable" code example.
 	const unavailable = new Map();
-	const extension = includes?.extension((file) =>
-		unavailable.set(file, (unavailable.get(file) ?? 0) + 1)
+	const apiReferences = [];
+	const extension = includes?.extension(
+		(file) => unavailable.set(file, (unavailable.get(file) ?? 0) + 1),
+		(ref) => apiReferences.push(ref)
 	);
 	const html = await createParser(extension, tokenizer.refs).parse(body, { tokenizer });
 	const document = parseDocument(sanitizeRenderedMarkdown(html));
@@ -506,6 +508,7 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes) {
 		anchors,
 		article: inspectArticle(document),
 		unavailable,
+		apiReferences,
 		headings,
 		headingGroups,
 		sections,

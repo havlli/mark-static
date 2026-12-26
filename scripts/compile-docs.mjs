@@ -1064,6 +1064,24 @@ export async function compileDocs(options, cache) {
 				source
 			);
 		}
+		const unavailableApis = new Set();
+		for (const { target } of result.apiReferences) {
+			record(source, 'api-reference', target);
+			unavailableApis.add(target);
+		}
+		if (unavailableApis.size) {
+			const examples = [...unavailableApis].slice(0, 3).join(', ');
+			report(
+				'linkWarning',
+				'api-reference',
+				source +
+					': unavailable API reference: ' +
+					examples +
+					(unavailableApis.size > 3 ? ' and ' + (unavailableApis.size - 3) + ' more' : '') +
+					'. Supply the Python source or generated Markdown.',
+				source
+			);
+		}
 		for (const [file, occurrences] of result.unavailable)
 			record(source, 'unavailable-include', file, occurrences);
 		if (result.includes) {
@@ -1089,6 +1107,7 @@ export async function compileDocs(options, cache) {
 			setupScripts,
 			redirectFrom,
 			generatedSections,
+			apiReferences: result.apiReferences,
 			anchors: result.anchors,
 			headingGroups: result.headingGroups,
 			sections: result.sections,

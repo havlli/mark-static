@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { blocks } from '../src/lib/markdown/blocks.js';
 import { parseMarkdown } from '../src/lib/markdown/metadata.js';
+import { readApiReference, renderApiReference } from './api-references.mjs';
 import { absent, isPublicPath, publicEntry, resolveDirectory } from './content-paths.mjs';
 import { expandFigures, readSnippets, selectSnippet, snippetImage } from './pymdown-snippets.mjs';
 
@@ -117,7 +118,7 @@ function expandFence(fence, expand) {
 // Marked calls the tokenizer only at real block boundaries, after frontmatter and
 // plugins. An include can emit Markdown tokens or inert code, never a JS module.
 export function fileIncludes(context, source, body) {
-	if (!includeStart.test(body) && !body.includes('8<-')) return;
+	if (!includeStart.test(body) && !body.includes('8<-') && !body.includes(':::')) return;
 	const { contentRoot, includeRoots, includeDrafts, editionRoot } = context;
 	const files = new Map();
 	const warnings = new Set();
@@ -146,7 +147,7 @@ export function fileIncludes(context, source, body) {
 					: undefined;
 		return { file: candidates[0] ?? slug, root: true, raw: match[0], problem };
 	}
-	function extension(onUnavailable) {
+	function extension(onUnavailable, onReference) {
 		const stack = [source];
 		let remaining = 4 * 1024 * 1024;
 		let count = 0;
@@ -248,6 +249,10 @@ export function fileIncludes(context, source, body) {
 				if (index !== -1) return index + 1;
 			},
 			tokenizer(src) {
+				if (/^ {0,3}:::/.test(src)) {
+					const ref = readApiReference(src);
+					if (ref) return renderApiReference(ref, onReference);
+				}
 				if (/^ {0,3};*-+8<-/.test(src)) {
 					const group = readSnippets(src);
 					if (group) {

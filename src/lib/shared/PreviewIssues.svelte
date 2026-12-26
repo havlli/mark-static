@@ -5,6 +5,7 @@
 	const labels = {
 		'empty-article': 'Empty article after rendering',
 		'unavailable-include': 'Unavailable include',
+		'api-reference': 'Unavailable API reference',
 		'template-call': 'Unexpanded template call',
 		'mdx-import': 'MDX import visible in article text'
 	};
