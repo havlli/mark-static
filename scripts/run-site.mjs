@@ -125,6 +125,8 @@ export async function runSite(command, args) {
 		if (config.imageRoot) hints.push('imageRoot ' + config.imageRoot);
 		if (config.includeRoots)
 			hints.push('includeRoots ' + Object.values(config.includeRoots).join(', '));
+		if (config.pythonPackages)
+			hints.push('pythonPackages ' + Object.keys(config.pythonPackages).join(', '));
 		if (hints.some(Boolean)) console.log('Detected ' + hints.filter(Boolean).join(', ') + '.');
 	}
 	if (values.strict) config.strict = true;

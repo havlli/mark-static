@@ -2790,3 +2790,82 @@ test('generated API recovery declines unexpanded, draft, mismatched and ambiguou
 	assert.equal(r.contentIssues.length, 4);
 	assert.equal(r.config.generatedDocs, undefined);
 });
+
+test('imports Python API references from a matched workspace and makes a portable standalone export', async (t) => {
+	const page = '# Guide\n\n::: acme.Client';
+	const { cwd, run, inspect } = await importFixture(t, {
+		'copy/index.md': page,
+		'project/docs/index.md': page,
+		'project/pyproject.toml': '[project]',
+		'project/src/sdk/pyproject.toml': '[project]',
+		'project/src/sdk/acme/__init__.py': 'from .client import Client',
+		'project/src/sdk/acme/client.py':
+			'class Client:\n    """API description."""\n    def run(self): pass',
+		'project/src/sdk/acme/unused.py': 'raise RuntimeError("unreferenced")',
+		'project/unrelated/__init__.py': '"""Do not export."""'
+	});
+	const detached = await inspect('copy');
+	assert.match(detached.notes.join(' '), /Python API references/);
+	assert.equal(detached.apiRepairs.length, 0);
+	assert.match((await run('check', 'project/docs')).stdout, /Checked 1/);
+	await assert.rejects(run('check', 'project/docs', '--no-config'), /unavailable API reference/);
+	const plan = await inspect('copy', '--repository', 'project', '--write');
+	assert.deepEqual(plan.config.pythonPackages, { acme: '../project/src/sdk/acme' });
+	assert.deepEqual(plan.apiRepairs, [{ source: 'index.md', target: 'acme.Client', via: 'python' }]);
+	assert.deepEqual([...plan.errors, ...plan.warnings, ...plan.contentIssues], []);
+	assert.doesNotMatch(JSON.stringify(plan), /API description|unreferenced/);
+	await run('check');
+	await assert.rejects(run('eject', 'project/src/sdk/acme/preview'), /outside the source/);
+	await run('eject', 'exported');
+	const exported = path.join(cwd, 'exported');
+	const read = (file) => fs.readFile(path.join(exported, file), 'utf8');
+	assert.equal(await read('static/content/index.md'), page);
+	assert.deepEqual((await fs.readdir(path.join(exported, 'api-sources/acme'))).sort(), [
+		'__init__.py',
+		'client.py'
+	]);
+	assert.match(await read('src/lib/generated/content.js'), /API description/);
+	assert.equal(await exists(path.join(exported, 'static/content/acme')), false);
+	await fs.rename(path.join(cwd, 'project'), path.join(cwd, 'old'));
+	await runCli(['check'], { cwd: exported });
+});
+
+test('Python API import avoids ambiguous and symlinked packages and respects local source', async (t) => {
+	const { cwd, inspect } = await importFixture(t, {
+		'docs/index.md': '# Manual\n\n::: lib.Client\n\n::: linked.Client\n\n::: own.Client',
+		'pyproject.toml': '',
+		'lib/__init__.py': 'class Client: pass',
+		'src/lib/__init__.py': 'class Client: pass',
+		'own/__init__.py': 'class Client: pass',
+		'docs/own/__init__.py': 'class Client: pass'
+	});
+	await fs.symlink(path.join(cwd, 'own'), path.join(cwd, 'linked'), 'junction');
+	const plan = await inspect();
+	assert.equal(plan.config.pythonPackages, undefined);
+	assert.deepEqual(plan.apiRepairs, [{ source: 'index.md', target: 'own.Client', via: 'python' }]);
+	assert.deepEqual(
+		plan.contentIssues.map((x) => x.target),
+		['lib.Client', 'linked.Client']
+	);
+});
+
+test('Python API import identifies incomplete references and accepts a matching generated override', async (t) => {
+	const { inspect, run } = await importFixture(t, {
+		'docs/index.md':
+			'# Manual\n\n::: pkg.Service\n    options:\n        members: [call, inherited]',
+		'generated/index.md': '# Manual\n\n## pkg.Service\n\nFull service reference.',
+		'mkdocs.yml': 'site_name: Test',
+		'pkg/__init__.py': 'class Service:\n    def call(self): pass'
+	});
+	const plan = await inspect();
+	assert.deepEqual(plan.apiRepairs[0].missing, ['pkg.Service.inherited']);
+	assert.equal(plan.contentIssues[0].target, 'pkg.Service.inherited');
+	await assert.rejects(run('check'), /pkg.Service.inherited/);
+	const fixed = await inspect('--generated-docs', 'generated', '--write');
+	assert.equal(fixed.config.pythonPackages, undefined);
+	assert.deepEqual(fixed.apiRepairs, [
+		{ source: 'index.md', target: 'pkg.Service', via: 'generated' }
+	]);
+	assert.deepEqual(fixed.warnings, []);
+	await run('check');
+});

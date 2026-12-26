@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { URL } from 'node:url';
 import { isPublicPath } from './compile-docs.mjs';
@@ -138,6 +138,47 @@ function frameworksAt(root, pkg, frameworks) {
 	}
 }
 
+// Discover packages from the project layout, never from paths supplied in
+// Markdown. A workspace must have its own metadata. Do not descend into
+// arbitrary subtrees or guess between competing installations.
+function pythonPackages(root, content) {
+	const packages = new Map();
+	function scan(base, workspaces) {
+		let entries;
+		try {
+			entries = readdirSync(base, { withFileTypes: true });
+		} catch {
+			return;
+		}
+		for (const entry of entries) {
+			const name = entry.name;
+			if (!entry.isDirectory() || !isPublicPath(name)) continue;
+			const dir = path.join(base, name);
+			if (dir === content || stat(path.join(dir, '.git'))) continue;
+			if (
+				workspaces &&
+				dir !== path.join(root, 'src') &&
+				stat(path.join(dir, 'pyproject.toml'))?.isFile()
+			) {
+				scan(dir, false);
+				if (directory(dir, 'src')) scan(path.join(dir, 'src'), false);
+			}
+			if (
+				!/^[a-zA-Z_]\w*$/.test(name) ||
+				name === '__proto__' ||
+				!stat(path.join(dir, '__init__.py'))?.isFile()
+			)
+				continue;
+			if (stat(path.join(content, name)) || stat(path.join(content, name + '.py'))) continue;
+			packages.set(name, packages.has(name) ? null : relativeDir(content, dir));
+		}
+	}
+	scan(root, true);
+	if (directory(root, 'src') && !stat(path.join(root, 'src', '.git')))
+		scan(path.join(root, 'src'), true);
+	return Object.fromEntries([...packages].filter(([, dir]) => dir));
+}
+
 export function detectImport(content, boundary) {
 	const frameworks = new Set();
 	const homepages = new Set();
@@ -215,6 +256,16 @@ export function detectImport(content, boundary) {
 			directory(parent, 'docs_src')
 		)
 			includes.docs_src = '../docs_src';
+		if (
+			['docs', 'documentation'].includes(path.basename(content)) &&
+			(projectRoot === parent ||
+				['pyproject.toml', 'mkdocs.yml', 'mkdocs.yaml', 'zensical.toml'].some((name) =>
+					stat(path.join(parent, name))?.isFile()
+				))
+		) {
+			const python = pythonPackages(parent, content);
+			if (Object.keys(python).length) config.pythonPackages = python;
+		}
 		if (path.basename(content) === 'src' && stat(path.join(parent, 'book.toml'))?.isFile()) {
 			frameworks.add('mdBook');
 			for (const name of ['listings', 'examples']) {

@@ -369,6 +369,24 @@ export async function planImport(
 		notes.add(
 			'Use --generated-docs <directory> to fill template markers from matching generated Markdown.'
 		);
+	const apiRepairs = [];
+	const referencedPackages = new Set();
+	for (const { source, apiReferences } of compiled.pages.values()) {
+		for (const { target, via, missing } of apiReferences) {
+			if (!via) continue;
+			apiRepairs.push({ source, target, via, ...(missing && { missing }) });
+			if (via === 'python') referencedPackages.add(target.split('.')[0]);
+		}
+	}
+	if (config.pythonPackages) {
+		for (const name of Object.keys(config.pythonPackages))
+			if (!referencedPackages.has(name)) delete config.pythonPackages[name];
+		if (!Object.keys(config.pythonPackages).length) delete config.pythonPackages;
+	}
+	if (referencedPackages.size)
+		notes.add(
+			'Review Python signatures and docstrings before publishing. Static references cover declared members and explicit re-exports. Use --generated-docs for inherited or runtime-generated APIs.'
+		);
 	const { manifest, errors, warnings } = compiled;
 	onManifest?.(manifest);
 	const recoveryHint = !repository && repositoryHint(compiled);
@@ -378,6 +396,7 @@ export async function planImport(
 		frameworks,
 		pages: manifest.pages.length,
 		mdxFiles,
+		apiRepairs,
 		generatedRepairs,
 		headingRepairs,
 		imageRepairs: compiled.imageRepairs.map(({ source, from, to }) => ({ source, from, to })),
@@ -499,6 +518,16 @@ function printReport(plan, source, guide, interactive) {
 				Object.keys(plan.config).join(', ') +
 				'. Use --json to inspect the config.'
 		);
+	const python = plan.apiRepairs.filter((item) => item.via === 'python');
+	if (python.length) {
+		const partial = python.filter((item) => item.missing).length;
+		console.log(
+			'Rendered ' +
+				count(python.length, 'Python API reference') +
+				(partial ? ' (' + partial + ' partial)' : '') +
+				'. Use --json to see apiRepairs.'
+		);
+	}
 	if (plan.generatedRepairs.length)
 		console.log(
 			'Recovered ' +

@@ -204,7 +204,7 @@ Commands:
                      Only --write creates markstatic.config.js. Existing files are protected.
                      Use --accept-external-links to include reviewed HTTPS mappings.
                      Use --verify-api https://host to check suggested TypeDoc pages and anchors.
-                     Use --generated-docs to fill template markers from matching generated Markdown.
+                     Use --repository for Python API source or --generated-docs for rendered references and templates.
                      Use --static-mdx to include MDX as Markdown or --json for a full report.
   generate           Write the standalone content manifest.
   preview            Serve the built site. Pass a Markdown directory for live preview

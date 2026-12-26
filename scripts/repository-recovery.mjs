@@ -127,6 +127,14 @@ export function detectRepository(content, repository) {
 				delete config.includeRoots[key];
 			else config.includeRoots[key] = relativeDir(content, path.resolve(source, dir));
 		}
+		for (const [name, dir] of Object.entries(config.pythonPackages ?? {})) {
+			if (
+				lstatSync(path.join(content, name), { throwIfNoEntry: false }) ||
+				lstatSync(path.join(content, name + '.py'), { throwIfNoEntry: false })
+			)
+				delete config.pythonPackages[name];
+			else config.pythonPackages[name] = relativeDir(content, path.resolve(source, dir));
+		}
 		detected.local = copy.local;
 	}
 	return { ...detected, source, matchedSource: repository?.matchedSource };
@@ -158,6 +166,8 @@ export function recoveryReport(root, content, detected, compiled) {
 
 export function repositoryHint({ diagnostics, missing, images }) {
 	const reasons = new Set();
+	if (diagnostics.some(({ kind }) => kind === 'api-reference'))
+		reasons.add('Python API references');
 	if (diagnostics.some(({ kind }) => kind === 'repository')) reasons.add('source links');
 	if (
 		diagnostics.some(
