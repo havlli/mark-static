@@ -3595,6 +3595,222 @@ test('includes expand recursively, index visible sections and invalidate only af
 	assert.match((await compile([file])).html.get('/'), /restored/);
 });
 
+test('PyMdown snippets include Markdown, sections and ordered ranges across nested examples', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Home\n\n[Setup](guide/tutorial.md#setup)',
+		'guide/tutorial.md': [
+			'--8<-- "partials/title.markdown"',
+			'',
+			'Before the list.',
+			'--8<--',
+			'; ignored.md',
+			'partials/body.markdown',
+			'',
+			'other file.txt:2:3,5:5',
+			'--8<--',
+			'',
+			'??? example "Try it"',
+			'',
+			'    === "Source"',
+			'',
+			'        ~~~cpp',
+			'          --8<-- "docs/examples/sample.cpp:demo"',
+			'        ~~~',
+			'',
+			'    === "Output"',
+			'',
+			'        ~~~',
+			'        -8<-',
+			'        examples/sample.output:-2:',
+			'        ; skip.py',
+			'        examples/sample.output:2:2',
+			'        -8<-',
+			'        ~~~'
+		].join('\n'),
+		'partials/title.markdown': '---\ntitle: metadata only\n---\n# Sample guide {: #top }',
+		'partials/body.markdown':
+			"## Setup { #setup }\n\n[Next](next.md)\n\n-8<- 'partials/nested.markdown'",
+		'partials/nested.markdown': 'A unique snippet phrase.',
+		'guide/next.md': '# Next',
+		'other file.txt': 'hide\r\nfirst\r\nsecond\r\nhide\r\nthird\r\n',
+		'examples/sample.cpp':
+			'hide\n// --8<-- [start:demo]\nint selected = 1;\nrun();\n// --8<-- [end:demo]\nhide',
+		'examples/sample.output': 'hide\nalpha\nbeta\ngamma'
+	});
+	const compile = createDocsCompiler(options);
+	const result = await compile();
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	assert.equal(result.assets.size, 0);
+	const route = '/content/guide/tutorial';
+	const page = result.manifest.pages.find((entry) => entry.route === route);
+	assert.equal(page.title, 'Sample guide');
+	assert.deepEqual(
+		page.headings.map((item) => item.id),
+		['top', 'setup']
+	);
+	const output = result.html.get(route);
+	assert.match(output, /href="\/manual\/content\/guide\/next"/);
+	assert.match(output, /<details><summary>Try it<\/summary>/);
+	assert.match(output, /class="hljs language-cpp"/);
+	assert.doesNotMatch(output, /hide|ignored|metadata only|8&lt;|skip\.py/);
+	const text = innerText(parseDocument(output));
+	assert.match(text, /first\nsecond\nthird/);
+	assert.ok(text.includes('  int selected = 1;\n  run();'));
+	assert.match(text, /beta\ngamma\nalpha/);
+	assert.match(page.searchText, /unique snippet phrase/);
+	const input = path.join(options.rootDir, 'docs/partials/nested.markdown');
+	await fs.writeFile(input, 'Updated snippet.');
+	const updated = await compile([input]);
+	assert.deepEqual(updated.stats, { parsed: 1, rendered: 1 });
+	assert.match(updated.html.get(route), /Updated snippet/);
+	assert.deepEqual(updated.html, (await compileDocs(options)).html);
+});
+
+test('PyMdown section markers stay out of public Markdown and tracked snippets follow file changes', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Start\n\n--8<-- "shared.md:example"\n\n--8<-- "docs/plain.txt"',
+		'shared.md': '# Shared\n\n--8<-- [start:example]\nOnly this\n--8<-- [end:example]\n\nOutside',
+		'plain.txt': 'local'
+	});
+	const compile = createDocsCompiler(options);
+	const initial = await compile();
+	assert.deepEqual([...initial.errors, ...initial.warnings], []);
+	assert.match(initial.html.get('/'), /Only this/);
+	assert.match(initial.html.get('/'), /local/);
+	assert.doesNotMatch(initial.html.get('/'), /Outside|8&lt;/);
+	assert.match(initial.html.get('/content/shared'), /Outside/);
+	assert.doesNotMatch(initial.html.get('/content/shared'), /8&lt;/);
+	const nested = path.join(options.rootDir, 'docs/docs');
+	await fs.mkdir(nested);
+	const missing = await compile([nested]);
+	assert.match(missing.warnings.join(), /missing or unsafe include: docs\/plain.txt/);
+	const file = path.join(nested, 'plain.txt');
+	await fs.writeFile(file, 'nested');
+	const updated = await compile([file]);
+	assert.match(updated.html.get('/'), /nested/);
+	assert.deepEqual(updated.html, (await compileDocs(options)).html);
+});
+
+test('SVG snippets use local image assets in prose and nested figures, never inline SVG markup', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Charts',
+			'',
+			'--8<-- "figures/chart one.svg"',
+			'',
+			'<div class="grid" markdown>',
+			'<figure><div>',
+			'--8<-- "figures/trend.svg"',
+			'</div></figure>',
+			'<div markdown>',
+			'--8<-- "figures/chart one.svg"',
+			'</div>',
+			'<pre>--8<-- "private.svg"</pre>',
+			'<!-- --8<-- "private.svg" -->',
+			'</div>'
+		].join('\n'),
+		'figures/chart one.svg':
+			'<svg onload="bad()"><title>Revenue &amp; expenses</title><script>bad()</script></svg>',
+		'figures/trend.svg': '<svg></svg>'
+	});
+	const { html, assets, warnings, errors } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	assert.deepEqual([...assets.keys()].sort(), ['figures/chart one.svg', 'figures/trend.svg']);
+	const output = html.get('/');
+	assert.equal(output.match(/src="\/manual\/content\/figures\/chart%20one.svg"/g).length, 2);
+	assert.match(output, /alt="Revenue &amp; expenses"/);
+	assert.match(output, /alt="trend"/);
+	assert.doesNotMatch(output, /onload|<svg|bad\(\)|<script/);
+});
+
+test('PyMdown respects escapes, literal examples and the original boundaries of a code fence', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Literal',
+			'',
+			';--8<-- "absent.txt"',
+			'',
+			'Inline `--8<-- "absent.txt"`',
+			'',
+			'    --8<-- "absent.txt"',
+			'',
+			'~~~md',
+			'--8<-- "absent.txt"',
+			'~~~',
+			'',
+			'~~~text',
+			';--8<-- "absent.txt"',
+			'{{#include readme.txt}}',
+			'--8<-- "example.txt"',
+			'~~~',
+			'',
+			'<!--',
+			'--8<-- "absent.txt"',
+			'-->'
+		].join('\n'),
+		'readme.txt': '--8<-- "absent.txt"',
+		'example.txt': '~~~\n<script>bad()</script>\n{{#include absent.txt}}\n# Forged'
+	});
+	const { html, warnings, errors, contentIssues } = await compileDocs(options);
+	assert.deepEqual([...warnings, ...errors, ...contentIssues], []);
+	const output = html.get('/');
+	assert.doesNotMatch(output, /<script>|id="forged"|Include unavailable/);
+	const text = innerText(parseDocument(output));
+	assert.equal(text.match(/--8<-- "absent.txt"/g).length, 6);
+	assert.doesNotMatch(text, /;--8</);
+	assert.match(text, /~~~\n<script>bad\(\)<\/script>\n\{\{#include absent.txt\}\}/);
+});
+
+test('PyMdown reports bad paths, selectors, drafts and cycles without exposing their contents', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Manual',
+			'--8<-- "missing.txt"',
+			'--8<-- "missing.txt"',
+			'--8<-- "loop.markdown"',
+			'--8<-- "draft.md"',
+			'--8<-- "https://example.org/code.js"',
+			'--8<-- "/outside.txt"',
+			'--8<-- "../outside.txt"',
+			'--8<-- ".private.txt"',
+			'--8<-- "docs/hop/outside.txt"',
+			'--8<-- "binary.output"',
+			'--8<-- "sample.py:wrong"',
+			'--8<-- "sample.py:2:1"',
+			'--8<-- "sample.py:1:1,1:1"',
+			'--8<-- "trusted/raw.svg"'
+		].join('\n\n'),
+		'loop.markdown': '--8<-- "index.md"',
+		'draft.md': '---\ndraft: true\n---\n# Secret',
+		'../outside.txt': 'secret',
+		'.private.txt': 'secret',
+		'../examples/raw.svg': '<svg><title>secret</title></svg>',
+		'binary.output': 'secret\x00',
+		'sample.py': 'secret'
+	});
+	options.config = { includeRoots: { trusted: '../examples' } };
+	await fs.symlink(options.rootDir, path.join(options.rootDir, 'docs/hop'), 'junction');
+	const result = await compileDocs(options);
+	const messages = [...result.errors, ...result.warnings].join('\n');
+	for (const issue of [
+		'unsupported include path',
+		'outside the Markdown directory',
+		'missing or unsafe include',
+		'circular include',
+		'cannot include a draft',
+		'invalid include range',
+		'UTF-8'
+	])
+		assert.ok(messages.includes(issue), issue);
+	assert.equal(result.contentIssues.find((item) => item.target === 'missing.txt').occurrences, 2);
+	assert.equal(
+		result.contentIssues.reduce((sum, item) => sum + item.occurrences, 0),
+		14
+	);
+	assert.doesNotMatch(result.html.get('/'), /secret/i);
+	assert.equal(result.assets.size, 0);
+});
+
 test('mdBook selects ranges and Rust anchors and leaves escaped examples literal', async (t) => {
 	const options = await fixture(t, {
 		'index.md': [

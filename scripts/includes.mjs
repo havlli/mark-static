@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { blocks } from '../src/lib/markdown/blocks.js';
 import { parseMarkdown } from '../src/lib/markdown/metadata.js';
-import { isPublicPath, publicEntry, resolveDirectory } from './content-paths.mjs';
+import { absent, isPublicPath, publicEntry, resolveDirectory } from './content-paths.mjs';
+import { expandFigures, readSnippets, selectSnippet, snippetImage } from './pymdown-snippets.mjs';
 
 const snippet = /^\{\*\s+(\S+?)(?:\s+hl\[(\d+(?::\d+)?(?:,\s*\d+(?::\d+)?)*)\])?\s+\*\}$/;
 const book =
@@ -12,11 +13,13 @@ const hugo =
 	/^\{\{(?:<\s*include\s+["']([^"']+)["']\s*\/?>|%\s*include\s+["']([^"']+)["']\s*\/?%)\}\}$/;
 const codeFile =
 	/\.(?:[cm]?[jt]sx?|py|rs|go|java|kt|c|cc|cpp|h|hpp|cs|rb|php|swift|sh|bash|sql|css|html?|svelte|vue|toml|json|ya?ml|xml|txt)$/i;
+const exampleFile =
+	/\.(?:output|out|tcss|hh|cxx|cmake|build|bazel|manifest|lua|ini|scala|dart|gradle|bat|ps1|properties|graphql|proto|csv)$|(?:^|\/)(?:Makefile|Dockerfile|BUILD|buildfile|manifest|testscript)$/i;
 const markdown = /\.(?:md|markdown)$/i;
 const term = /^\{\{%\s*glossary-term\s+(?:"([\w -]+)"|([\w-]+))\s*%\}\}(?=\s|$)/;
 const includeStart =
 	/\{\{(?:#(?:include|playground|rustdoc_include)|[<%]\s*(?:include|glossary-term))\s|\{\*\s/;
-const nextInclude = new RegExp('\\n {0,3}(?=' + includeStart.source + ')');
+const nextInclude = new RegExp('\\n {0,3}(?=' + includeStart.source + '|;*-+8<-+)');
 
 export function resolveIncludeRoots(contentRoot, entries = {}) {
 	if (!entries || typeof entries !== 'object' || Array.isArray(entries))
@@ -77,10 +80,44 @@ function select(text, selector, rust) {
 	return lines.join('\n');
 }
 
+// Scan the original fence only. Code pulled in by one dialect must never
+// turn into a live directive or a closing fence in another dialect.
+function expandFence(fence, expand) {
+	const { text } = fence;
+	const bookFence = /^ {0,3}(?:`{3,}|~{3,})\w/.test(fence.raw);
+	const output = [];
+	let offset = 0;
+	for (const match of text.matchAll(/^[ \t]*(?=;*-+8<-|\{\{#(?:rustdoc_)?include\s)/gm)) {
+		if (match.index < offset) continue;
+		const rest = text.slice(match.index);
+		let group = readSnippets(rest);
+		if (!group && bookFence) {
+			const raw = rest.split('\n', 1)[0];
+			const spec = directive(raw.trim());
+			if (!spec || match[0].length > 16) continue;
+			fence.lang = fence.lang.replace(/^rust,/, 'rust ');
+			group = { raw, entries: [{ ...spec, indent: match[0] }] };
+		}
+		if (!group) continue;
+		output.push(text.slice(offset, match.index));
+		if (group.literal) output.push(group.literal);
+		else {
+			const lines = group.entries.map((spec) => {
+				if (!spec) return '';
+				const indent = spec.indent.slice(0, 32);
+				return indent + expand(spec).replaceAll('\n', '\n' + indent);
+			});
+			output.push(lines.join('\n'));
+		}
+		offset = match.index + group.raw.length;
+	}
+	fence.text = output.join('') + text.slice(offset);
+}
+
 // Marked calls the tokenizer only at real block boundaries, after frontmatter and
 // plugins. An include can emit Markdown tokens or inert code, never a JS module.
 export function fileIncludes(context, source, body) {
-	if (!includeStart.test(body)) return;
+	if (!includeStart.test(body) && !body.includes('8<-')) return;
 	const { contentRoot, includeRoots, includeDrafts, editionRoot } = context;
 	const files = new Map();
 	const warnings = new Set();
@@ -116,7 +153,7 @@ export function fileIncludes(context, source, body) {
 		function expand(spec, lexer, raw) {
 			const { file, root, code, selector, rust, highlight } = spec;
 			const fenced = !lexer;
-			const name = path.posix.join(root ? '.' : path.posix.dirname(stack.at(-1)), file);
+			let name = path.posix.join(root ? '.' : path.posix.dirname(stack.at(-1)), file);
 			function unavailable(reason, fatal = true) {
 				onUnavailable?.(file);
 				if (reason)
@@ -132,13 +169,10 @@ export function fileIncludes(context, source, body) {
 				return unavailable();
 			}
 			if (spec.problem) return unavailable(spec.problem, false);
-			if (
-				/^(?:\/|\w+:)/.test(file) ||
-				/[\\\0]/.test(file) ||
-				(!codeFile.test(file) && !markdown.test(file))
-			)
+			const svg = spec.pymdown && /\.svg$/i.test(file);
+			const example = codeFile.test(file) || (spec.pymdown && exampleFile.test(file));
+			if (/^(?:\/|\w+:)/.test(file) || /[\\\0]/.test(file))
 				return unavailable('unsupported include path');
-			if (stack.includes(name)) return unavailable('circular include');
 			if (stack.length > 12 || ++count > 256) return unavailable('include limit exceeded');
 			let dir = contentRoot;
 			let relative = name;
@@ -150,12 +184,19 @@ export function fileIncludes(context, source, body) {
 					relative = name.slice(key.length + 1);
 				}
 			}
+			// A conventional MkDocs checkout addresses docs/ from mkdocs.yml.
+			// Never shadow a real directory, configured mount or symlink.
+			if (spec.pymdown && !prefix && name.startsWith('docs/')) {
+				files.set('docs', { absolute: path.join(contentRoot, 'docs') });
+				if (absent(contentRoot, 'docs')) relative = name = name.slice(5);
+			}
+			if (stack.includes(name)) return unavailable('circular include');
 			if (!prefix && name.startsWith('../')) {
 				const sibling = /^(?:\.\.\/)+(?:examples|listings)(?=\/)/.exec(name);
 				if (sibling) return missingRoot(sibling[0]);
 				return unavailable('include outside the Markdown directory, check includeRoots', false);
 			}
-			if (!isPublicPath(relative) || (prefix && !codeFile.test(relative)))
+			if (!isPublicPath(relative) || (!example && (prefix || (!markdown.test(relative) && !svg))))
 				return unavailable('unsupported include path');
 			const absolute = path.join(dir, relative);
 			files.set(name, { absolute, prefix, relative });
@@ -183,10 +224,11 @@ export function fileIncludes(context, source, body) {
 				if (parsed.data.draft && !includeDrafts) return unavailable('cannot include a draft');
 				text = parsed.content;
 			}
-			text = select(text, selector, rust);
+			text = spec.pymdown ? selectSnippet(text, selector) : select(text, selector, rust);
 			if (text === undefined) return unavailable('invalid include range or anchor');
 			files.get(name).included = true;
 			if (fenced) return text;
+			if (svg && !selector) return snippetImage(raw, name, text);
 			if (markdown.test(name) && !code && !rust) {
 				stack.push(name);
 				const tokens = blocks(lexer, text + '\n');
@@ -205,6 +247,20 @@ export function fileIncludes(context, source, body) {
 				if (index !== -1) return index + 1;
 			},
 			tokenizer(src) {
+				if (/^ {0,3};*-+8<-/.test(src)) {
+					const group = readSnippets(src);
+					if (group) {
+						const { raw, entries, literal } = group;
+						if (literal)
+							return { type: 'paragraph', raw, tokens: [{ type: 'text', raw, text: literal }] };
+						const tokens = entries.filter(Boolean).map((spec) => expand(spec, this.lexer, raw));
+						return { type: 'docsBlock', raw, kind: 'plain', tokens };
+					}
+				}
+				if (/^ {0,3}<(?:div|figure)\b/i.test(src))
+					return expandFigures(this.lexer.tokenizer.html(src), (spec, raw) =>
+						expand(spec, this.lexer, raw)
+					);
 				if (/^ {0,3}\{[{*]/.test(src)) {
 					const line = src.split('\n', 1)[0];
 					const spec = directive(line.trim()) || definition(line.trim());
@@ -215,21 +271,12 @@ export function fileIncludes(context, source, body) {
 							spec.raw ? line.slice(0, line.indexOf(spec.raw) + spec.raw.length) : line
 						);
 				}
-				// mdBook expands whole-line includes in source-language fences.
-				// Leave escaped helpers and Markdown examples alone.
-				if (!/^ {0,3}(?:`{3,}|~{3,})\w/.test(src)) return;
+				// Source-language and unlabelled fences can contain snippets.
+				// Keep Markdown examples and escaped helpers literal.
+				if (!/^ {0,3}(?:`{3,}|~{3,})/.test(src)) return;
 				const fence = this.lexer.tokenizer.fences(src);
-				if (!fence || !fence.text.includes('{{#') || /^(?:md|markdown|mdx|hbs)\b/i.test(fence.lang))
-					return;
-				fence.text = fence.text.replace(
-					/^([ \t]{0,16})(\{\{#(?:rustdoc_)?include[ \t]+[^\n]+?\}\})[ \t]*$/gm,
-					(line, indent, marker) => {
-						const spec = directive(marker);
-						if (!spec) return line;
-						fence.lang = fence.lang.replace(/^rust,/, 'rust ');
-						return indent + expand(spec).replaceAll('\n', '\n' + indent);
-					}
-				);
+				if (!fence || /^(?:\{?\.)?(?:md|markdown|mdx|hbs)\b/i.test(fence.lang)) return;
+				if (fence.text.includes('8<-') || fence.text.includes('{{#')) expandFence(fence, expand);
 				return fence;
 			}
 		};

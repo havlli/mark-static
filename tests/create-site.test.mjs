@@ -2644,6 +2644,51 @@ test('a trailing generation marker requires a matching file prefix and keeps lin
 	assert.doesNotMatch(JSON.stringify(plan), /Skip this/);
 });
 
+test('PyMdown snippets are validated by the CLI and portable after export', async (t) => {
+	const page = [
+		'# Manual { #manual }',
+		'',
+		'~~~cpp',
+		'--8<-- "examples/demo.cpp:focus"',
+		'~~~',
+		'',
+		'--8<-- "examples/demo.output"'
+	].join('\n');
+	const { cwd, run, inspect } = await importFixture(t, {
+		'docs/index.md': page,
+		'docs/examples/demo.cpp':
+			'// --8<-- [start:focus]\nint selected = 1;\n// --8<-- [end:focus]\nint outside;',
+		'docs/examples/unused.cpp': 'unused'
+	});
+	const plan = await inspect('--write');
+	assert.deepEqual(plan.errors, []);
+	assert.deepEqual(plan.contentIssues, [
+		{
+			source: 'index.md',
+			kind: 'unavailable-include',
+			target: 'examples/demo.output',
+			occurrences: 1
+		}
+	]);
+	await assert.rejects(run('check'), /missing or unsafe include: examples\/demo.output/);
+	await assert.rejects(
+		run('build', '--strict', '--out-dir', 'strict'),
+		/missing or unsafe include: examples\/demo.output/
+	);
+	await fs.writeFile(path.join(cwd, 'docs/examples/demo.output'), 'portable result');
+	await run('check');
+	await run('eject', 'exported');
+	const exported = path.join(cwd, 'exported');
+	const read = (file) => fs.readFile(path.join(exported, file), 'utf8');
+	assert.equal(await read('static/content/index.md'), page);
+	assert.match(await read('static/content/examples/demo.cpp'), /int outside/);
+	assert.equal(await exists(path.join(exported, 'static/content/examples/unused.cpp')), false);
+	assert.match(await read('src/lib/generated/content.js'), /portable result/);
+	assert.doesNotMatch(await read('src/lib/generated/content.js'), /int outside/);
+	await fs.rename(path.join(cwd, 'docs'), path.join(cwd, 'original'));
+	await runCli(['check'], { cwd: exported });
+});
+
 test('imports Typer companion sources and exports only referenced examples outside public assets', async (t) => {
 	const cwd = await createFixture();
 	t.after(() => fs.rm(cwd, { recursive: true, force: true }));
