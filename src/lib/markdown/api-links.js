@@ -1,22 +1,37 @@
 import { prepend, removeElement } from 'domutils';
+import { parseDocument } from 'htmlparser2';
 
 // Only symbolic references can become links. In particular a Markdown URL
 // in a docstring is never treated as a path or a request to read a file.
 export function symbolicReference(src, links, lexer) {
-	const match = /^\[([^\]\n[]+)\]\[([\w.]*)\]/.exec(src);
-	if (!match || lexer.state.inLink) return;
-	const [, label, key] = match;
+	if (lexer.state.inLink || lexer.state.inRawBlock) return;
+	const match = /^(!?)\[([^\]\n[<>]+)\](\n?)\[([\w.]*)\](?!\()/.exec(src);
+	if (!match) return;
+	const [, image, label, wrap, key] = match;
 	const symbol = key || label.replace(/^`([^`]+)`$/, '$1');
 	if (
-		!/^[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)+$/.test(symbol) ||
+		!/^[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*$/.test(symbol) ||
+		((!key || wrap) && !symbol.includes('.')) ||
 		Object.hasOwn(links, (key || label).toLowerCase())
 	)
 		return;
+	// Consume the opening bracket too. Marked otherwise advances past just
+	// the '!' of an undefined image and retries the remaining text as a link.
+	if (image) return { type: 'text', raw: '![', text: '![' };
 	lexer.state.inLink = true;
 	const tokens = lexer.inlineTokens(label);
 	lexer.state.inLink = false;
-	return { type: 'link', raw: match[0], href: '', tokens, symbol };
+	return {
+		type: 'link',
+		raw: match[0],
+		href: '',
+		tokens,
+		symbol,
+		suffix: ']' + wrap + '[' + key + ']'
+	};
 }
+
+const bracket = parseDocument('[').children[0];
 
 // Carry compiler-owned markers through sanitization and ID deduplication.
 // Authored HTML cannot register symbols, even if it copies a marker attribute.
@@ -33,8 +48,8 @@ export function apiMarkup() {
 		target(symbol) {
 			return marker({ symbol, target: true });
 		},
-		link(symbol, label) {
-			return '<span' + marker({ symbol }) + '>' + label + '</span>';
+		link(symbol, label, suffix) {
+			return '<span' + marker({ symbol, suffix }) + '>' + label + '</span>';
 		},
 		collect(elements) {
 			const apiTargets = [];
@@ -50,19 +65,27 @@ export function apiMarkup() {
 					if (node.attribs.id) apiTargets.push({ symbol: entry.symbol, id: node.attribs.id });
 				} else {
 					apiLinks.push(entry.symbol);
-					nodes.push(node);
+					nodes.push({ node, suffix: entry.suffix });
 				}
 			}
 			return {
 				apiTargets,
 				apiLinks,
 				renderApiLinks(urls) {
-					for (const [i, node] of nodes.entries()) {
+					for (const [i, { node, suffix }] of nodes.entries()) {
 						if (urls?.[i]) {
 							node.name = 'a';
 							node.attribs.href = urls[i];
 						} else {
+							// In a guide, an undefined reference may be ordinary literal
+							// Markdown. Docstrings retain just the formatted label.
+							if (suffix) prepend(node, bracket.cloneNode());
 							for (const child of [...node.children]) prepend(node, child);
+							if (suffix) {
+								const end = bracket.cloneNode();
+								end.data = suffix;
+								prepend(node, end);
+							}
 							removeElement(node);
 						}
 					}

@@ -4330,3 +4330,37 @@ test('incremental compilation refreshes incoming API links after target changes'
 		assert.equal((await compile()).stats.rendered, 0);
 	}
 });
+
+test('Markdown guide cross-references respect definitions and leave unmatched references and examples alone', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Guide',
+			'[**Client**][pkg.Client] and [`pkg.Client.run`][]. [API][pkg] [wrapped]\n[pkg.Client]',
+			'[ordinary][pkg.open] [explicit](#guide) [label][pkg.Hidden] [`pkg.No`][].',
+			'[label][pkg.Client](#guide) ![image][pkg.Client] `[code][pkg.Client]`',
+			'<code>[raw][pkg.Client]</code>',
+			'~~~md\n[sample][pkg.Client]\n~~~',
+			'[pkg.open]: https://example.org'
+		].join('\n\n'),
+		'api.md': '::: pkg',
+		'pkg.py': 'class Client:\n    def run(self): pass\ndef open(): pass'
+	});
+	const { html, errors, warnings, assets } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	assert.equal(assets.size, 0);
+	const guide = html.get('/');
+	assert.match(guide, /href="\/manual\/content\/api#pkg.Client"><strong>Client<\/strong><\/a>/);
+	assert.match(
+		guide,
+		/href="\/manual\/content\/api#pkg.Client.run"><code>pkg.Client.run<\/code><\/a>/
+	);
+	assert.match(guide, /href="https:\/\/example.org"[^>]*>ordinary/);
+	assert.match(guide, /\[label\]\[pkg.Hidden\] \[<code>pkg.No<\/code>\]\[\]/);
+	assert.match(guide, /\[label\]<a href="#guide">pkg.Client<\/a> !\[image\]\[pkg.Client\]/);
+	for (const label of ['raw', 'code', 'sample'])
+		assert.ok(innerText(parseDocument(guide)).includes('[' + label + '][pkg.Client]'));
+	assert.match(guide, /href="\/manual\/content\/api#pkg">API/);
+	assert.match(guide, /href="\/manual\/content\/api#pkg.Client">wrapped/);
+	assert.equal(guide.match(/href=/g).length, 7);
+	assert.doesNotMatch(guide, /data-ms-api/);
+});

@@ -8,7 +8,7 @@ import sanitizeHtml from 'sanitize-html';
 import GithubSlugger, { slug } from 'github-slugger';
 import { headingTitle, MarkdownTokenizer, parseMarkdown, splitHeading } from './metadata.js';
 import { docsBlock, escapeHtml, renderQuote } from './blocks.js';
-import { apiMarkup } from './api-links.js';
+import { apiMarkup, symbolicReference } from './api-links.js';
 
 export function isExternalUrl(url) {
 	return /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(url);
@@ -124,6 +124,12 @@ function reference(src, prefix, tokenize, refs) {
 class DocsTokenizer extends MarkdownTokenizer {
 	refs = new Map();
 
+	reflink(src, links) {
+		const token = super.reflink(src, links);
+		if (token?.type !== 'text') return token;
+		return symbolicReference(src, links, this.lexer) ?? token;
+	}
+
 	// Option lists in Python-Markdown use bold terms as fragment targets.
 	emStrong(src, ...args) {
 		const token = super.emStrong(src, ...args);
@@ -203,7 +209,7 @@ function renderIpLiteral(renderer, token) {
 	return Renderer.prototype[token.type].call(renderer, token).replace(encodeURI(host), host);
 }
 
-function createParser(includeExtension, refs) {
+function createParser(includeExtension, refs, api) {
 	const slugger = new GithubSlugger();
 	const explicit = new Set();
 	return new Marked(highlight, {
@@ -226,6 +232,8 @@ function createParser(includeExtension, refs) {
 				return renderIpLiteral(this, token);
 			},
 			link(token) {
+				if (token.symbol)
+					return api.link(token.symbol, this.parser.parseInline(token.tokens), token.suffix);
 				if (!refs.has(token.href)) return renderIpLiteral(this, token);
 				const href = refs.get(token.href);
 				return Renderer.prototype.link
@@ -475,7 +483,7 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes) {
 		(ref) => apiReferences.push(ref),
 		api
 	);
-	const html = await createParser(extension, tokenizer.refs).parse(body, { tokenizer });
+	const html = await createParser(extension, tokenizer.refs, api).parse(body, { tokenizer });
 	const document = parseDocument(sanitizeRenderedMarkdown(html));
 	const anchors = new Set();
 	const elements = findAll(
