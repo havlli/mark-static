@@ -4185,3 +4185,25 @@ test('Python API references decline ambiguous files, broken signatures, cycles, 
 			/pythonPackages/
 		);
 });
+
+test('Python API references separate literal Annotated parameter docs from the signature', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '::: cli.option',
+		'cli.py': [
+			'def option(',
+			'    arg: Annotated[str | None, Doc("""An **option**.',
+			'',
+			'    ' + 'Long example. '.repeat(1300) + '"""),] = None,',
+			'    default: Annotated[int, Custom(5)] = 0,',
+			'):',
+			'    """Select an option."""',
+			'    pass'
+		].join('\n')
+	});
+	const { html, warnings } = await compileDocs(options);
+	assert.deepEqual(warnings, []);
+	assert.match(html.get('/'), /arg: str \| None = None/);
+	assert.match(html.get('/'), /default: Annotated\[int, Custom\(5\)\]/);
+	assert.match(html.get('/'), /An <strong>option<\/strong>/);
+	assert.doesNotMatch(html.get('/'), /Doc\(/);
+});

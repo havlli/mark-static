@@ -113,7 +113,9 @@ function pythonHtml(ref, resolve, { wholePage, heading, budget }) {
 	const hideRoot =
 		options.show_root_heading === false ||
 		(options.show_root_heading === undefined &&
-			(heading === target || heading === '`' + target + '`'));
+			(options.show_root_toc_entry === false ||
+				heading === target ||
+				heading === '`' + target + '`'));
 	const missing = [];
 	let text = '';
 	let count = 0;
@@ -133,6 +135,9 @@ function pythonHtml(ref, resolve, { wholePage, heading, budget }) {
 			text +=
 				'<pre><code class="language-python">' + escapeHtml(value.signature) + '</code></pre>\n';
 		if (value.doc) text += prose.parse(value.doc);
+		for (const [param, doc] of value.parameters ?? []) {
+			text += '<p><strong><code>' + escapeHtml(param) + '</code></strong></p>' + prose.parse(doc);
+		}
 		for (const child of children) {
 			const full = path + '.' + child;
 			let member = value.members?.get(child);

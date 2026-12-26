@@ -25,7 +25,11 @@ function literal(text) {
 function docstring(node, read) {
 	while (node?.name === 'Comment') node = node.nextSibling;
 	if (node?.name !== 'ExpressionStatement' || node.firstChild?.name !== 'String') return '';
-	const value = literal(read(node.firstChild));
+	return description(node.firstChild, read);
+}
+
+function description(node, read) {
+	const value = literal(read(node));
 	if (!value) return '';
 	const [first, ...lines] = value.replaceAll('\t', '        ').split('\n');
 	let margin = Infinity;
@@ -54,6 +58,38 @@ function imports(node, read, owner, members) {
 			part = part.nextSibling.nextSibling;
 		members.set(read(part), { alias: [...base, original] });
 	}
+}
+
+// Annotated[T, Doc("...")] can contain pages of examples. Move only this
+// literal form out of the signature, keeping other annotations intact.
+function functionHeader(def, body, read) {
+	const parameters = [];
+	let signature = '';
+	let from = def.from;
+	for (const type of def.getChild('ParamList')?.getChildren('TypeDef') ?? []) {
+		const param = type.prevSibling;
+		const annotation = type.getChild('MemberExpression');
+		if (
+			param?.name !== 'VariableName' ||
+			!annotation ||
+			read(annotation.firstChild) !== 'Annotated'
+		)
+			continue;
+		const base = annotation.getChild('Subscript')?.firstChild?.nextSibling;
+		const call = base?.nextSibling?.nextSibling;
+		if (call?.name !== 'CallExpression' || read(call.firstChild) !== 'Doc') continue;
+		const end = call.nextSibling;
+		if ((end?.name === ',' ? end.nextSibling : end)?.name !== ']') continue;
+		const value = call.getChild('ArgList')?.firstChild?.nextSibling;
+		if (value?.name !== 'String' || value.nextSibling?.name !== ')') continue;
+		const text = description(value, read);
+		if (!text) continue;
+		parameters.push([read(param), text]);
+		signature += read({ from, to: annotation.from }) + read(base);
+		from = annotation.to;
+	}
+	signature += read({ from, to: body.from });
+	return { signature: signature.trim(), parameters };
 }
 
 function declarations(node, read, owner) {
@@ -115,7 +151,7 @@ function declarations(node, read, owner) {
 			if (node.type.isError) broken = true;
 		});
 		if (broken) continue;
-		const signature = read({ from: def.from, to: body.from }).trim();
+		const { signature, parameters } = functionHeader(def, body, read);
 		if (signature.length > 16384) continue;
 		const start = body.firstChild.nextSibling;
 		const child =
@@ -129,7 +165,7 @@ function declarations(node, read, owner) {
 			read(item.firstChild).includes('.setter')
 		)
 			continue;
-		object.members.set(name, { ...child, signature });
+		object.members.set(name, { ...child, signature, parameters });
 	}
 	return object;
 }
