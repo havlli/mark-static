@@ -2977,6 +2977,68 @@ test('imports Python API references from a matched workspace and makes a portabl
 	await runCli(['check'], { cwd: exported });
 });
 
+test('Python import keeps namespace prefixes and finds packages in workspace projects', async (t) => {
+	const page = '# ::: handlers.python\n\n## ::: vendor.sdk.client.Client\n\n## ::: core.run';
+	const { cwd, run, inspect } = await importFixture(t, {
+		'copy/index.md': page,
+		'upstream/docs/index.md': page,
+		'upstream/pyproject.toml': '[project]',
+		'upstream/src/handlers/python/__init__.py': 'from .api import render\n__all__ = ["render"]',
+		'upstream/src/handlers/python/api.py': 'def render(): pass',
+		'upstream/src/vendor/sdk/client/__init__.py': 'class Client: pass',
+		'upstream/packages/core-lib/pyproject.toml': '[project]',
+		'upstream/packages/core-lib/src/core/__init__.py': 'def run(): pass',
+		'upstream/packages/unused/pyproject.toml': '[project]',
+		'upstream/packages/unused/extra/__init__.py': 'def other(): pass'
+	});
+	await run('check', 'upstream/docs');
+	const plan = await inspect('copy', '--repository', 'upstream', '--write');
+	assert.deepEqual(plan.config.pythonPackages, {
+		handlers: '../upstream/src/handlers',
+		vendor: '../upstream/src/vendor',
+		core: '../upstream/packages/core-lib/src/core'
+	});
+	assert.deepEqual([...plan.errors, ...plan.warnings, ...plan.contentIssues], []);
+	assert.deepEqual(
+		plan.apiRepairs.map((r) => r.target),
+		['handlers.python', 'vendor.sdk.client.Client', 'core.run']
+	);
+	await run('eject', 'exported');
+	await fs.rename(path.join(cwd, 'upstream'), path.join(cwd, 'moved'));
+	await runCli(['check'], { cwd: path.join(cwd, 'exported') });
+});
+
+test('Python namespace detection skips ambiguous, unmarked and nested checkout sources', async (t) => {
+	const { cwd, inspect } = await importFixture(t, {
+		'docs/index.md': [
+			'shared.api',
+			'other.api',
+			'linked.api',
+			'unsafe.api',
+			'secret.api',
+			'hidden.api'
+		]
+			.map((s) => '## ::: ' + s)
+			.join('\n\n'),
+		'pyproject.toml': '',
+		'src/shared/api/__init__.py': 'class A: pass',
+		'packages/lib/pyproject.toml': '',
+		'packages/lib/src/shared/api/__init__.py': 'class B: pass',
+		'packages/unmarked/src/other/api/__init__.py': 'class C: pass',
+		'src/unsafe/api/.git/config': '',
+		'src/unsafe/api/__init__.py': 'class D: pass',
+		'src/secret/api.py': 'class E: pass',
+		'src/hidden/valid/__init__.py': 'class F: pass',
+		'src/hidden/api/.git': '',
+		'src/hidden/api/__init__.py': 'class G: pass'
+	});
+	await fs.symlink(path.join(cwd, 'src/shared'), path.join(cwd, 'src/linked'), 'junction');
+	const plan = await inspect();
+	assert.equal(plan.config.pythonPackages, undefined);
+	assert.deepEqual(plan.apiRepairs, []);
+	assert.equal(plan.contentIssues.length, 6);
+});
+
 test('Python API import avoids ambiguous and symlinked packages and respects local source', async (t) => {
 	const { cwd, inspect } = await importFixture(t, {
 		'docs/index.md': '# Manual\n\n::: lib.Client\n\n::: linked.Client\n\n::: own.Client',

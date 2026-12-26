@@ -144,39 +144,51 @@ function frameworksAt(root, pkg, frameworks) {
 // arbitrary subtrees or guess between competing installations.
 function pythonPackages(root, content) {
 	const packages = new Map();
-	function scan(base, workspaces) {
-		let entries;
+	const packageName = (name) => /^[a-zA-Z_]\w*$/.test(name) && name !== '__proto__';
+	function directories(base) {
 		try {
-			entries = readdirSync(base, { withFileTypes: true });
+			return readdirSync(base, { withFileTypes: true })
+				.filter((entry) => entry.isDirectory() && isPublicPath(entry.name))
+				.map((entry) => path.join(base, entry.name))
+				.filter((dir) => dir !== content && !stat(path.join(dir, '.git')));
 		} catch {
-			return;
-		}
-		for (const entry of entries) {
-			const name = entry.name;
-			if (!entry.isDirectory() || !isPublicPath(name)) continue;
-			const dir = path.join(base, name);
-			if (dir === content || stat(path.join(dir, '.git'))) continue;
-			if (
-				workspaces &&
-				dir !== path.join(root, 'src') &&
-				stat(path.join(dir, 'pyproject.toml'))?.isFile()
-			) {
-				scan(dir, false);
-				if (directory(dir, 'src')) scan(path.join(dir, 'src'), false);
-			}
-			if (
-				!/^[a-zA-Z_]\w*$/.test(name) ||
-				name === '__proto__' ||
-				!stat(path.join(dir, '__init__.py'))?.isFile()
-			)
-				continue;
-			if (stat(path.join(content, name)) || stat(path.join(content, name + '.py'))) continue;
-			packages.set(name, packages.has(name) ? null : relativeDir(content, dir));
+			return [];
 		}
 	}
-	scan(root, true);
-	if (directory(root, 'src') && !stat(path.join(root, 'src', '.git')))
-		scan(path.join(root, 'src'), true);
+	// A namespace under src/ can omit its own initializer. Require a concrete
+	// package beneath it, and keep the namespace as the import root.
+	const project = (dir) => stat(path.join(dir, 'pyproject.toml'))?.isFile();
+	function hasPackage(dir, depth, budget) {
+		const init = stat(path.join(dir, '__init__.py'));
+		if (init) return init.isFile();
+		if (!depth || project(dir) || --budget.remaining < 0) return false;
+		return directories(dir).some(
+			(child) => packageName(path.basename(child)) && hasPackage(child, depth - 1, budget)
+		);
+	}
+	function scan(base, { workspaces, source }) {
+		for (const dir of directories(base)) {
+			const name = path.basename(dir);
+			if (workspaces && dir !== path.join(root, 'src') && project(dir)) scanProject(dir);
+			if (!packageName(name)) continue;
+			const budget = { remaining: 128 };
+			if (!hasPackage(dir, source ? 3 : 0, budget)) continue;
+			if (stat(path.join(content, name)) || stat(path.join(content, name + '.py'))) continue;
+			const relative = relativeDir(content, dir);
+			const ambiguous = packages.has(name) && packages.get(name) !== relative;
+			packages.set(name, ambiguous || stat(dir + '.py') ? null : relative);
+		}
+	}
+	function scanProject(dir) {
+		const workspaces = dir === root;
+		scan(dir, { workspaces });
+		if (directory(dir, 'src') && !stat(path.join(dir, 'src', '.git')))
+			scan(path.join(dir, 'src'), { workspaces, source: true });
+	}
+	scanProject(root);
+	if (directory(root, 'packages') && !stat(path.join(root, 'packages', '.git'))) {
+		for (const dir of directories(path.join(root, 'packages'))) if (project(dir)) scanProject(dir);
+	}
 	return Object.fromEntries([...packages].filter(([, dir]) => dir));
 }
 

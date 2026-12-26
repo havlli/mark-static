@@ -255,7 +255,8 @@ export function pythonResolver(context, files) {
 		for (const part of file.split('/')) {
 			if (!context.pythonDirectories.has(dir))
 				context.pythonDirectories.set(dir, new Set(readdirSync(dir)));
-			if (!context.pythonDirectories.get(dir).has(part)) return false;
+			const entries = context.pythonDirectories.get(dir);
+			if ((dir !== root && entries.has('.git')) || !entries.has(part)) return false;
 			dir = path.join(dir, part);
 		}
 		return true;
