@@ -173,6 +173,41 @@ With multiple wildcard imports, every source must be in the same package and hav
 
 A literal package `__all__` controls which wildcard names are available. If the package omits or computes its list, request a public name directly or select it with `members: [Client]`. A package directive alone does not expand all wildcard imports. The compiler never evaluates Python. If a source is missing, has a computed export list or competes for the same name, use the defining path such as `::: acme.client.Client`.
 
+### Document inherited members
+
+By default a class directive shows the class's own declarations. Add `inherited_members: true` to include methods, properties, attributes and nested classes from base classes in the same Python package. On a module directive, this applies to each class the page renders.
+
+```python
+# acme/__init__.py
+from .base import Connection
+
+class Client(Connection):
+    def send(self, message: str):
+        """Send a message."""
+
+# acme/base.py
+class Connection:
+    def close(self):
+        """Close the connection."""
+```
+
+```md
+## ::: acme.Client
+    options:
+        inherited_members: true
+        summary: true
+
+[Close the connection][acme.Client.close]
+```
+
+The summary and guide link point to `acme.Client.close`. Readers can find the inherited signature and docstring in search. To give the method its own page, use `::: acme.Client.close` directly.
+
+- Use `inherited_members: [close]` to add specific names to the declared members. Explicitly named inherited members bypass filters.
+- Use `members: false` with `inherited_members: true` to show only inherited members. To mix selected names in a specific order, use `members: [close, send]` with `inherited_members: true`.
+- Use `filters: ["!^_"]` on the class to omit underscore names. Automatic inheritance includes documented double-underscore names, even when Python applies name mangling.
+
+The compiler follows local imports and re-exports, including generic bases such as `Connection[T]`. Subclass declarations take precedence. For multiple inheritance, Python's C3 method resolution order determines which local base supplies each member. The compiler considers up to 64 classes in one hierarchy. It skips external packages and never evaluates Python expressions. If the hierarchy contains a dynamic base, a missing local import, a cycle or inconsistent ordering, review `inherited_members` in the import report and supply matching generated Markdown if needed.
+
 ### Document nested classes
 
 Public classes defined directly inside another class expand automatically. For example, `::: acme.Client` includes `Options` and its members for this declaration.
@@ -254,14 +289,14 @@ Use `members: [client]` to select just that child, `filters: ["!^legacy"]` to sk
 
 The compiler reads UTF-8 Python files up to 1 MiB each and 8 MiB per article. It never imports Python packages. Docstrings support Markdown formatting. HTML stays escaped, ordinary URLs and images become labels, and include directives stay inert. Review signatures and docstrings before publishing.
 
-This is a static subset of mkdocstrings. Inheritance, runtime-generated objects, custom handlers and template styling can require the original generator. Supply its rendered Markdown from the same release with `--generated-docs ./generated`. The importer checks relative paths and surrounding text. For a directive that fills an entire page, the generated page needs a heading naming the same symbol. A replacement needs visible text or code beyond its headings. Changing the directive's level or settings invalidates a saved match.
+This is a static subset of mkdocstrings. External base classes, runtime-generated objects, custom handlers and template styling can require the original generator. Supply its rendered Markdown from the same release with `--generated-docs ./generated`. The importer checks relative paths and surrounding text. For a directive that fills an entire page, the generated page needs a heading naming the same symbol. A replacement needs visible text or code beyond its headings. Changing the directive's level or settings invalidates a saved match.
 
 ### Review API coverage
 
 Check `contentIssues` in the import report and review the affected articles in preview.
 
 - `api-reference` identifies an unavailable symbol, selected member or declared export. The `missing` list in `apiRepairs` names missing members of a partially rendered block.
-- `api-option` flags unsupported settings in `apiRepairs`. Use a boolean for `show_submodules`. For `inherited_members`, document the additional symbols explicitly or supply generated Markdown.
+- `api-option` flags settings the compiler could not apply. Use a boolean for `show_submodules` and a boolean or list of names for `inherited_members`. Check that the local base classes are available.
 - `api-directive` identifies unexpanded syntax in the rendered article. Put a directive on its own line outside raw HTML. Wrap literal examples in code.
 - `api-fence` identifies a possible directive inside an unclosed code fence. Close the example before the directive. Code stays literal, and the compiler never loads Python from a fenced directive.
 

@@ -63,7 +63,7 @@ An article can have valid links and still be missing its examples or instruction
 | `api-reference`       | A symbol, selected member or literal Python export is missing. Check the package version or supply generated Markdown.                     |
 | `api-directive`       | An API directive is visible in the rendered article. Move it out of raw HTML or put literal examples in code.                              |
 | `api-fence`           | A source example may have swallowed a directive. Check for a missing closing fence.                                                        |
-| `api-option`          | Check `option` and `target`. Use a boolean for `show_submodules` and supply generated Markdown for inherited members.                      |
+| `api-option`          | Use a boolean for `show_submodules` and a boolean or list of names for `inherited_members`. Check the local base classes.                  |
 | `empty-article`       | No text or image remains after rendering. Replace unsupported components with Markdown. A generated overview with links counts as content. |
 | `template-call`       | A call such as `{{ install() }}` appears in the article. Expand it upstream or put literal examples in code.                               |
 | `mdx-import`          | Static MDX still displays an import statement. Convert the affected components to Markdown.                                                |
@@ -179,6 +179,8 @@ You can keep a public name such as `::: pydantic.BaseModel` when a package uses 
 
 Public nested classes expand automatically. If `Client` defines an `Options` class, `::: acme.Client` includes its fields and methods. Use `::: acme.Client.Options` to document just the nested class or `::: acme.Client.Options.timeout` for one field.
 
+To include members from base classes in the same Python package, set `inherited_members: true` on a class or module directive. A list such as `inherited_members: [connect, close]` adds only those inherited members. You can also document an inherited method directly with `::: acme.Client.connect`. See [Document inherited members](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#document-inherited-members) for overrides, visibility and limits.
+
 Class references include special methods and attributes such as `__iter__` and `__match_args__` when they have their own docstrings. Link to them with `[Iterate][acme.Client.__iter__]`. The compiler keeps `__init__` and `__call__` visible even without docstrings. Use `members` or `filters` on the class directive to control the selection.
 
 For instance attributes, add a type annotation to a direct assignment in `__init__` or put a docstring on the next line. For example, `self.region: str = region` makes `acme.Client.region` searchable and linkable without publishing the assigned value. You can also document the field on its own with `::: acme.Client.region`.
@@ -208,7 +210,7 @@ export default {
 
 Use `--no-config` with `dev`, `check` or `build` to restrict lookups to modules in the Markdown tree. Review docstrings, signatures and default arguments before publishing. Standalone export copies referenced external Python files into `api-sources/` outside the public site. Review those source files before sharing the exported project.
 
-For runtime-generated APIs or inherited members, supply matching rendered Markdown with `--generated-docs`. A reviewed snapshot takes precedence over source lookup for the same directive and settings. Changing that block invalidates the match. The importer leaves the original Markdown intact.
+For runtime-generated APIs or members inherited from external packages, supply matching rendered Markdown with `--generated-docs`. A reviewed snapshot takes precedence over source lookup for the same directive and settings. Changing that block invalidates the match. The importer leaves the original Markdown intact.
 
 ### Recover generated documentation
 
