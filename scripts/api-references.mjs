@@ -2,7 +2,7 @@ import matter from 'gray-matter';
 import { Marked } from 'marked';
 import { blocks, escapeHtml } from '../src/lib/markdown/blocks.js';
 import { apiDirective, symbolicReference } from '../src/lib/markdown/api-links.js';
-import { isDocumentedSpecial } from './python-api.mjs';
+import { isDocumentedSpecial, validPythonSymbol } from './python-api.mjs';
 
 // mkdocstrings directives occupy a Markdown block. A single word can also
 // start a custom container, so require evidence before consuming one.
@@ -327,8 +327,13 @@ function pythonHtml(
 					missing.push(full);
 				continue;
 			}
-			if (ancestors.has(member)) continue;
 			const subclass = inherited?.has(child) || qualified !== value.qualified;
+			// Inheriting nested classes can create paths deeper than any
+			// single declaration or lead back to a class already on this path.
+			if (subclass && (ancestors.has(member) || !validPythonSymbol(full.split('.')))) {
+				unsupportedInheritance = true;
+				continue;
+			}
 			if (!append(member, full, depth + 1, subclass ? qualified + '.' + child : member.qualified))
 				return false;
 			if (options.summary && api) {

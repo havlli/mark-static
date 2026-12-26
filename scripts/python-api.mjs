@@ -8,7 +8,7 @@ const identifier = /^[a-zA-Z_]\w*$/;
 const maxSymbolParts = 24;
 const maxHierarchy = 64;
 
-function validSymbol(parts) {
+export function validPythonSymbol(parts) {
 	return (
 		parts.length <= maxSymbolParts &&
 		parts.every((part) => part.length <= 240 && identifier.test(part)) &&
@@ -245,7 +245,7 @@ function classBases(def, read) {
 				base.name === 'ParenthesizedExpression' ? base.firstChild.nextSibling : base.firstChild;
 		if (!['VariableName', 'MemberExpression'].includes(base.name)) return null;
 		const parts = read(base).split('.');
-		if (!validSymbol(parts) || bases.length >= maxHierarchy) return null;
+		if (!validPythonSymbol(parts) || bases.length >= maxHierarchy) return null;
 		bases.push(parts);
 	}
 	return bases;
@@ -552,12 +552,11 @@ export function pythonResolver(context, files) {
 	function wildcardSources(parent) {
 		const sources = [];
 		for (const parts of parent.stars.values()) {
-			if (parts.length < 2 || parts[0] !== parent.module[0] || !validSymbol(parts)) return;
+			if (parts.length < 2 || parts[0] !== parent.module[0] || !validPythonSymbol(parts)) return;
 			const source = load(parts);
 			if (!source || source === parent || source.dynamicExports) return;
-			// Only a single source with an explicit parent export can rely on
-			// Python's default public names. Otherwise every list must be known.
-			if (!source.wildcardExports && (parent.stars.size > 1 || !parent.exports)) return;
+			// With competing sources every export list must be known.
+			if (!source.wildcardExports && parent.stars.size > 1) return;
 			sources.push(source);
 		}
 		return sources;
@@ -565,12 +564,15 @@ export function pythonResolver(context, files) {
 
 	// Cache per reader so every page tracks even the non-matching sources.
 	const wildcards = new Map();
-	function wildcardMember(parent, name) {
+	function wildcardMember(parent, name, local = false) {
 		if (parent.unknownStars || parent.shadowed?.has(name)) return;
-		if (parent.exports ? !parent.exports.has(name) : name.startsWith('_')) return;
+		// The importing module's __all__ controls public re-exports, not
+		// which names are in scope for its own class definitions.
+		if (!local && (parent.exports ? !parent.exports.has(name) : name.startsWith('_'))) return;
 		if (!wildcards.has(parent)) wildcards.set(parent, wildcardSources(parent));
 		let found;
 		for (const source of wildcards.get(parent) ?? []) {
+			if (!local && !source.wildcardExports && !parent.exports) return;
 			if (source.wildcardExports ? !source.wildcardExports.has(name) : name.startsWith('_'))
 				continue;
 			const member = source.members.get(name);
@@ -589,7 +591,8 @@ export function pythonResolver(context, files) {
 		const qualified = value.qualifySignature([head, ...tail].join('.'));
 		if (!imported && source.shadowed?.has(head)) return;
 		if (!qualified && !imported) {
-			if (source.stars && !tail.length && head !== 'object') return wildcardMember(source, head);
+			if (source.stars && !tail.length && head !== 'object')
+				return wildcardMember(source, head, true);
 			// A bare, unbound name may be a builtin such as object or dict.
 			return null;
 		}
@@ -641,7 +644,7 @@ export function pythonResolver(context, files) {
 	}
 
 	function resolve(parts, depth = 0, inherit = true) {
-		if (depth > 12 || !validSymbol(parts)) return;
+		if (depth > 12 || !validPythonSymbol(parts)) return;
 		// Prefer the longest module prefix, then follow the remaining names
 		// through declared classes and their members.
 		for (let i = parts.length; i >= 1; i--) {

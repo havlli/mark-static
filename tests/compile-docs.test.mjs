@@ -5439,6 +5439,26 @@ test('direct Python references follow inherited members in C3 order through loca
 	assert.match(result.html.get('/content/guide'), /href="\/manual\/#pkg.Client.run"/);
 });
 
+test('local base bindings can use wildcard imports without exposing them as public re-exports', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '::: lib\n    options:\n        inherited_members: true',
+		'direct.md': '::: lib.other.Client.run',
+		'hidden.md': '::: lib.Base',
+		'lib/__init__.py': 'from .base import *\n__all__ = ["Client"]\nclass Client(Base): pass',
+		'lib/base.py': '__all__ = ["Base"]\nclass Base:\n    def run(self): pass',
+		'lib/other.py': 'from .simple import *\nclass Client(Base): pass',
+		'lib/simple.py': 'class Base:\n    def run(self): pass'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual(
+		result.contentIssues.map((item) => item.target),
+		['lib.Base']
+	);
+	assert.match(result.html.get('/'), /id="lib.Client.run"/);
+	assert.doesNotMatch(result.html.get('/'), /id="lib.Base/);
+	assert.match(result.html.get('/content/direct'), /id="lib.other.Client.run"/);
+});
+
 test('inherited Python lookups reject shadowed, unsafe, cyclic and inconsistent bases', async (t) => {
 	const names = [
 		'Hidden',
@@ -5619,6 +5639,23 @@ test('inherited member diagnostics keep local declarations and reject unsafe or 
 	assert.match(result.html.get('/'), /id="kit.Cycle.local"/);
 	assert.match(result.html.get('/'), /id="kit.Child.run"/);
 	assert.doesNotMatch(result.html.get('/'), /kit.Bad.run|secret/);
+});
+
+test('inherited nested classes stop at the public path limit and keep the rest of the page', async (t) => {
+	const chain = Array.from(
+		{ length: 28 },
+		(_, i) => 'class C' + (i + 1) + ':\n    class Inner(C' + i + '): pass'
+	);
+	const options = await fixture(t, {
+		'index.md': '::: kit.C28\n    options:\n        inherited_members: true\n\n## Further reading',
+		'kit.py': ['class C0: pass', ...chain].join('\n')
+	});
+	const result = await compileDocs(options);
+	assert.equal(result.contentIssues[0].option, 'inherited_members');
+	const home = result.html.get('/');
+	assert.ok(home.includes('id="kit.C28' + '.Inner'.repeat(22) + '"'));
+	assert.ok(!home.includes('id="kit.C28' + '.Inner'.repeat(23)));
+	assert.match(home, /Further reading/);
 });
 
 test('base source edits update inherited members, missing imports and incoming guide links', async (t) => {
