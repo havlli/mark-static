@@ -4838,6 +4838,37 @@ test('wildcard lookups refuse competing, incomplete and unsafe sources', async (
 	assert.doesNotMatch(result.html.get('/'), /Do not render/);
 });
 
+test('wildcards cannot bypass visibility, local bindings or competing conditional imports', async (t) => {
+	const inputs = {
+		excluded: '__all__ = []',
+		assigned: 'Thing = None',
+		imported: 'import external as Thing',
+		conditional: 'if enabled:\n    from .b import *',
+		alternate: 'if TYPE_CHECKING:\n    from .a import *\nelse:\n    from .b import *',
+		invalid: 'from ..outside import *',
+		mutated: 'from .b import *'
+	};
+	const files = {
+		'index.md': [
+			...Object.keys(inputs).map((pkg) => '## ::: ' + pkg + '.Thing'),
+			'## ::: single._Hidden'
+		].join('\n\n'),
+		'single/__init__.py': 'from .a import *',
+		'single/a.py': '__all__ = ["_Hidden"]\nclass _Hidden: pass'
+	};
+	for (const [pkg, statement] of Object.entries(inputs)) {
+		files[pkg + '/__init__.py'] = 'from .a import *\n' + statement;
+		files[pkg + '/a.py'] = '__all__ = ["Thing"]\nclass Thing: pass';
+		files[pkg + '/b.py'] =
+			'__all__ = []\nif enabled:\n    __all__.append("Thing")\nclass Thing: pass';
+	}
+	const result = await compileDocs(await fixture(t, files));
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		[...Object.keys(inputs).map((pkg) => pkg + '.Thing'), 'single._Hidden']
+	);
+});
+
 test('edits to any wildcard source update API pages, warnings and links', async (t) => {
 	const second = '__all__ = []\nclass Client: pass';
 	const options = await fixture(t, {

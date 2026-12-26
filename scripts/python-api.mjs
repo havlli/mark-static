@@ -83,15 +83,29 @@ function description(node, read) {
 
 // No Python imports run, and the resolver never follows an external package.
 function imports(node, read, owner, object) {
-	if (node.firstChild.name !== 'from') return;
 	const keyword = node.getChild('import');
 	if (!keyword) return;
+	// A plain import binds a module, never a declaration from a star.
+	if (node.firstChild.name !== 'from') {
+		let binding;
+		for (let part = keyword.nextSibling; part; part = part.nextSibling) {
+			if (part.name === 'VariableName' && (!binding || part.prevSibling.name === 'as'))
+				binding = read(part);
+			if (binding && (part.name === ',' || !part.nextSibling)) {
+				(object.shadowed ??= new Set()).add(binding);
+				binding = undefined;
+			}
+		}
+		return;
+	}
 	const source = read(node)
 		.slice(4, keyword.from - node.from)
 		.trim();
 	const [, dots, rest] = /^(\.*)([\w.]*)$/.exec(source) ?? [];
-	if (!dots && !rest) return;
-	if (dots.length > owner.length) return;
+	if ((!dots && !rest) || dots.length > owner.length) {
+		if (node.getChild('*')) object.unknownStars = true;
+		return;
+	}
 	const base = dots ? owner.slice(0, owner.length - dots.length + 1) : [];
 	if (rest) base.push(...rest.split('.'));
 	if (keyword.nextSibling?.name === '*') {
@@ -105,6 +119,36 @@ function imports(node, read, owner, object) {
 			part = part.nextSibling.nextSibling;
 		object.members.set(read(part), { alias: [...base, original] });
 	}
+}
+
+function changesExports(item, read) {
+	return (
+		['UpdateStatement', 'ExpressionStatement', 'AssignStatement', 'DeleteStatement'].includes(
+			item.name
+		) && /^(?:del\s+)?__all__\b/.test(read(item))
+	);
+}
+
+// Only the primary type-checking or optional import block supplies names.
+// Other branches can still invalidate a claim that an export is unique.
+function guardedImports(item, read, owner, object) {
+	const condition = item.firstChild.nextSibling;
+	const primary =
+		(item.name === 'IfStatement' &&
+			condition &&
+			['TYPE_CHECKING', 'typing.TYPE_CHECKING'].includes(read(condition))) ||
+		(item.name === 'TryStatement' &&
+			item.getChild('VariableName') &&
+			read(item.getChild('VariableName')) === 'ImportError');
+	const body = primary && item.getChild('Body');
+	item.cursor().iterate((child) => {
+		if (child.name === 'FunctionDefinition' || child.name === 'ClassDefinition') return false;
+		if (child.name === 'ImportStatement') {
+			const statement = child.node;
+			if (body && statement.parent.from === body.from) imports(statement, read, owner, object);
+			else if (statement.getChild('*')) object.unknownStars = true;
+		} else if (changesExports(child, read)) object.dynamicExports = true;
+	});
 }
 
 // Only inspect type positions. Never turn arbitrary signature text (such as
@@ -270,20 +314,11 @@ function declarations(node, read, depth, owner) {
 	let init, fallbacks, hidden;
 	for (const { item, typeOnly } of statements(node, read, module)) {
 		const members = typeOnly ? (fallbacks ??= new Map()) : object.members;
-		// Libraries often declare lazy public re-exports for type checkers
-		// or guard optional imports. Read only imports in the primary branch.
 		if (
 			module &&
-			((item.name === 'IfStatement' &&
-				item.firstChild.nextSibling &&
-				['TYPE_CHECKING', 'typing.TYPE_CHECKING'].includes(read(item.firstChild.nextSibling))) ||
-				(item.name === 'TryStatement' &&
-					item.getChild('VariableName') &&
-					read(item.getChild('VariableName')) === 'ImportError'))
-		) {
-			for (const statement of item.getChild('Body')?.getChildren('ImportStatement') ?? [])
-				imports(statement, read, owner, object);
-		}
+			(item.name === 'StatementGroup' || (item.name.endsWith('Statement') && item.getChild('Body')))
+		)
+			guardedImports(item, read, owner, object);
 		if (module && item.name === 'ImportStatement') {
 			imports(item, read, owner, object);
 			continue;
@@ -296,20 +331,14 @@ function declarations(node, read, depth, owner) {
 			} else {
 				const field = attribute(name, item, read);
 				if (field) members.set(name, field);
+				else if (module) (object.shadowed ??= new Set()).add(name);
 				// Even an undocumented assignment like __hash__ = None
 				// takes precedence over a type-only declaration.
-				else if (!module && !typeOnly && specialName.test(name)) (hidden ??= new Set()).add(name);
+				else if (!typeOnly && specialName.test(name)) (hidden ??= new Set()).add(name);
 			}
 			continue;
 		}
-		if (
-			module &&
-			['UpdateStatement', 'ExpressionStatement', 'AssignStatement', 'DeleteStatement'].includes(
-				item.name
-			) &&
-			/^(?:del\s+)?__all__\b/.test(read(item))
-		)
-			object.dynamicExports = true;
+		if (module && changesExports(item, read)) object.dynamicExports = true;
 		const def = item.name === 'DecoratedStatement' ? item.lastChild : item;
 		if (def?.name !== 'FunctionDefinition' && def?.name !== 'ClassDefinition') continue;
 		if (typeOnly && def.name === 'ClassDefinition') continue;
@@ -483,6 +512,7 @@ export function pythonResolver(context, files) {
 	// Cache per reader so every page tracks even the non-matching sources.
 	const wildcards = new Map();
 	function wildcardMember(parent, name) {
+		if (parent.unknownStars || parent.shadowed?.has(name)) return;
 		if (parent.exports ? !parent.exports.has(name) : name.startsWith('_')) return;
 		if (!wildcards.has(parent)) wildcards.set(parent, wildcardSources(parent));
 		let found;
