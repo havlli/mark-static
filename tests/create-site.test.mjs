@@ -2783,11 +2783,13 @@ test('generated API recovery declines unexpanded, draft, mismatched and ambiguou
 		'docs/three.md': '::: foo.three',
 		'published/three.md': '# foo.other',
 		'docs/four.md': '# Four\n\n::: foo.four\n\n::: foo.four',
-		'published/four.md': '# Four\n\n## foo.four'
+		'published/four.md': '# Four\n\n## foo.four',
+		'docs/five.md': '::: foo.five',
+		'published/five.md': '~~~md\n# foo.five\n~~~'
 	});
 	const r = await inspect('--generated-docs', 'published');
 	assert.deepEqual(r.generatedRepairs, []);
-	assert.equal(r.contentIssues.length, 4);
+	assert.equal(r.contentIssues.length, 5);
 	assert.equal(r.config.generatedDocs, undefined);
 });
 

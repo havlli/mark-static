@@ -1,9 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { URL } from 'node:url';
+import { Marked } from 'marked';
 import {
 	collectionName,
 	generatedMarkers,
+	headingTitle,
 	parseMarkdown,
 	plainText
 } from '../src/lib/markdown/metadata.js';
@@ -27,9 +29,13 @@ function extract(body, published, marker, symbol) {
 		// A page consisting solely of a directive has no surrounding lines.
 		// Require the same qualified name in a generated heading.
 		if (
-			!published
-				.split('\n')
-				.some((line) => /^#{1,6}\s/.test(line) && line.split(/[^\w.]+/).includes(symbol))
+			!new Marked().lexer(published).some(
+				(token) =>
+					token.type === 'heading' &&
+					headingTitle(token.tokens)
+						.split(/[^\w.]+/)
+						.includes(symbol)
+			)
 		)
 			return;
 		value = published.trim();
