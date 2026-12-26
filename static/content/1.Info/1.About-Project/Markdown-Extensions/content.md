@@ -146,17 +146,18 @@ Run `npx mark-static import ./docs --json` to review `pythonPackages` and `apiRe
 
 ### Wildcard re-exports
 
-Use the public name in your directive even when the class lives in a submodule. For example, `::: acme.Client` resolves to the class in `acme/client.py` with these files.
+Use the public name in your directive even when the class lives in a submodule. Here `::: acme.Client` follows a wildcard import through `acme.api` to the class named `Session` in `acme/client.py`.
 
 ```python
 # acme/__init__.py
-from .client import *
+from .api import *
 from .errors import *
 
-# acme/client.py
-__all__ = "Client",
+# acme/api/__init__.py
+from ..client import Session as Client
 
-class Client:
+# acme/client.py
+class Session:
     def connect(self):
         """Connect to the service."""
 
@@ -167,11 +168,14 @@ class ConnectionError(Exception):
     pass
 ```
 
-The page keeps the public anchor `acme.Client.connect`. Both `[Connect][acme.Client.connect]` and `[Connect][acme.client.Client.connect]` can link to it.
+The page keeps the public anchor `acme.Client.connect`. Guides can use `[Connect][acme.Client.connect]`, `[Connect][acme.api.Client.connect]` or `[Connect][acme.client.Session.connect]`. A page documenting the exact name takes precedence. If multiple pages re-export the same name, link to the public name you want.
 
-With multiple wildcard imports, every source must be in the same package and have a literal `__all__` list or tuple. Exactly one source must include the name and declare it directly. A tuple without parentheses, such as `__all__ = "Client",`, controls wildcard exports while preserving the source module's own declaration listing. The compiler also reads imports in a simple `TYPE_CHECKING` block. With a single wildcard import, the package can explicitly list a public name even if the source omits `__all__`.
+The compiler follows up to 12 named and wildcard imports within the same package. It reads imports in a simple `TYPE_CHECKING` block and never executes Python.
 
-A literal package `__all__` controls which wildcard names are available. If the package omits or computes its list, request a public name directly or select it with `members: [Client]`. A package directive alone does not expand all wildcard imports. The compiler never evaluates Python. If a source is missing, has a computed export list or competes for the same name, use the defining path such as `::: acme.client.Client`.
+- Each wildcard import respects the source's literal `__all__` list or tuple. A tuple without parentheses, such as `__all__ = "Client",`, controls wildcard exports while preserving the source module's own declaration listing.
+- Without `__all__`, wildcard imports can supply names that start with a letter. If several imports could supply a name, the compiler needs one match and enough information to rule out all other sources. It can check every import in a module containing only imports, comments and docstrings.
+- If the package omits or computes its export list, request a public name directly or select it with `members: [Client]`. A package directive alone does not expand all wildcard imports.
+- If the chain is cyclic, a source is missing, a wildcard source computes its export list or two sources compete for the same name, use the defining path such as `::: acme.client.Session`.
 
 ### Document inherited members
 

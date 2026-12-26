@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 - Discover inherited Python members from local base classes with `inherited_members: true` or a list of names. Resolve overrides in Python's method resolution order and keep subclass anchors in guides, summaries and search.
-- Resolve public Python API names across multiple local wildcard imports when exactly one source exports and declares the name. Recognize unparenthesized `__all__` tuples and refresh references when another source starts exporting the same name.
+- Resolve public Python API names through chains of local wildcard imports and named aliases, including intermediate modules without `__all__`. Link guides through each verified name, recognize unparenthesized export tuples and refresh references when a competing source changes.
 - Include documented Python special methods and attributes in class references, summaries, links and search. Recover type-only signatures from simple `TYPE_CHECKING` blocks when a class has no matching runtime declaration.
 - Expand public nested Python classes and their members in API documentation. Target a nested class, method or field directly and link to it through the outer class's public name.
 - Discover annotated or documented instance attributes in Python constructors. Include them in API pages, search, summaries and cross-references while keeping assigned values out of the rendered reference.
