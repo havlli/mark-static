@@ -5114,6 +5114,51 @@ test('Python special member discovery respects visibility, explicit selections a
 	assert.deepEqual(ids('/content/none'), []);
 });
 
+test('Python type-checking blocks supply documented special members only as class fallbacks', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '::: models.Record',
+		'method.md': '::: models.Record.__init_subclass__',
+		'models.py': [
+			'class Record:',
+			'    __hash__ = None',
+			'    def __iter__(self): """Runtime iterator."""',
+			'    if TYPE_CHECKING:',
+			'        @classmethod',
+			'        def __init_subclass__(cls, **kwargs: str):',
+			'            """Configure a subclass."""',
+			'        def __iter__(self): """Type-only iterator."""',
+			'        def __repr__(self): """Type-only description."""',
+			'        def helper(self): """Unrelated helper."""',
+			'        def __len__(self): pass',
+			'        def __hash__(self): """Disabled at runtime."""',
+			'        if DEBUG:',
+			'            def __copy__(self): """Nested branch."""',
+			'    def __repr__(self): """Runtime description."""',
+			'    if typing.TYPE_CHECKING:',
+			'        __signature__: str',
+			'        """Constructor signature."""',
+			'    if TYPE_CHECKING and debug:',
+			'        def __str__(self): """Conditional."""',
+			'    if TYPE_CHECKING:',
+			'        def __eq__(self, other): """Ambiguous."""',
+			'    else:',
+			'        def __eq__(self, other): pass'
+		].join('\n')
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	const home = result.html.get('/');
+	assert.match(home, /id="models.Record.__init_subclass__"/);
+	assert.match(home, /id="models.Record.__signature__"/);
+	assert.match(home, /Constructor signature/);
+	assert.match(home, /Runtime iterator/);
+	assert.match(home, /Runtime description/);
+	assert.doesNotMatch(home, /Type-only|helper|__len__|__hash__|__copy__|__str__|__eq__/);
+	const method = result.html.get('/content/method');
+	assert.match(method, /def __init_subclass__\(cls, \*\*kwargs: str\)/);
+	assert.match(method, /Configure a subclass/);
+});
+
 test('nested Python classes expand their own members under the public name', async (t) => {
 	const options = await fixture(t, {
 		'index.md':

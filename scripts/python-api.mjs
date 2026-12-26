@@ -8,9 +8,10 @@ const identifier = /^[a-zA-Z_]\w*$/;
 const maxSymbolParts = 24;
 
 // Require a nonempty name between exactly two leading and trailing underscores.
-// The declaration's own docstring distinguishes an API from implementation details.
+const specialName = /^__(?!_)\w+(?<!_)__$/;
+
 export function isDocumentedSpecial(name, member) {
-	return !!member?.doc && !member.members && /^__(?!_)\w+(?<!_)__$/.test(name);
+	return !!member?.doc && !member.members && specialName.test(name);
 }
 
 export function resolvePythonPackages(content, packages = {}) {
@@ -211,13 +212,34 @@ function instanceAttributes(init, members, read) {
 	}
 }
 
+// A class may document a hook purely for type checkers. Only read direct
+// declarations under an exact guard with no competing elif or else branch.
+function* statements(node, read, module) {
+	for (let item = node; item; item = item.nextSibling) {
+		if (!module && item.name === 'IfStatement') {
+			const condition = item.firstChild.nextSibling;
+			const body = condition?.nextSibling;
+			if (
+				body?.name === 'Body' &&
+				body.firstChild?.name === ':' &&
+				!body.nextSibling &&
+				['TYPE_CHECKING', 'typing.TYPE_CHECKING'].includes(read(condition))
+			) {
+				for (let child = body.firstChild.nextSibling; child; child = child.nextSibling)
+					yield { item: child, typeOnly: true };
+			}
+		} else yield { item, typeOnly: false };
+	}
+}
+
 function declarations(node, read, depth, owner) {
 	const module = !!owner;
 	const object = { members: new Map(), doc: docstring(node, read) };
 	// Bound class descent by the same dotted-name limit as direct lookups.
 	if (depth >= maxSymbolParts) return object;
-	let init;
-	for (let item = node; item; item = item.nextSibling) {
+	let init, fallbacks, hidden;
+	for (const { item, typeOnly } of statements(node, read, module)) {
+		const members = typeOnly ? (fallbacks ??= new Map()) : object.members;
 		// Libraries often declare lazy public re-exports for type checkers
 		// or guard optional imports. Read only imports in the primary branch.
 		if (
@@ -238,6 +260,7 @@ function declarations(node, read, depth, owner) {
 		}
 		if (item.name === 'AssignStatement' && item.firstChild.name === 'VariableName') {
 			const name = read(item.firstChild);
+			if (typeOnly && !specialName.test(name)) continue;
 			if (name === '__all__' && module) {
 				const list = item.getChild('ArrayExpression') ?? item.getChild('TupleExpression');
 				if (list)
@@ -247,20 +270,26 @@ function declarations(node, read, depth, owner) {
 						.filter((key) => key && identifier.test(key));
 			} else {
 				const field = attribute(name, item, read);
-				if (field) object.members.set(name, field);
+				if (field) members.set(name, field);
+				// Even an undocumented assignment like __hash__ = None
+				// takes precedence over a type-only declaration.
+				else if (!module && !typeOnly && specialName.test(name)) (hidden ??= new Set()).add(name);
 			}
 			continue;
 		}
 		const def = item.name === 'DecoratedStatement' ? item.lastChild : item;
 		if (def?.name !== 'FunctionDefinition' && def?.name !== 'ClassDefinition') continue;
+		if (typeOnly && def.name === 'ClassDefinition') continue;
 		const id = def.getChild('VariableName');
 		const body = def.getChild('Body');
 		if (!body || !id || body.firstChild?.name !== ':') continue;
 		const name = read(id);
+		if (typeOnly && !specialName.test(name)) continue;
 		if (invalidDeclaration(def)) continue;
 		const header = functionHeader(def, body, read);
 		if (header.signature.length > 16384) continue;
-		if (!module && name === '__init__' && def.name === 'FunctionDefinition') init = def;
+		if (!typeOnly && !module && name === '__init__' && def.name === 'FunctionDefinition')
+			init = def;
 		const start = body.firstChild.nextSibling;
 		const child =
 			def.name === 'ClassDefinition'
@@ -268,14 +297,18 @@ function declarations(node, read, depth, owner) {
 				: { doc: docstring(start, read) };
 		// Prefer a property's getter over its setter.
 		if (
-			object.members.has(name) &&
+			members.has(name) &&
 			item.name === 'DecoratedStatement' &&
 			read(item.firstChild).includes('.setter')
 		)
 			continue;
-		object.members.set(name, { ...child, ...header });
+		members.set(name, { ...child, ...header });
 	}
 	if (init) instanceAttributes(init, object.members, read);
+	for (const [name, member] of fallbacks ?? []) {
+		if (!object.members.has(name) && !hidden?.has(name) && isDocumentedSpecial(name, member))
+			object.members.set(name, member);
+	}
 	return object;
 }
 
