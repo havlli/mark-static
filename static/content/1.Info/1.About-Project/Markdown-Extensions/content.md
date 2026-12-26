@@ -169,7 +169,7 @@ class ConnectionError(Exception):
 
 The page keeps the public anchor `acme.Client.connect`. Both `[Connect][acme.Client.connect]` and `[Connect][acme.client.Client.connect]` can link to it.
 
-With multiple wildcard imports, every source must be in the same package and have a literal `__all__` list or tuple. Exactly one source must include the name and declare it directly. The compiler also reads imports in a simple `TYPE_CHECKING` block. With a single wildcard import, the package can explicitly list a public name even if the source omits `__all__`.
+With multiple wildcard imports, every source must be in the same package and have a literal `__all__` list or tuple. Exactly one source must include the name and declare it directly. A tuple without parentheses, such as `__all__ = "Client",`, controls wildcard exports while preserving the source module's own declaration listing. The compiler also reads imports in a simple `TYPE_CHECKING` block. With a single wildcard import, the package can explicitly list a public name even if the source omits `__all__`.
 
 A literal package `__all__` controls which wildcard names are available. If the package omits or computes its list, request a public name directly or select it with `members: [Client]`. A package directive alone does not expand all wildcard imports. The compiler never evaluates Python. If a source is missing, has a computed export list or competes for the same name, use the defining path such as `::: acme.client.Client`.
 

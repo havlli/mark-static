@@ -50,12 +50,14 @@ function readExports(item, read, object) {
 	}
 	// Keep literal names for member selection, but a partial list cannot
 	// establish what a wildcard import excludes.
-	object.exports = new Set();
+	const names = new Set();
+	object.wildcardExports = names;
+	object.exports = list ? names : undefined;
 	object.dynamicExports = false;
 	for (let part = list ? value.firstChild?.nextSibling : value; part; part = part.nextSibling) {
 		if ([',', 'Comment', ')', ']'].includes(part.name)) continue;
 		const key = part.name === 'String' && literal(read(part));
-		if (key && identifier.test(key)) object.exports.add(key);
+		if (key && identifier.test(key)) names.add(key);
 		else object.dynamicExports = true;
 	}
 }
@@ -380,6 +382,9 @@ function parseModule(text, parts, isPackage) {
 	const owner = isPackage ? parts : parts.slice(0, -1);
 	const result = declarations(tree.topNode.firstChild, read, parts.length, owner);
 	result.module = parts;
+	// Bare tuples constrain both ends of a wildcard import. Preserve the
+	// existing declaration listing for modules without wildcard imports.
+	if (result.stars) result.exports = result.wildcardExports;
 	// Bind after reading the entire module, including forward declarations.
 	// References never cause another module to be opened or imported.
 	function qualify(name, relative = false) {
@@ -503,7 +508,7 @@ export function pythonResolver(context, files) {
 			if (!source || source === parent || source.dynamicExports) return;
 			// Only a single source with an explicit parent export can rely on
 			// Python's default public names. Otherwise every list must be known.
-			if (!source.exports && (parent.stars.size > 1 || !parent.exports)) return;
+			if (!source.wildcardExports && (parent.stars.size > 1 || !parent.exports)) return;
 			sources.push(source);
 		}
 		return sources;
@@ -517,7 +522,8 @@ export function pythonResolver(context, files) {
 		if (!wildcards.has(parent)) wildcards.set(parent, wildcardSources(parent));
 		let found;
 		for (const source of wildcards.get(parent) ?? []) {
-			if (source.exports ? !source.exports.has(name) : name.startsWith('_')) continue;
+			if (source.wildcardExports ? !source.wildcardExports.has(name) : name.startsWith('_'))
+				continue;
 			const member = source.members.get(name);
 			if (found || !member || member.alias) return;
 			found = member;

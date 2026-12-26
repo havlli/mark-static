@@ -4679,7 +4679,7 @@ test('literal exports validate selected members and resolve one local wildcard w
 	assert.deepEqual(fixed.html, (await compileDocs(options)).html);
 });
 
-test('bare Python export tuples select members and constrain wildcard sources', async (t) => {
+test('bare export tuples constrain wildcards without hiding existing direct module declarations', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '# ::: tools\n\n## ::: solo',
 		'tools/__init__.py': 'from .api import *\n__all__ = "run", "omitted", "run"',
@@ -4689,7 +4689,12 @@ test('bare Python export tuples select members and constrain wildcard sources', 
 			'def omitted(): pass',
 			'def extra(): pass'
 		].join('\n'),
-		'solo.py': '__all__ = "one",\ndef one(): pass\ndef two(): pass'
+		'solo.py': [
+			'Carrier = Mapping[str, Any]',
+			'__all__ = "one", "Carrier"',
+			'def one(): pass',
+			'class Adapter: pass'
+		].join('\n')
 	});
 	const result = await compileDocs(options);
 	assert.deepEqual(
@@ -4699,7 +4704,8 @@ test('bare Python export tuples select members and constrain wildcard sources', 
 	const page = result.html.get('/');
 	assert.equal(page.match(/id="tools\.run"/g)?.length, 1);
 	assert.match(page, /id="solo.one"/);
-	assert.doesNotMatch(page, /def omitted|tools.extra|solo.two/);
+	assert.match(page, /id="solo.Adapter"/);
+	assert.doesNotMatch(page, /def omitted|tools.extra|solo.Carrier/);
 });
 
 test('computed, mixed and mutated export lists cannot prove a wildcard binding', async (t) => {
