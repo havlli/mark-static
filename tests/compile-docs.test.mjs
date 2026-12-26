@@ -4192,6 +4192,32 @@ test('an unclosed source fence reports swallowed API blocks but never reads thei
 	assert.match(fixed.html.get('/'), /Do not expand/);
 });
 
+test('saved API snapshots need their own visible content beyond a heading', async (t) => {
+	const raw = '## ::: sdk.run';
+	const options = await fixture(t, { 'index.md': '# Guide\n\nSurrounding text.\n\n' + raw });
+	const compile = (text) =>
+		compileDocs({
+			...options,
+			config: { generatedDocs: { 'index.md': { apiReferences: { [raw]: text } } } }
+		});
+	for (const text of [
+		'## sdk.run',
+		'### ::: sdk.run\n\nUnrendered.',
+		'<!-- unavailable -->',
+		'<h2>::: sdk.run</h2>\n\nOther text.'
+	]) {
+		const result = await compile(text);
+		assert.deepEqual(result.contentIssues, [
+			{ source: 'index.md', kind: 'api-reference', target: 'sdk.run', occurrences: 1 }
+		]);
+	}
+	const rendered = await compile(
+		'## sdk.run\n\n~~~python\ndef run(): ...\n~~~\n\n~~~md\n## ::: sdk.example\n~~~'
+	);
+	assert.deepEqual([...rendered.errors, ...rendered.warnings], []);
+	assert.match(rendered.html.get('/'), /::: sdk.example/);
+});
+
 test('Python API references render exported declarations, searchable methods and safe docstrings', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '::: tools\n    options:\n        members: [Client, open_file, FIRST]',

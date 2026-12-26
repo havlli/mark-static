@@ -499,6 +499,24 @@ function inspectArticle(document) {
 	return { visible, templateCalls, imports, apiDirectives };
 }
 
+// Check each generated replacement in isolation. Unrelated text elsewhere
+// on the page cannot turn a heading, comment or stripped script into an API.
+// No file includes or source lookups run during this check.
+export function hasApiContent(markdown) {
+	const parser = new Marked({ extensions: [docsBlock] });
+	const tokens = parser.lexer(markdown);
+	let unexpanded = false;
+	parser.walkTokens(tokens, (token) => {
+		if (token.type === 'heading' || token.type === 'paragraph') {
+			if (apiDirective(token.raw)) unexpanded = true;
+		}
+	});
+	if (unexpanded) return false;
+	const document = parseDocument(sanitizeRenderedMarkdown(parser.parser(tokens)));
+	if (inspectArticle(document).apiDirectives.length) return false;
+	return indexSections(document).sections.some(({ text, code }) => text || code);
+}
+
 // Index the sanitized DOM so code samples and stripped tags cannot satisfy links.
 // The compiler needs all destinations before it can rewrite the first link.
 export async function prepareMarkdown(body, allowAlias = () => true, includes, apiSymbols) {

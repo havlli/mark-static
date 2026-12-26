@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { URL } from 'node:url';
 import { Marked } from 'marked';
+import { hasApiContent } from '../src/lib/markdown/render-content.js';
 import {
 	collectionName,
 	generatedMarkers,
@@ -62,7 +63,6 @@ function extract(body, published, marker, symbol) {
 			.replace(/^\n+|\n+$/g, '');
 	}
 	if (!value.trim() || generatedMarkers(value).length) return;
-	if (symbol && /^ *(?:#{1,6}[ \t]*)?:::[ \t]*[a-zA-Z_]\w*(?:\.\w+)*[ \t]*$/m.test(value)) return;
 	if (marker === '@VERSION@' && !/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(value)) return;
 	return value;
 }
@@ -81,7 +81,9 @@ async function mirrorBlocks(root, source, body, markers, notes, symbols) {
 	const published = copy.content.replaceAll('\r\n', '\n');
 	for (const marker of [...markers, ...symbols.keys()]) {
 		const value = extract(body, published, marker, symbols.get(marker));
-		if (value) blocks[marker] = value;
+		if (value && symbols.has(marker) && !hasApiContent(value))
+			notes.add(source + ': expected rendered API content for ' + symbols.get(marker) + '.');
+		else if (value) blocks[marker] = value;
 		else
 			notes.add(
 				source +

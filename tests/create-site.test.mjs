@@ -2844,11 +2844,15 @@ test('generated API recovery declines unexpanded, draft, mismatched and ambiguou
 		'docs/four.md': '# Four\n\n::: foo.four\n\n::: foo.four',
 		'published/four.md': '# Four\n\n## foo.four',
 		'docs/five.md': '::: foo.five',
-		'published/five.md': '~~~md\n# foo.five\n~~~'
+		'published/five.md': '~~~md\n# foo.five\n~~~',
+		'docs/six.md': '# ::: foo.six',
+		'published/six.md': '# foo.six\n\n<!-- stub -->\n\n<script>stripped()</script>',
+		'docs/seven.md': '# Seven\n\n## ::: foo.seven',
+		'published/seven.md': '# Seven\n\n## foo.seven\n\n### Heading only'
 	});
 	const r = await inspect('--generated-docs', 'published');
 	assert.deepEqual(r.generatedRepairs, []);
-	assert.equal(r.contentIssues.length, 5);
+	assert.equal(r.contentIssues.length, 7);
 	assert.equal(r.config.generatedDocs, undefined);
 });
 

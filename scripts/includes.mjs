@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { blocks } from '../src/lib/markdown/blocks.js';
 import { parseMarkdown } from '../src/lib/markdown/metadata.js';
+import { hasApiContent } from '../src/lib/markdown/render-content.js';
 import { pythonResolver } from './python-api.mjs';
 import { fencedApiReferences, readApiReference, renderApiReference } from './api-references.mjs';
 import { absent, isPublicPath, publicEntry, resolveDirectory } from './content-paths.mjs';
@@ -273,7 +274,7 @@ export function fileIncludes(context, source, body) {
 						// Only replace live directives with exactly the reviewed settings.
 						// A literal example or a newly included partial cannot consume a snapshot.
 						const text = !ref.nested && snapshots?.[ref.raw];
-						if (typeof text === 'string' && text.trim()) {
+						if (typeof text === 'string' && hasApiContent(text)) {
 							inSnapshot = true;
 							const tokens = blocks(this.lexer, text + '\n');
 							inSnapshot = false;
