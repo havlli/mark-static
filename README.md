@@ -173,7 +173,9 @@ For mkdocstrings blocks such as `::: acme.Client` or `## ::: acme.Client`, run `
 
 Use one to six leading hashes to set the API heading level. For example, `## ::: acme` renders the package at level two and its public declarations at level three. The hashes take precedence over `heading_level`. Indent the options by four spaces as usual.
 
-The compiler reads local Python declarations without running Python or installing the documented package. It extracts signatures, docstrings, declared members and explicit re-exports within a package. Qualified names such as `#acme.Client.connect` work as fragment targets. See [Python API directives](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#python-api-directives) for member selection and limits.
+The compiler reads local Python declarations without running Python or installing the documented package. It extracts signatures, docstrings, declared members and named re-exports within a package. Qualified names such as `#acme.Client.connect` work as fragment targets. See [Python API directives](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#python-api-directives) for member selection and limits.
+
+You can keep a public name such as `::: pydantic.BaseModel` when a package uses several `from … import *` statements. Mark Static checks each local source's literal `__all__` list and follows the one module that exports and defines the name. If the sources are ambiguous, use the defining path, such as `::: pydantic.main.BaseModel`. See [Wildcard re-exports](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#wildcard-re-exports).
 
 Public nested classes expand automatically. If `Client` defines an `Options` class, `::: acme.Client` includes its fields and methods. Use `::: acme.Client.Options` to document just the nested class or `::: acme.Client.Options.timeout` for one field.
 

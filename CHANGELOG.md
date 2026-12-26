@@ -4,12 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Resolve public Python API names across multiple local wildcard imports when exactly one source exports and declares the name. Recognize unparenthesized `__all__` tuples and refresh references when another source starts exporting the same name.
 - Include documented Python special methods and attributes in class references, summaries, links and search. Recover type-only signatures from simple `TYPE_CHECKING` blocks when a class has no matching runtime declaration.
 - Expand public nested Python classes and their members in API documentation. Target a nested class, method or field directly and link to it through the outer class's public name.
 - Discover annotated or documented instance attributes in Python constructors. Include them in API pages, search, summaries and cross-references while keeping assigned values out of the rendered reference.
 - Discover Python namespace packages under `src/` and projects in `packages/` workspaces. Expand public submodules recursively with `show_submodules: true`, including linked module summaries, callable methods and live updates.
 - Recover project documents such as README, changelog and license files from PyMdown snippets. Keep relative images, track preview edits and export referenced documents with the standalone site.
-- Render heading-level mkdocstrings directives such as `## ::: acme.Client`. Preserve the requested depth in navigation and search, and resolve declared exports from a single local wildcard import.
+- Render heading-level mkdocstrings directives such as `## ::: acme.Client`. Preserve the requested depth in navigation and search.
 - Check API coverage during import, preview and builds. Report missing exports, unsupported member options, visible directives and possible directives inside unclosed code fences. Reject generated replacements that contain only headings or hidden content.
 - Link Python API symbols in Markdown guides, docstrings, signatures and member summaries. Resolve links against published anchors in the current version and language, and refresh them when a target moves or disappears.
 - Detect mkdocstrings API directives and render Python signatures, docstrings and selected members from local source or matching generated Markdown. Review `apiRepairs` during import and catch unresolved symbols in preview, checks and strict builds.

@@ -140,9 +140,38 @@ Use a mkdocstrings block to document a Python module, class, function, method or
 
 The example renders the class at level two and the two methods at level three in the requested order. Readers can search their signatures and descriptions. Use one to six hashes to set the root level. They override `heading_level` in the options. Children stop at level six. A plain block such as `::: acme.Client` also works with `heading_level`. Use `show_root_heading: false` to hide the root heading while keeping its anchor.
 
-Use `members: false` to omit children. A module uses literal `__all__` exports when available. Otherwise the compiler lists public declarations. Literal constructor filters such as `filters: ["__init__"]` also work. When a package names an export in `__all__` and has a single local wildcard import, the compiler can follow a direct declaration in that module. It skips competing wildcard sources and external packages.
+Use `members: false` to omit children. A module uses literal `__all__` exports when available. Otherwise the compiler lists public declarations. Literal constructor filters such as `filters: ["__init__"]` also work.
 
 Run `npx mark-static import ./docs --json` to review `pythonPackages` and `apiRepairs`. For a copied folder, add `--repository ../upstream` to use a matching local checkout. To set the package location yourself, add `pythonPackages: { acme: '../src/acme' }` to your config. Paths start at the Markdown root.
+
+### Wildcard re-exports
+
+Use the public name in your directive even when the class lives in a submodule. For example, `::: acme.Client` resolves to the class in `acme/client.py` with these files.
+
+```python
+# acme/__init__.py
+from .client import *
+from .errors import *
+
+# acme/client.py
+__all__ = "Client",
+
+class Client:
+    def connect(self):
+        """Connect to the service."""
+
+# acme/errors.py
+__all__ = ["ConnectionError"]
+
+class ConnectionError(Exception):
+    pass
+```
+
+The page keeps the public anchor `acme.Client.connect`. Both `[Connect][acme.Client.connect]` and `[Connect][acme.client.Client.connect]` can link to it.
+
+With multiple wildcard imports, every source must be in the same package and have a literal `__all__` list or tuple. Exactly one source must include the name and declare it directly. The compiler also reads imports in a simple `TYPE_CHECKING` block. With a single wildcard import, the package can explicitly list a public name even if the source omits `__all__`.
+
+A literal package `__all__` controls which wildcard names are available. If the package omits or computes its list, request a public name directly or select it with `members: [Client]`. A package directive alone does not expand all wildcard imports. The compiler never evaluates Python. If a source is missing, has a computed export list or competes for the same name, use the defining path such as `::: acme.client.Client`.
 
 ### Document nested classes
 
