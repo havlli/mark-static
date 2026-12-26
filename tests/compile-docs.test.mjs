@@ -5029,6 +5029,167 @@ test('Python summaries and structured docstrings link published members, modules
 	assert.doesNotMatch(home, /href="#tools.DEFAULT"|_hidden|private|tools.unknown/);
 });
 
+test('nested Python classes expand their own members under the public name', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Guide\n\n[fields][api.Form.Meta.fields] [method][api.schema.Schema.Meta.as_dict]',
+		'api.md': '## ::: api\n    options:\n        summary: { classes: true, attributes: true }',
+		'api/__init__.py': 'from .schema import Schema as Form\n__all__ = ["Form"]',
+		'api/schema.py': [
+			'class Schema:',
+			'    @dataclass',
+			'    class Meta:',
+			'        """Options for [this schema][Schema]."""',
+			'        fields: list[str] = load("private-default")',
+			'        """Fields to include."""',
+			'        def __init__(self):',
+			'            self.enabled: bool = True',
+			'        @property',
+			'        def size(self) -> int: pass',
+			'        def as_dict(self) -> dict[str, str]:',
+			'            """Export these options."""',
+			'            class Local:',
+			'                hidden: str',
+			'        class _Private:',
+			'            secret: str',
+			'        if DEBUG:',
+			'            class Debug: pass',
+			'    def create(self, options: Schema.Meta): pass'
+		].join('\n')
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	const api = result.html.get('/content/api');
+	assert.match(api, /<h4 id="api.Form.Meta"><code>Meta<\/code>/);
+	assert.match(api, /<h5 id="api.Form.Meta.fields">/);
+	assert.match(api, /id="api.Form.Meta.enabled"/);
+	assert.match(api, /def size\(self\) -&gt; int/);
+	assert.match(api, /href="#api.Form">this schema/);
+	assert.match(api, /href="#api.Form.Meta"><code>Meta<\/code>/);
+	assert.match(api, /href="#api.Form.Meta.fields"><code>fields<\/code>/);
+	assert.match(api, /options: <a href="#api.Form.Meta">Schema.Meta<\/a>/);
+	assert.doesNotMatch(api, /href="#api.Form.Meta.as_dict"|api.Form.fields|id="api.schema/);
+	assert.match(result.html.get('/'), /href="\/manual\/content\/api#api.Form.Meta.fields"/);
+	assert.match(result.html.get('/'), /href="\/manual\/content\/api#api.Form.Meta.as_dict"/);
+	const entries = result.manifest.searchIndex.find(
+		(page) => page.route === '/content/api'
+	).sections;
+	const fields = entries.filter((entry) => entry.id === 'api.Form.Meta.fields');
+	assert.equal(fields.length, 1);
+	assert.equal(fields[0].code, 'fields: list[str]');
+	assert.equal(fields[0].text, 'Fields to include.');
+	assert.doesNotMatch(api + JSON.stringify(entries), /private-default|_Private|secret|Local|Debug/);
+});
+
+test('nested Python directives resolve deep re-exports and select members at the requested level', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '::: kit.Client.Options\n    options:\n        members: [Flags, label]',
+		'method.md': '::: kit.Client.Options.Flags.check',
+		'field.md': '::: kit.impl.Service.Options.Flags.mode',
+		'filtered.md': '::: kit.Client.Options\n    options:\n        filters: ["^label$"]',
+		'hidden.md': '::: kit.Client.Options\n    options:\n        members: false',
+		'kit/__init__.py': 'from .impl import Service as Client',
+		'kit/impl.py': [
+			'class Service:',
+			'    class Options:',
+			'        label: str',
+			'        other: str',
+			'        class Flags:',
+			'            mode: int',
+			'            def check(self):',
+			'                """Check flags."""',
+			'    class Other:',
+			'        class Flags:',
+			'            mode: bool'
+		].join('\n')
+	});
+	const { html, errors, warnings } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	assert.match(html.get('/'), /Options.Flags.mode[\s\S]*Options.label/);
+	assert.doesNotMatch(html.get('/'), /other|mode: bool/);
+	assert.match(html.get('/content/method'), /<h1 id="kit.Client.Options.Flags.check">/);
+	assert.match(html.get('/content/method'), /Check flags/);
+	assert.doesNotMatch(html.get('/content/method'), /mode: int/);
+	assert.match(html.get('/content/field'), /mode: int/);
+	assert.match(html.get('/content/filtered'), /Options.label/);
+	assert.doesNotMatch(html.get('/content/filtered'), /Flags|other/);
+	assert.doesNotMatch(html.get('/content/hidden'), /Flags|label|other/);
+});
+
+test('nested Python type links respect enclosing declarations and module bindings', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '::: lib',
+		'lib.py': [
+			'class Base: pass',
+			'class Parent(Base):',
+			'    """See [nested][Options.kind]."""',
+			'    def build(self, base: Base) -> "Options": pass',
+			'    class Base: pass',
+			'    class Options(Base):',
+			'        kind: str',
+			'        def copy(self) -> "Parent.Options": pass',
+			'class Other:',
+			'    def run(self, arg: Base) -> Options: pass'
+		].join('\n')
+	});
+	const { html, warnings } = await compileDocs(options);
+	assert.deepEqual(warnings, []);
+	const page = html.get('/');
+	assert.match(page, /class Parent\(<a href="#lib.Base">Base<\/a>\)/);
+	assert.match(page, /class Options\(<a href="#lib.Parent.Base">Base<\/a>\)/);
+	assert.match(page, /href="#lib.Parent.Options.kind">nested/);
+	assert.match(page, /base: <a href="#lib.Parent.Base">Base<\/a>/);
+	assert.match(page, /&quot;<a href="#lib.Parent.Options">Options<\/a>&quot;/);
+	assert.match(page, /href="#lib.Parent.Options">Parent.Options/);
+	assert.match(page, /arg: <a href="#lib.Base">Base<\/a>\) -&gt; Options/);
+});
+
+test('nested Python lookups track module precedence, ambiguity and missing members on edits', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n::: pkg.Outer.Inner\n    options:\n        members: [run]',
+		'pkg/__init__.py': 'class Outer:\n    class Inner:\n        def run(self): """Nested method."""'
+	});
+	const compile = createDocsCompiler(options);
+	const original = await compile();
+	assert.match(original.html.get('/'), /Nested method/);
+	const dir = path.join(options.rootDir, 'docs/pkg/Outer');
+	const file = dir + '.py';
+	await fs.writeFile(file, 'class Inner:\n    def run(self): """Module method."""');
+	const changed = await compile([file]);
+	assert.match(changed.html.get('/'), /Module method/);
+	assert.doesNotMatch(changed.html.get('/'), /Nested method/);
+	await fs.writeFile(file, 'class Inner: pass');
+	const missing = await compile([file]);
+	assert.equal(missing.contentIssues[0].target, 'pkg.Outer.Inner.run');
+	await fs.mkdir(dir);
+	const init = path.join(dir, '__init__.py');
+	await fs.writeFile(init, 'class Inner: pass');
+	const ambiguous = await compile([init]);
+	assert.equal(ambiguous.contentIssues[0].target, 'pkg.Outer.Inner');
+	assert.doesNotMatch(ambiguous.html.get('/'), /Nested method/);
+	await fs.unlink(file);
+	await fs.unlink(init);
+	assert.deepEqual((await compile([file, init])).html, original.html);
+});
+
+test('nested Python class discovery bounds recursive expansion and keeps sibling declarations', async (t) => {
+	const classes = Array.from({ length: 28 }, (_, i) => ' '.repeat(i) + 'class C' + i + ':');
+	const limit = 'demo.' + Array.from({ length: 23 }, (_, i) => 'C' + i).join('.');
+	const options = await fixture(t, {
+		'index.md': '# ::: demo',
+		'direct.md': '# Guide\n\n::: ' + limit + '.C23',
+		'demo.py': [...classes, ' '.repeat(classes.length) + 'pass', 'class Sibling: pass'].join('\n')
+	});
+	const { html, contentIssues } = await compileDocs(options);
+	assert.ok(html.get('/').includes('<h6 id="' + limit + '">'));
+	assert.doesNotMatch(html.get('/'), /C23/);
+	assert.match(html.get('/'), /id="demo.Sibling"/);
+	assert.deepEqual(
+		contentIssues.map((issue) => issue.target),
+		[limit + '.C23']
+	);
+});
+
 test('Python instance attributes support re-exports, summaries, type links and search', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '# Guide\n\n[items][pkg.Client.items] [label][pkg.client.Session.label]',

@@ -5,6 +5,7 @@ import { parser } from '@lezer/python';
 import { publicEntry, resolveDirectory } from './content-paths.mjs';
 
 const identifier = /^[a-zA-Z_]\w*$/;
+const maxSymbolParts = 24;
 
 export function resolvePythonPackages(content, packages = {}) {
 	if (!packages || typeof packages !== 'object' || Array.isArray(packages))
@@ -204,9 +205,11 @@ function instanceAttributes(init, members, read) {
 	}
 }
 
-function declarations(node, read, owner) {
+function declarations(node, read, depth, owner) {
 	const module = !!owner;
 	const object = { members: new Map(), doc: docstring(node, read) };
+	// Bound class descent by the same dotted-name limit as direct lookups.
+	if (depth >= maxSymbolParts) return object;
 	let init;
 	for (let item = node; item; item = item.nextSibling) {
 		// Libraries often declare lazy public re-exports for type checkers
@@ -254,8 +257,8 @@ function declarations(node, read, owner) {
 		if (!module && name === '__init__' && def.name === 'FunctionDefinition') init = def;
 		const start = body.firstChild.nextSibling;
 		const child =
-			def.name === 'ClassDefinition' && module
-				? declarations(start, read)
+			def.name === 'ClassDefinition'
+				? declarations(start, read, depth + 1)
 				: { doc: docstring(start, read) };
 		// Prefer a property's getter over its setter.
 		if (
@@ -274,7 +277,7 @@ function parseModule(text, parts, isPackage) {
 	const read = (node) => text.slice(node.from, node.to);
 	const tree = parser.parse(text);
 	const owner = isPackage ? parts : parts.slice(0, -1);
-	const result = declarations(tree.topNode.firstChild, read, owner);
+	const result = declarations(tree.topNode.firstChild, read, parts.length, owner);
 	result.module = parts;
 	// Bind after reading the entire module, including forward declarations.
 	// References never cause another module to be opened or imported.
@@ -288,11 +291,22 @@ function parseModule(text, parts, isPackage) {
 		// module even without a runtime import. Never search by basename.
 		if (relative && tail.length && owner.length) return [...owner, name].join('.');
 	}
-	function bind(value, qualified) {
+	function bind(value, qualified, scope = qualify) {
 		value.qualified = qualified;
-		value.qualify = qualify;
-		for (const [name, child] of value.members ?? [])
-			if (!child.alias) bind(child, qualified + '.' + name);
+		// Class bases use the enclosing scope. The class docstring and its
+		// members can also refer to a nested class by its local name.
+		value.qualifySignature = scope;
+		value.qualify = scope;
+		if (!value.members) return;
+		if (!value.module) {
+			value.qualify = (name, relative) => {
+				const head = name.split('.', 1)[0];
+				if (value.members.get(head)?.members) return qualified + '.' + name;
+				return scope(name, relative);
+			};
+		}
+		for (const [name, child] of value.members)
+			if (!child.alias) bind(child, qualified + '.' + name, value.qualify);
 	}
 	bind(result, parts.join('.'));
 	return result;
@@ -357,7 +371,10 @@ export function pythonResolver(context, files) {
 			const entry = publicEntry(root, file);
 			if (entry?.isFile() && exact(root, file)) found.push({ file, absolute, size: entry.size });
 		}
-		if (found.length !== 1) return;
+		// Only an absent module permits trying a shorter prefix. An ambiguous
+		// or unreadable module must not resolve to a same-named class.
+		if (!found.length) return null;
+		if (found.length > 1) return;
 		const { file, absolute, size } = found[0];
 		const input = files.get(absolute);
 		if (!input.included) bytes += size;
@@ -378,15 +395,17 @@ export function pythonResolver(context, files) {
 	function resolve(parts, depth = 0) {
 		if (
 			depth > 12 ||
-			parts.length > 24 ||
+			parts.length > maxSymbolParts ||
 			!parts.every((part) => part.length <= 240 && identifier.test(part)) ||
 			parts.join('.').length > 768
 		)
 			return;
-		// A name can be a module, a class or a method on a class.
-		for (let i = parts.length; i >= Math.max(1, parts.length - 2); i--) {
+		// Prefer the longest module prefix, then follow the remaining names
+		// through declared classes and their members.
+		for (let i = parts.length; i >= 1; i--) {
 			let value = load(parts.slice(0, i));
-			if (!value) continue;
+			if (value === null) continue;
+			if (!value) return;
 			for (let j = i; j < parts.length; j++) {
 				const name = parts[j];
 				let member = value.members?.get(name);

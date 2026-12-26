@@ -204,7 +204,7 @@ function signatureHtml(value, api) {
 	let html = '';
 	let start = 0;
 	for (const { from, to, name } of types) {
-		const symbol = value.qualify(name);
+		const symbol = value.qualifySignature(name);
 		if (!symbol) continue;
 		html += escapeHtml(signature.slice(start, from)) + api.link(symbol, escapeHtml(name));
 		start = to;
