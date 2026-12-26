@@ -7,6 +7,14 @@ import { publicEntry, resolveDirectory } from './content-paths.mjs';
 const identifier = /^[a-zA-Z_]\w*$/;
 const maxSymbolParts = 24;
 
+function validSymbol(parts) {
+	return (
+		parts.length <= maxSymbolParts &&
+		parts.every((part) => part.length <= 240 && identifier.test(part)) &&
+		parts.join('.').length <= 768
+	);
+}
+
 // Require a nonempty name between exactly two leading and trailing underscores.
 const specialName = /^__(?!_)\w+(?<!_)__$/;
 
@@ -87,7 +95,7 @@ function imports(node, read, owner, object) {
 	const base = dots ? owner.slice(0, owner.length - dots.length + 1) : [];
 	if (rest) base.push(...rest.split('.'));
 	if (keyword.nextSibling?.name === '*') {
-		(object.stars ??= []).push(base);
+		(object.stars ??= new Map()).set(base.join('.'), base);
 		return;
 	}
 	for (let part = keyword.nextSibling; part; part = part.nextSibling) {
@@ -267,8 +275,8 @@ function declarations(node, read, depth, owner) {
 		if (
 			module &&
 			((item.name === 'IfStatement' &&
-				item.firstChild.nextSibling?.name === 'VariableName' &&
-				read(item.firstChild.nextSibling) === 'TYPE_CHECKING') ||
+				item.firstChild.nextSibling &&
+				['TYPE_CHECKING', 'typing.TYPE_CHECKING'].includes(read(item.firstChild.nextSibling))) ||
 				(item.name === 'TryStatement' &&
 					item.getChild('VariableName') &&
 					read(item.getChild('VariableName')) === 'ImportError'))
@@ -456,14 +464,39 @@ export function pythonResolver(context, files) {
 		return pythonModules.get(key);
 	}
 
+	// Load exact modules only. Resolving a missing source as another wildcard
+	// or alias would turn a single lookup into a recursive package search.
+	function wildcardSources(parent) {
+		const sources = [];
+		for (const parts of parent.stars.values()) {
+			if (parts.length < 2 || parts[0] !== parent.module[0] || !validSymbol(parts)) return;
+			const source = load(parts);
+			if (!source || source === parent || source.dynamicExports) return;
+			// Only a single source with an explicit parent export can rely on
+			// Python's default public names. Otherwise every list must be known.
+			if (!source.exports && (parent.stars.size > 1 || !parent.exports)) return;
+			sources.push(source);
+		}
+		return sources;
+	}
+
+	// Cache per reader so every page tracks even the non-matching sources.
+	const wildcards = new Map();
+	function wildcardMember(parent, name) {
+		if (parent.exports ? !parent.exports.has(name) : name.startsWith('_')) return;
+		if (!wildcards.has(parent)) wildcards.set(parent, wildcardSources(parent));
+		let found;
+		for (const source of wildcards.get(parent) ?? []) {
+			if (source.exports ? !source.exports.has(name) : name.startsWith('_')) continue;
+			const member = source.members.get(name);
+			if (found || !member || member.alias) return;
+			found = member;
+		}
+		return found;
+	}
+
 	function resolve(parts, depth = 0) {
-		if (
-			depth > 12 ||
-			parts.length > maxSymbolParts ||
-			!parts.every((part) => part.length <= 240 && identifier.test(part)) ||
-			parts.join('.').length > 768
-		)
-			return;
+		if (depth > 12 || !validSymbol(parts)) return;
 		// Prefer the longest module prefix, then follow the remaining names
 		// through declared classes and their members.
 		for (let i = parts.length; i >= 1; i--) {
@@ -473,22 +506,7 @@ export function pythonResolver(context, files) {
 			for (let j = i; j < parts.length; j++) {
 				const name = parts[j];
 				let member = value.members?.get(name);
-				// A lazy package may declare its public names in __all__ and
-				// type-check them against one local wildcard import. Only take
-				// named, direct declarations that module actually exports.
-				if (!member && value.stars?.length === 1 && value.exports?.has(name)) {
-					const [source] = value.stars;
-					if (source[0] !== parts[0] || source.length < 2) return;
-					const from = resolve(source, depth + 1);
-					if (
-						!from?.module ||
-						from.dynamicExports ||
-						!(from.exports?.has(name) ?? !name.startsWith('_'))
-					)
-						return;
-					member = from.members.get(name);
-					if (member?.alias) return;
-				}
+				if (!member && value.stars) member = wildcardMember(value, name);
 				value = member;
 				if (!value) return;
 				if (value.alias) {

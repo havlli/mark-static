@@ -4727,6 +4727,147 @@ test('computed, mixed and mutated export lists cannot prove a wildcard binding',
 	assert.doesNotMatch(result.html.get('/'), /def run/);
 });
 
+test('wildcards resolve unique public declarations from local export lists and retain source links', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n[Public][sdk.Client.open] [Source][sdk.main.Client.open]',
+		'api.md': '## ::: sdk\n    options:\n        summary: true',
+		'sdk/__init__.py': [
+			'if TYPE_CHECKING:',
+			'    from .main import *',
+			'    from sdk.helpers import *',
+			'__all__ = ("Client", "start", "local", "manual")',
+			'def local(): """Local definition."""',
+			'from .custom import manual'
+		].join('\n'),
+		'sdk/main.py': [
+			'raise RuntimeError("never executed")',
+			'__all__ = "Client", "other", "local", "manual"',
+			'class Client:',
+			'    def open(self) -> Client: """Open a client."""',
+			'def other(): pass',
+			'def local(): """Shadowed."""',
+			'def manual(): """Shadowed."""'
+		].join('\n'),
+		'sdk/helpers/__init__.py': [
+			'__all__: list[str] = [ # exported helpers',
+			'    "start",',
+			']',
+			'def start(): pass',
+			'class Client: """Not exported."""'
+		].join('\n'),
+		'sdk/custom.py': 'def manual(): """Explicit import."""'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	const page = result.html.get('/content/api');
+	assert.match(page, /id="sdk.Client.open"/);
+	assert.match(page, /href="#sdk.Client">Client/);
+	assert.match(page, /href="#sdk.start"><code>start/);
+	assert.match(page, /Local definition/);
+	assert.match(page, /Explicit import/);
+	assert.doesNotMatch(page, /Shadowed|Not exported|never executed|sdk.other/);
+	assert.equal(
+		result.html.get('/').match(/href="\/manual\/content\/api#sdk.Client.open"/g)?.length,
+		2
+	);
+	assert.match(JSON.stringify(result.manifest.searchIndex), /Open a client/);
+});
+
+test('named wildcard lookups work without a literal package export list', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# ::: library.forms.Form.save',
+			'## ::: db.Document',
+			'## ::: db\n    options:\n        members: [load]',
+			'## ::: single.Model'
+		].join('\n\n'),
+		'library/forms/__init__.py': 'from library.forms.core import *\nfrom .widgets import *',
+		'library/forms/core.py': '__all__ = ("Form",)\nclass Form:\n    def save(self): pass',
+		'library/forms/widgets.py': '__all__ = []\nclass Form: pass',
+		'db/__init__.py': [
+			'from .models import *',
+			'from db.utils import *',
+			'__all__ = list(models.__all__) + list(utils.__all__)'
+		].join('\n'),
+		'db/models.py': '__all__ = ["Document"]\nclass Document: pass',
+		'db/utils.py': '__all__ = ["load"]\ndef load(): pass',
+		'single/__init__.py': 'if typing.TYPE_CHECKING:\n    from .main import *',
+		'single/main.py': '__all__ = "Model",\nclass Model: pass'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	for (const name of ['library.forms.Form.save', 'db.Document', 'db.load', 'single.Model'])
+		assert.ok(result.html.get('/').includes('id="' + name + '"'));
+});
+
+test('wildcard lookups refuse competing, incomplete and unsafe sources', async (t) => {
+	const inputs = {
+		duplicate: '__all__ = ["Thing"]\nclass Thing: pass',
+		undeclared: '__all__ = ["Thing"]',
+		unknown: 'class Other: pass',
+		computed: '__all__ = dynamic()',
+		partial: '__all__ = ["Other", *rest]',
+		alias: '__all__ = ["Thing"]\nfrom .a import Thing',
+		cycle: '__all__ = ["Thing"]\nfrom . import *',
+		missing: null,
+		external: null,
+		ambiguous: '__all__ = []',
+		symlink: null
+	};
+	const files = {
+		'index.md': Object.keys(inputs)
+			.map((pkg) => '## ::: ' + pkg + '.Thing')
+			.join('\n\n'),
+		'ambiguous/b/__init__.py': '__all__ = []',
+		'other/b.py': '__all__ = []'
+	};
+	for (const [pkg, source] of Object.entries(inputs)) {
+		const second = pkg === 'external' ? 'other.b' : '.b';
+		files[pkg + '/__init__.py'] =
+			'from .a import *\nfrom ' + second + ' import *\n__all__ = ["Thing"]';
+		files[pkg + '/a.py'] = '__all__ = ["Thing"]\nclass Thing: """Do not render."""';
+		if (source) files[pkg + '/b.py'] = source;
+	}
+	const options = await fixture(t, files);
+	await fs.symlink('../other/b.py', path.join(options.rootDir, 'docs/symlink/b.py'));
+	const result = await compileDocs(options);
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		Object.keys(inputs).map((pkg) => pkg + '.Thing')
+	);
+	assert.doesNotMatch(result.html.get('/'), /Do not render/);
+});
+
+test('edits to any wildcard source update API pages, warnings and links', async (t) => {
+	const second = '__all__ = []\nclass Client: pass';
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n[Run][pkg.Client.run]',
+		'api.md': '::: pkg.Client',
+		'method.md': '::: pkg.Client.stop',
+		'pkg/__init__.py': 'from .a import *\nfrom .b import *',
+		'pkg/a.py':
+			'__all__ = ["Client"]\nclass Client:\n    def run(self): pass\n    def stop(self): pass',
+		'pkg/b.py': second
+	});
+	const compile = createDocsCompiler(options);
+	const file = path.join(options.rootDir, 'docs/pkg/b.py');
+	const initial = await compile();
+	assert.deepEqual(initial.warnings, []);
+	assert.match(initial.html.get('/'), /href="\/manual\/content\/api#pkg.Client.run"/);
+	await fs.writeFile(file, second.replace('[]', '["Client"]'));
+	const ambiguous = await compile([file]);
+	assert.deepEqual(
+		ambiguous.contentIssues.map((i) => i.target),
+		['pkg.Client', 'pkg.Client.stop']
+	);
+	assert.doesNotMatch(ambiguous.html.get('/'), /href=/);
+	assert.deepEqual(ambiguous.html, (await compileDocs(options)).html);
+	await fs.unlink(file);
+	assert.deepEqual((await compile([file])).contentIssues, ambiguous.contentIssues);
+	await fs.writeFile(file, second);
+	assert.deepEqual((await compile([file])).html, initial.html);
+});
+
 test('export checks respect filters and never guess between wildcard sources or follow external stars', async (t) => {
 	const options = await fixture(t, {
 		'index.md': [
