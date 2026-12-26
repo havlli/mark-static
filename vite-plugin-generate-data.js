@@ -10,7 +10,7 @@ import {
 } from './scripts/compile-docs.mjs';
 import { manifestModule } from './scripts/generate-content.mjs';
 import { resolvePythonPackages } from './scripts/python-api.mjs';
-import { resolveIncludeRoots } from './scripts/includes.mjs';
+import { resolveIncludeRoots, resolveRepositoryIncludes } from './scripts/includes.mjs';
 import { redirectHtml } from './scripts/redirects.mjs';
 
 const contentId = 'virtual:mark-static/content';
@@ -221,6 +221,9 @@ export const unresolved = new Map(${JSON.stringify([...unresolved])});`
 			const staticRoot = path.join(rootDir, 'static');
 			const roots = [contentRoot, staticRoot];
 			roots.push(...resolveIncludeRoots(contentRoot, config.includeRoots).values());
+			const documents = resolveRepositoryIncludes(contentRoot, config.repositoryIncludes);
+			if (documents)
+				for (const file of documents.files) roots.push(path.join(documents.root, file));
 			roots.push(...resolvePythonPackages(contentRoot, config.pythonPackages).values());
 			const imageRoot = resolveImageRoot(contentRoot, config.imageRoot);
 			if (imageRoot) roots.push(imageRoot);

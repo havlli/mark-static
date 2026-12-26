@@ -136,6 +136,7 @@ export async function loadProject(values, directory) {
 			repositoryLinks: config.repositoryLinks,
 			imageRoot: config.imageRoot,
 			includeRoots: config.includeRoots,
+			repositoryIncludes: config.repositoryIncludes,
 			pythonPackages: config.pythonPackages,
 			versions: config.versions,
 			locales: config.locales,

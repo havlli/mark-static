@@ -3595,6 +3595,88 @@ test('includes expand recursively, index visible sections and invalidate only af
 	assert.match((await compile([file])).html.get('/'), /restored/);
 });
 
+test('repository snippets keep wrapper headings, sections, fences and incremental search in sync', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '--8<-- "README.md"\n\n[Changes](changelog.md#latest)',
+		'changelog.md': '--8<-- "CHANGELOG.md:release"',
+		'../README.md': '# Public manual\n\n~~~text\n--8<-- "LICENSE:1:1"\n~~~',
+		'../CHANGELOG.md':
+			'Private preamble\n--8<-- [start:release]\n# Latest\n\nNew release.\n--8<-- [end:release]',
+		'../LICENSE': 'Shared license\nOther terms'
+	});
+	options.config = {
+		repositoryIncludes: { dir: '..', files: ['README.md', 'CHANGELOG.md', 'LICENSE'] }
+	};
+	const compile = createDocsCompiler(options);
+	const first = await compile();
+	assert.deepEqual([...first.warnings, ...first.errors], []);
+	assert.equal(first.manifest.pages.find((p) => p.route === '/').title, 'Public manual');
+	assert.match(first.html.get('/'), /Shared license/);
+	assert.doesNotMatch(first.html.get('/'), /Other terms/);
+	assert.match(first.html.get('/content/changelog'), /id="latest"/);
+	assert.doesNotMatch(first.html.get('/content/changelog'), /Private preamble/);
+	assert.match(JSON.stringify(first.manifest.searchIndex), /New release/);
+	const file = path.join(options.rootDir, 'README.md');
+	await fs.writeFile(file, '# Updated manual');
+	const next = await compile([file]);
+	assert.equal(next.stats.parsed, 1);
+	assert.match(next.html.get('/'), /Updated manual/);
+	const local = path.join(options.rootDir, 'docs/README.md');
+	await fs.writeFile(local, '# Local manual');
+	assert.match((await compile([local])).html.get('/'), /Local manual/);
+	await fs.rm(local);
+	assert.match((await compile([local])).html.get('/'), /Updated manual/);
+});
+
+test('repository snippets restrict filenames, drafts, cycles, traversal and symlinks', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Guide',
+			'--8<-- "README.md"',
+			'--8<-- "LICENSE"',
+			'--8<-- "NOTICE"',
+			'--8<-- "CONTRIBUTING.md"',
+			'--8<-- "HISTORY.md"',
+			'--8<-- "CHANGES.md"',
+			'--8<-- "../SECURITY.md"',
+			'--8<-- "x/../SECURITY.md"',
+			'--8<-- "docs/SECURITY.md"',
+			'--8<-- "personal.md"',
+			'--8<-- "package.json"'
+		].join('\n\n'),
+		'../README.md': '--8<-- "README.md"',
+		'../CONTRIBUTING.md': '---\ndraft: true\n---\n# Secret',
+		'../LICENSE': 'secret\x00',
+		'../CHANGES.md': 'secret',
+		'../SECURITY.md': 'secret',
+		'../personal.md': 'secret',
+		'../package.json': '{"secret":true}'
+	});
+	const docs = path.join(options.rootDir, 'docs');
+	await fs.symlink('../personal.md', path.join(docs, 'CHANGES.md'));
+	await fs.symlink('personal.md', path.join(options.rootDir, 'HISTORY.md'));
+	const files = [
+		'README.md',
+		'CONTRIBUTING.md',
+		'LICENSE',
+		'SECURITY.md',
+		'HISTORY.md',
+		'CHANGES.md'
+	];
+	options.config = { repositoryIncludes: { dir: '..', files } };
+	const result = await compileDocs(options);
+	assert.match(result.errors.join(), /circular include/);
+	assert.match(result.errors.join(), /draft/);
+	assert.match(result.errors.join(), /UTF-8/);
+	assert.match(result.warnings.join(), /missing or unsafe include: HISTORY.md/);
+	assert.doesNotMatch(result.html.get('/'), /secret/i);
+	assert.equal(result.contentIssues.length, 11);
+	for (const name of ['../README.md', '.env', 'docs/README.md', 'package.json', 'personal.md', 4]) {
+		options.config.repositoryIncludes.files = [name];
+		await assert.rejects(compileDocs(options), /repositoryIncludes/);
+	}
+});
+
 test('PyMdown snippets include Markdown, sections and ordered ranges across nested examples', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '# Home\n\n[Setup](guide/tutorial.md#setup)',

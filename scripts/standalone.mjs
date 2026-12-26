@@ -222,16 +222,25 @@ async function copySite(targetDir, project, config) {
 	// directory or publish the original code as a downloadable script.
 	const roots = new Map();
 	const python = new Map();
-	for (const { absolute, prefix, apiPackage, relative } of external.values()) {
-		if (apiPackage) python.set(apiPackage, '../../api-sources/' + apiPackage);
+	const documents = [];
+	const repositoryDir = '../../includes/repository';
+	for (const { absolute, prefix, apiPackage, repositoryFile, relative } of external.values()) {
+		if (repositoryFile) documents.push(repositoryFile);
+		else if (apiPackage) python.set(apiPackage, '../../api-sources/' + apiPackage);
 		else if (!roots.has(prefix)) roots.set(prefix, '../../includes/' + roots.size);
-		const dir = apiPackage ? python.get(apiPackage) : roots.get(prefix);
+		const dir = repositoryFile
+			? repositoryDir
+			: apiPackage
+				? python.get(apiPackage)
+				: roots.get(prefix);
 		const destination = path.join(targetDir, defaultContentDir, dir, relative);
 		await fs.mkdir(path.dirname(destination), { recursive: true });
 		await fs.copyFile(absolute, destination);
 	}
 	if (roots.size) config.includeRoots = Object.fromEntries(roots);
 	else delete config.includeRoots;
+	if (documents.length) config.repositoryIncludes = { dir: repositoryDir, files: documents.sort() };
+	else delete config.repositoryIncludes;
 	if (python.size) config.pythonPackages = Object.fromEntries(python);
 	else delete config.pythonPackages;
 	if (pluginEntries(project.config.plugins).some((item) => item.local)) {

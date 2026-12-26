@@ -215,6 +215,19 @@ export async function planImport(
 		}
 	}
 	const mdxFiles = compiled.stats.mdxFiles ?? 0;
+	if (config.repositoryIncludes) {
+		const documents = config.repositoryIncludes;
+		documents.files = documents.files.filter((name) => compiled.repositoryFiles.has(name));
+		if (!documents.files.length) delete config.repositoryIncludes;
+		else
+			notes.add(
+				'Review repositoryIncludes before publishing documents from ' +
+					documents.dir +
+					' (' +
+					documents.files.join(', ') +
+					').'
+			);
+	}
 	if (config.includeRoots) {
 		for (const prefix of Object.keys(config.includeRoots))
 			if (!compiled.includePrefixes.has(prefix)) delete config.includeRoots[prefix];

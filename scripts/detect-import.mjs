@@ -2,6 +2,7 @@ import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { URL } from 'node:url';
 import { isPublicPath } from './compile-docs.mjs';
+import { projectDocument } from './includes.mjs';
 
 export const relativeDir = (root, dir) => path.relative(root, dir).split(path.sep).join('/') || '.';
 
@@ -248,6 +249,21 @@ export function detectImport(content, boundary) {
 	// Markdown paths must never discover new filesystem roots.
 	const includes = {};
 	if (content !== projectRoot && !stat(path.join(content, '.git'))) {
+		const documentation = ['docs', 'documentation', 'content'].includes(path.basename(content));
+		const siteRoot = ['mkdocs.yml', 'mkdocs.yaml', 'zensical.toml'].some((name) =>
+			stat(path.join(parent, name))?.isFile()
+		);
+		const documents =
+			documentation && (siteRoot || stat(path.join(parent, 'pyproject.toml'))?.isFile())
+				? parent
+				: projectRoot;
+		if (documents && (documentation || boundary)) {
+			const files = readdirSync(documents, { withFileTypes: true })
+				.filter((entry) => entry.isFile() && projectDocument(entry.name))
+				.map((entry) => entry.name)
+				.sort();
+			if (files.length) config.repositoryIncludes = { dir: relativeDir(content, documents), files };
+		}
 		if (
 			path.basename(content) === 'docs' &&
 			!stat(path.join(content, 'docs_src')) &&
@@ -256,13 +272,7 @@ export function detectImport(content, boundary) {
 			directory(parent, 'docs_src')
 		)
 			includes.docs_src = '../docs_src';
-		if (
-			['docs', 'documentation'].includes(path.basename(content)) &&
-			(projectRoot === parent ||
-				['pyproject.toml', 'mkdocs.yml', 'mkdocs.yaml', 'zensical.toml'].some((name) =>
-					stat(path.join(parent, name))?.isFile()
-				))
-		) {
+		if (['docs', 'documentation'].includes(path.basename(content)) && documents === parent) {
 			const python = pythonPackages(parent, content);
 			if (Object.keys(python).length) config.pythonPackages = python;
 		}

@@ -1,5 +1,5 @@
 import { isUtf8 } from 'node:buffer';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { blocks } from '../src/lib/markdown/blocks.js';
 import { parseMarkdown } from '../src/lib/markdown/metadata.js';
@@ -19,10 +19,39 @@ const codeFile =
 const exampleFile =
 	/\.(?:output|out|tcss|hh|cxx|cmake|build|bazel|manifest|lua|ini|scala|dart|gradle|bat|ps1|properties|graphql|proto|csv)$|(?:^|\/)(?:Makefile|Dockerfile|BUILD|buildfile|manifest|testscript)$/i;
 const markdown = /\.(?:md|markdown)$/i;
+const license = /^(?:licen[cs]e|copying|notice)(?:\.txt)?$/i;
 const term = /^\{\{%\s*glossary-term\s+(?:"([\w -]+)"|([\w-]+))\s*%\}\}(?=\s|$)/;
 const includeStart =
 	/\{\{(?:#(?:include|playground|rustdoc_include)|[<%]\s*(?:include|glossary-term))\s|\{\*\s/;
 const nextInclude = new RegExp('\\n {0,3}(?=' + includeStart.source + '|;*-+8<-+|#{1,6}:::)');
+
+// Only project documents can be picked up from a checkout. A snippet cannot
+// turn the repository into a general-purpose mount for source or configuration.
+export function projectDocument(name) {
+	return (
+		typeof name === 'string' &&
+		(license.test(name) ||
+			/^(?:readme|changelog|changes|history|contributing|code_of_conduct|security|licen[cs]e|copying|notice)\.(?:md|markdown)$/i.test(
+				name
+			))
+	);
+}
+
+export function resolveRepositoryIncludes(contentRoot, setting) {
+	if (setting === undefined) return;
+	if (
+		!setting ||
+		typeof setting.dir !== 'string' ||
+		!Array.isArray(setting.files) ||
+		!setting.files.every(projectDocument)
+	)
+		throw new Error(
+			'repositoryIncludes requires a relative dir and a list of project document filenames.'
+		);
+	const root = resolveDirectory(contentRoot, setting.dir, 'repositoryIncludes');
+	if (root === contentRoot) throw new Error('repositoryIncludes must use a separate directory.');
+	return { root, files: new Set(setting.files) };
+}
 
 export function resolveIncludeRoots(contentRoot, entries = {}) {
 	if (!entries || typeof entries !== 'object' || Array.isArray(entries))
@@ -121,7 +150,7 @@ function expandFence(fence, expand) {
 // plugins. An include can emit Markdown tokens or inert code, never a JS module.
 export function fileIncludes(context, source, body) {
 	if (!includeStart.test(body) && !body.includes('8<-') && !body.includes(':::')) return;
-	const { contentRoot, includeRoots, includeDrafts, editionRoot } = context;
+	const { contentRoot, includeRoots, repositoryIncludes, includeDrafts, editionRoot } = context;
 	const files = new Map();
 	const apiSymbols = new Set();
 	const resolvePython = pythonResolver(context, files);
@@ -189,7 +218,8 @@ export function fileIncludes(context, source, body) {
 			}
 			if (spec.problem) return unavailable(spec.problem, false);
 			const svg = spec.pymdown && /\.svg$/i.test(file);
-			const example = codeFile.test(file) || (spec.pymdown && exampleFile.test(file));
+			const example =
+				codeFile.test(file) || (spec.pymdown && (exampleFile.test(file) || license.test(file)));
 			if (/^(?:\/|\w+:)/.test(file) || /[\\\0]/.test(file))
 				return unavailable('unsupported include path');
 			if (stack.length > 12 || ++count > 256) return unavailable('include limit exceeded');
@@ -210,7 +240,28 @@ export function fileIncludes(context, source, body) {
 				files.set(base, { absolute: path.join(contentRoot, base) });
 				if (absent(contentRoot, base)) relative = name = name.slice(base.length + 1);
 			}
-			if (stack.includes(name)) return unavailable('circular include');
+			let repositoryFile;
+			if (
+				spec.pymdown &&
+				!base &&
+				!prefix &&
+				repositoryIncludes?.files.has(name) &&
+				(file === name || file === './' + name)
+			) {
+				// A wrapper such as docs/changelog.md can refer to CHANGELOG.md
+				// even on a case-insensitive volume. A separate local file wins.
+				const wrapper =
+					name === source ||
+					(name.toLowerCase() === source.toLowerCase() &&
+						!(repositoryIncludes.local ??= new Set(readdirSync(contentRoot))).has(name));
+				if (wrapper || absent(contentRoot, name)) {
+					files.set('local:' + name, { absolute: path.join(contentRoot, name) });
+					dir = repositoryIncludes.root;
+					repositoryFile = name;
+				}
+			}
+			const identity = repositoryFile ? 'repository:' + name : name;
+			if (stack.includes(identity)) return unavailable('circular include');
 			if (!prefix && name.startsWith('../')) {
 				const sibling = /^(?:\.\.\/)+(?:examples|listings)(?=\/)/.exec(name);
 				if (sibling) return missingRoot(sibling[0]);
@@ -219,11 +270,15 @@ export function fileIncludes(context, source, body) {
 			if (!isPublicPath(relative) || (!example && (prefix || (!markdown.test(relative) && !svg))))
 				return unavailable('unsupported include path');
 			const absolute = path.join(dir, relative);
-			files.set(name, { absolute, prefix, relative });
+			files.set(identity, { absolute, prefix, relative, repositoryFile });
 			let input = inputs.get(absolute);
 			if (!input) {
 				const stat = publicEntry(dir, relative);
-				if (!stat?.isFile()) {
+				if (
+					!stat?.isFile() ||
+					(repositoryFile &&
+						!(repositoryIncludes.names ??= new Set(readdirSync(dir))).has(relative))
+				) {
 					if (!prefix && name.startsWith('docs_src/') && !publicEntry(dir, 'docs_src'))
 						return missingRoot('docs_src');
 					return unavailable('missing or unsafe include', false);
@@ -246,11 +301,11 @@ export function fileIncludes(context, source, body) {
 			}
 			text = spec.pymdown ? selectSnippet(text, selector) : select(text, selector, rust);
 			if (text === undefined) return unavailable('invalid include range or anchor');
-			files.get(name).included = true;
+			files.get(identity).included = true;
 			if (fenced) return text;
 			if (svg && !selector) return snippetImage(raw, name, text);
 			if (markdown.test(name) && !code && !rust) {
-				stack.push(name);
+				stack.push(identity);
 				const tokens = blocks(lexer, text + '\n');
 				stack.pop();
 				return { type: 'docsBlock', raw, kind: 'plain', tokens };

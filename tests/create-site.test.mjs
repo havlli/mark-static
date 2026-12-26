@@ -630,6 +630,64 @@ test('repository recovery keeps edited Markdown and exports only referenced comp
 	await runCli(['check'], { cwd: exported });
 });
 
+test('repository document imports use only published snippets and export them outside static', async (t) => {
+	const home = '--8<-- "README.md"\n\n[Changes](changelog.md#latest)';
+	const changes = '--8<-- "CHANGELOG.md"';
+	const license = '# Terms\n\n~~~text\n--8<-- "LICENSE"\n~~~';
+	const { cwd, run, inspect } = await importFixture(t, {
+		'copy/index.md': home,
+		'copy/changelog.md': changes,
+		'copy/license.md': license,
+		'copy/draft.md': '---\ndraft: true\n---\n--8<-- "SECURITY.md"',
+		'copy/examples.md': '# Examples\n\n~~~md\n--8<-- "NOTICE"\n~~~',
+		'upstream/docs/index.md': home,
+		'upstream/docs/changelog.md': changes,
+		'upstream/docs/license.md': license,
+		'upstream/zensical.toml': '',
+		'upstream/README.md': '# Guide\n\nShared overview',
+		'upstream/CHANGELOG.md': '# Latest\n\nNew release',
+		'upstream/LICENSE': 'Public terms',
+		'upstream/NOTICE': 'unused',
+		'upstream/SECURITY.md': 'draft only'
+	});
+	const files = ['CHANGELOG.md', 'LICENSE', 'README.md'];
+	const local = await inspect('upstream/docs');
+	assert.deepEqual(local.config.repositoryIncludes, { dir: '..', files });
+	await run('check', 'upstream/docs');
+	await assert.rejects(run('check', 'upstream/docs', '--no-config'), /README.md/);
+	const plan = await inspect('copy', '--repository', 'upstream', '--write');
+	assert.deepEqual(plan.config.repositoryIncludes, { dir: '../upstream', files });
+	assert.deepEqual([...plan.errors, ...plan.warnings, ...plan.contentIssues], []);
+	assert.match(plan.notes.join(' '), /Review repositoryIncludes/);
+	await run('check');
+	await run('eject', 'exported');
+	const exported = path.join(cwd, 'exported');
+	assert.deepEqual((await fs.readdir(path.join(exported, 'includes/repository'))).sort(), files);
+	assert.equal(await exists(path.join(exported, 'static/content/README.md')), false);
+	assert.equal(await fs.readFile(path.join(exported, 'static/content/index.md'), 'utf8'), home);
+	await fs.rename(path.join(cwd, 'upstream'), path.join(cwd, 'removed'));
+	await runCli(['check'], { cwd: exported });
+});
+
+test('repository documents respect checkout boundaries, local sources and literal names', async (t) => {
+	const { cwd, inspect } = await importFixture(t, {
+		'.git/config': '',
+		'README.md': 'outer',
+		'project/.git/config': '',
+		'project/docs/index.md':
+			'# Manual\n\n--8<-- "README.md"\n\n--8<-- "LICENSE"\n\n--8<-- "NOTICE"',
+		'project/docs/LICENSE': 'local',
+		'project/LICENSE': 'external'
+	});
+	await fs.symlink('../README.md', path.join(cwd, 'project/NOTICE'));
+	const plan = await inspect('project/docs');
+	assert.equal(plan.config.repositoryIncludes, undefined);
+	assert.deepEqual(
+		plan.contentIssues.map(({ target }) => target),
+		['README.md', 'NOTICE']
+	);
+});
+
 test('repository matching rejects ambiguous, stale and unsafe checkout sources before writing', async (t) => {
 	const { cwd, inspect } = await importFixture(t, {
 		'copy/intro.md': '# Guide',

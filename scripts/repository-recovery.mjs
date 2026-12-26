@@ -121,6 +121,8 @@ export function detectRepository(content, repository) {
 		for (const [name, version] of copy.packages)
 			if (packages.has(name) && packages.get(name) !== version)
 				throw new Error('Use a checkout from the same release of ' + name + ' as the Markdown.');
+		const documents = config.repositoryIncludes;
+		if (documents) documents.dir = relativeDir(content, path.resolve(source, documents.dir));
 		for (const [key, dir] of Object.entries(config.includeRoots ?? {})) {
 			// A local snippet directory takes precedence over a companion.
 			if (isPublicPath(key) && lstatSync(path.join(content, key), { throwIfNoEntry: false }))

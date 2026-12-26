@@ -923,11 +923,11 @@ export async function collectContentFiles(
 	for (const [file, doc] of cache.documents) {
 		const source = path.relative(contentDir, file).split(path.sep).join('/');
 		files.set(source, file);
-		for (const [name, { absolute, prefix, apiPackage, relative, included }] of doc.includes
-			?.files ?? []) {
+		for (const [name, { absolute, prefix, apiPackage, repositoryFile, relative, included }] of doc
+			.includes?.files ?? []) {
 			if (!included) continue;
-			if (prefix || apiPackage)
-				externalIncludes?.set(name, { absolute, prefix, apiPackage, relative });
+			if (prefix || apiPackage || repositoryFile)
+				externalIncludes?.set(name, { absolute, prefix, apiPackage, repositoryFile, relative });
 			else files.set(relative, absolute);
 		}
 		const { resources } = cache.rendered.get(source) ?? (await prepareMarkdown(doc.body));
@@ -1050,6 +1050,7 @@ export async function compileDocs(options, cache) {
 	const unresolved = new Map();
 	const includePrefixes = new Set();
 	const companionFiles = new Set();
+	const repositoryFiles = new Set();
 	const missingRoots = new Map();
 	const imageAlts = fallbackImageAlts(options.config?.fallbackImageAlts);
 	const overviews = new Set(
@@ -1170,7 +1171,8 @@ export async function compileDocs(options, cache) {
 				if (!missingRoots.has(prefix)) missingRoots.set(prefix, new Set());
 				for (const file of paths) missingRoots.get(prefix).add(file);
 			}
-			for (const { prefix, absolute, included } of result.includes.files.values()) {
+			for (const { prefix, absolute, repositoryFile, included } of result.includes.files.values()) {
+				if (repositoryFile) repositoryFiles.add(repositoryFile);
 				if (prefix) includePrefixes.add(prefix);
 				if (prefix && included) companionFiles.add(absolute);
 			}
@@ -1306,6 +1308,7 @@ export async function compileDocs(options, cache) {
 		contentIssues: [...contentIssues.values()],
 		unresolved,
 		includePrefixes,
+		repositoryFiles,
 		companionFiles,
 		html,
 		redirects,
