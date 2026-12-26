@@ -30,6 +30,28 @@ function literal(text) {
 	return /^[ru]?("""|'''|"|')([\s\S]*)\1$/i.exec(text)?.[2];
 }
 
+// Lezer puts the elements of an unparenthesized tuple directly on the
+// assignment. A single string without a trailing comma is not a tuple.
+function readExports(item, read, object) {
+	const value = item.getChild('AssignOp')?.nextSibling;
+	const comma = item.getChild(',');
+	const list = value?.name === 'ArrayExpression' || value?.name === 'TupleExpression';
+	if (!value || (list ? value.nextSibling : !comma || comma.from < value.from)) {
+		object.dynamicExports = true;
+		return;
+	}
+	// Keep literal names for member selection, but a partial list cannot
+	// establish what a wildcard import excludes.
+	object.exports = new Set();
+	object.dynamicExports = false;
+	for (let part = list ? value.firstChild?.nextSibling : value; part; part = part.nextSibling) {
+		if ([',', 'Comment', ')', ']'].includes(part.name)) continue;
+		const key = part.name === 'String' && literal(read(part));
+		if (key && identifier.test(key)) object.exports.add(key);
+		else object.dynamicExports = true;
+	}
+}
+
 function docstring(node, read) {
 	while (node?.name === 'Comment') node = node.nextSibling;
 	if (
@@ -262,12 +284,7 @@ function declarations(node, read, depth, owner) {
 			const name = read(item.firstChild);
 			if (typeOnly && !specialName.test(name)) continue;
 			if (name === '__all__' && module) {
-				const list = item.getChild('ArrayExpression') ?? item.getChild('TupleExpression');
-				if (list)
-					object.exports = list
-						.getChildren('String')
-						.map((s) => literal(read(s)))
-						.filter((key) => key && identifier.test(key));
+				readExports(item, read, object);
 			} else {
 				const field = attribute(name, item, read);
 				if (field) members.set(name, field);
@@ -277,6 +294,14 @@ function declarations(node, read, depth, owner) {
 			}
 			continue;
 		}
+		if (
+			module &&
+			['UpdateStatement', 'ExpressionStatement', 'AssignStatement', 'DeleteStatement'].includes(
+				item.name
+			) &&
+			/^(?:del\s+)?__all__\b/.test(read(item))
+		)
+			object.dynamicExports = true;
 		const def = item.name === 'DecoratedStatement' ? item.lastChild : item;
 		if (def?.name !== 'FunctionDefinition' && def?.name !== 'ClassDefinition') continue;
 		if (typeOnly && def.name === 'ClassDefinition') continue;
@@ -451,11 +476,16 @@ export function pythonResolver(context, files) {
 				// A lazy package may declare its public names in __all__ and
 				// type-check them against one local wildcard import. Only take
 				// named, direct declarations that module actually exports.
-				if (!member && value.stars?.length === 1 && value.exports?.includes(name)) {
+				if (!member && value.stars?.length === 1 && value.exports?.has(name)) {
 					const [source] = value.stars;
 					if (source[0] !== parts[0] || source.length < 2) return;
 					const from = resolve(source, depth + 1);
-					if (!from?.module || !(from.exports?.includes(name) ?? !name.startsWith('_'))) return;
+					if (
+						!from?.module ||
+						from.dynamicExports ||
+						!(from.exports?.has(name) ?? !name.startsWith('_'))
+					)
+						return;
 					member = from.members.get(name);
 					if (member?.alias) return;
 				}

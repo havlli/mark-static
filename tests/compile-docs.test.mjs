@@ -4679,6 +4679,54 @@ test('literal exports validate selected members and resolve one local wildcard w
 	assert.deepEqual(fixed.html, (await compileDocs(options)).html);
 });
 
+test('bare Python export tuples select members and constrain wildcard sources', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# ::: tools\n\n## ::: solo',
+		'tools/__init__.py': 'from .api import *\n__all__ = "run", "omitted", "run"',
+		'tools/api.py': [
+			'__all__ = "run", "extra",',
+			'def run(): pass',
+			'def omitted(): pass',
+			'def extra(): pass'
+		].join('\n'),
+		'solo.py': '__all__ = "one",\ndef one(): pass\ndef two(): pass'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		['tools.omitted']
+	);
+	const page = result.html.get('/');
+	assert.equal(page.match(/id="tools\.run"/g)?.length, 1);
+	assert.match(page, /id="solo.one"/);
+	assert.doesNotMatch(page, /def omitted|tools.extra|solo.two/);
+});
+
+test('computed, mixed and mutated export lists cannot prove a wildcard binding', async (t) => {
+	const inputs = {
+		computed: '__all__ = build_names()',
+		mixed: '__all__ = ["run", *extra]',
+		extended: '__all__ = ["run"]\n__all__ += extra',
+		changed: '__all__ = ["run"]\n__all__.remove("run")',
+		string: '__all__ = "run"'
+	};
+	const files = {
+		'index.md': Object.keys(inputs)
+			.map((pkg) => '## ::: ' + pkg)
+			.join('\n\n')
+	};
+	for (const [pkg, exports] of Object.entries(inputs)) {
+		files[pkg + '/__init__.py'] = 'from .api import *\n__all__ = ["run"]';
+		files[pkg + '/api.py'] = exports + '\ndef run(): pass';
+	}
+	const result = await compileDocs(await fixture(t, files));
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		Object.keys(inputs).map((pkg) => pkg + '.run')
+	);
+	assert.doesNotMatch(result.html.get('/'), /def run/);
+});
+
 test('export checks respect filters and never guess between wildcard sources or follow external stars', async (t) => {
 	const options = await fixture(t, {
 		'index.md': [
