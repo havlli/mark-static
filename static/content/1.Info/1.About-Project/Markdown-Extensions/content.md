@@ -143,11 +143,26 @@ With a matching `acme` package, readers can search the rendered signatures and d
 
 Run `npx mark-static import ./docs --json` to review `pythonPackages` and `apiRepairs`. For a copied folder, add `--repository ../upstream` to use a matching local checkout. To set the package location yourself, add `pythonPackages: { acme: '../src/acme' }` to your config. Paths start at the Markdown root.
 
-The compiler reads UTF-8 Python files up to 1 MiB each and 8 MiB per article. It never imports Python packages. Docstrings support Markdown formatting. HTML stays escaped, links and images become labels, and include directives stay inert. Review signatures and docstrings before publishing.
+The compiler reads UTF-8 Python files up to 1 MiB each and 8 MiB per article. It never imports Python packages. Docstrings support Markdown formatting. HTML stays escaped, ordinary URLs and images become labels, and include directives stay inert. Review signatures and docstrings before publishing.
 
 This is a static subset of mkdocstrings. Inheritance, runtime-generated objects, custom handlers and template styling can require the original generator. Supply its rendered Markdown from the same release with `--generated-docs ./generated`. The importer checks relative paths and surrounding text. For a directive that fills an entire page, the generated page needs a heading naming the same symbol. Review the saved Markdown before publishing.
 
 Missing symbols and explicitly requested members appear in preview and in `contentIssues` as `api-reference`. Run `npx mark-static check` to catch them before deploying.
+
+### Link to an API from a guide or docstring
+
+Use the symbol's qualified name to link across pages without hardcoding the URL.
+
+```md
+Create a [`Client`][acme.Client], then [connect to the server][acme.Client.connect].
+Call [`acme.Client.close`][] when you are done.
+```
+
+The compiler looks for the published Python declaration on the current page first, then for a unique destination in the same version and language. Direct declarations take precedence over re-exports. An explicit Markdown link definition still wins. Missing or ambiguous symbols keep their original syntax in a guide and their formatted label in a docstring. These optional links do not trigger missing-page warnings.
+
+Class bases and simple type annotations link through local declarations and explicit imports. In docstrings, short names can use the defining module's bindings. Google-style `Modules`, `Attributes` and argument sections can also link to published symbols. Public instance fields documented under `Attributes` can serve as targets even when they are assigned inside the constructor. Code examples stay literal.
+
+To add a linked member list to a directive, set `summary: true` under `options`. To list only specific groups, set `summary: { classes: true, functions: true }`. The available groups are `classes`, `functions` (including methods) and `attributes`. Only rendered members appear in the list.
 
 ## File includes
 

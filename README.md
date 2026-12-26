@@ -168,6 +168,8 @@ For mkdocstrings blocks such as `::: acme.Client`, run `npx mark-static import .
 
 The compiler reads local Python declarations without running Python or installing the documented package. It extracts signatures, docstrings, declared members and explicit re-exports within a package. Qualified names such as `#acme.Client.connect` work as fragment targets. See [Python API directives](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#python-api-directives) for member selection and limits.
 
+Link to a documented symbol from any guide or docstring with `[connect][acme.Client.connect]` or `[acme.Client.connect][]`. The link follows the published page and anchor in the current version and language. Explicit Markdown definitions take precedence. If the destination is missing or ambiguous, the guide keeps the original markup and the docstring keeps the formatted label.
+
 The CLI looks for packages with `__init__.py` beside a recognized `docs/` or `documentation/` tree, under `src/` and in Python workspaces with their own `pyproject.toml`. Ambiguous packages require a manual mapping. Map the import name to the actual package directory relative to the Markdown root.
 
 ```js

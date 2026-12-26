@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Link Python API symbols in Markdown guides, docstrings, signatures and member summaries. Resolve links against published anchors in the current version and language, and refresh them when a target moves or disappears.
 - Detect mkdocstrings API directives and render Python signatures, docstrings and selected members from local source or matching generated Markdown. Review `apiRepairs` during import and catch unresolved symbols in preview, checks and strict builds.
 
 - Expand local PyMdown snippets, file lists, line ranges and named sections in Markdown and fenced examples. Validate missing inputs, track edits in preview and copy referenced files on export. Render indented MkDocs notices, collapsible examples and tabs.
