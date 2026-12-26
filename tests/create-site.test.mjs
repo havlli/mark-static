@@ -849,10 +849,14 @@ test('guided import refuses stale choices and withholds ambiguous or conflicting
 		'docs/list.md':
 			'# Settings\n\n[Installation](#instalation)\n\n<dl><dt id="instalation">Options</dt></dl>\n\n## Installation',
 		'docs/inline.md':
+			'# Manual\n\n[Installation](#instalation)\n\n*Installation*{ #instalation }\n\n## Installation',
+		'docs/bold.md':
 			'# Manual\n\n[Installation](#instalation)\n\n**Installation**{ #instalation }\n\n## Installation'
 	});
-	const { repairSuggestions, issueGroups } = await inspect();
+	const { repairSuggestions, issueGroups, unresolvedLinks, warnings } = await inspect();
 	assert.equal(repairSuggestions.length, 1);
+	assert.ok(!unresolvedLinks.some((link) => link.source === 'bold.md'));
+	assert.ok(!warnings.some((warning) => warning.startsWith('bold.md:')));
 	const anchors = issueGroups.filter(({ kind }) => kind === 'anchor');
 	assert.deepEqual(anchors.map(({ target }) => target).sort(), [
 		'definitions.md',
