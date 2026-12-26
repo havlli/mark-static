@@ -639,7 +639,7 @@ test('repository document imports use only published snippets and export them ou
 		'copy/changelog.md': changes,
 		'copy/license.md': license,
 		'copy/draft.md': '---\ndraft: true\n---\n--8<-- "SECURITY.md"',
-		'copy/examples.md': '# Examples\n\n~~~md\n--8<-- "NOTICE"\n~~~',
+		'copy/examples.md': '# Examples\n\n![Site](/diagram.png)\n\n~~~md\n--8<-- "NOTICE"\n~~~',
 		'upstream/docs/index.md': home,
 		'upstream/docs/changelog.md': changes,
 		'upstream/docs/license.md': license,
@@ -648,6 +648,7 @@ test('repository document imports use only published snippets and export them ou
 			'# Guide\n\nShared overview\n\n![Example](demo.svg) ![Diagram](diagram.png)',
 		'upstream/demo.svg': '<svg xmlns="http://www.w3.org/2000/svg"><title>Demo</title></svg>',
 		'upstream/diagram.png': 'diagram',
+		'upstream/public/diagram.png': 'site image',
 		'upstream/unused.png': 'unused',
 		'upstream/CHANGELOG.md': '# Latest\n\nNew release',
 		'upstream/LICENSE': 'Public terms',
@@ -661,7 +662,7 @@ test('repository document imports use only published snippets and export them ou
 	await assert.rejects(run('check', 'upstream/docs', '--no-config'), /README.md/);
 	const plan = await inspect('copy', '--repository', 'upstream', '--write');
 	assert.deepEqual(plan.config.repositoryIncludes, { dir: '../upstream', files });
-	assert.equal(plan.repositoryRecovery.images, 2);
+	assert.equal(plan.repositoryRecovery.images, 3);
 	assert.match(plan.notes.join(' '), /demo.svg, diagram.png/);
 	assert.deepEqual([...plan.errors, ...plan.warnings, ...plan.contentIssues], []);
 	assert.match(plan.notes.join(' '), /Review repositoryIncludes/);
@@ -670,13 +671,21 @@ test('repository document imports use only published snippets and export them ou
 	const exported = path.join(cwd, 'exported');
 	assert.deepEqual((await fs.readdir(path.join(exported, 'includes/repository'))).sort(), [
 		...files,
-		'demo.svg'
+		'demo.svg',
+		'diagram.png'
 	]);
 	assert.equal(await exists(path.join(exported, 'static/content/demo.svg')), false);
 	assert.equal(await exists(path.join(exported, 'static/content/unused.png')), false);
 	assert.equal(
-		await fs.readFile(path.join(exported, 'static/content/diagram.png'), 'utf8'),
+		await fs.readFile(path.join(exported, 'includes/repository/diagram.png'), 'utf8'),
 		'diagram'
+	);
+	assert.equal(
+		await fs.readFile(
+			path.join(exported, 'static/content/.mark-static-images/diagram.png'),
+			'utf8'
+		),
+		'site image'
 	);
 	assert.equal(await exists(path.join(exported, 'static/content/README.md')), false);
 	assert.equal(await fs.readFile(path.join(exported, 'static/content/index.md'), 'utf8'), home);

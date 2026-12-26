@@ -3669,6 +3669,31 @@ test('repository images follow rendered snippets, local overrides and edits with
 	assert.deepEqual((await compile([file])).errors, []);
 });
 
+test('a project image and an absolute site image with the same name keep separate URLs', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '![Site](/demo.png)\n\n--8<-- "README.md"\n\n![Site again](/demo.png)',
+		'../README.md': '# Project\n\n![Project](demo.png)',
+		'../demo.png': 'project',
+		'../public/demo.png': 'site'
+	});
+	options.config = {
+		imageRoot: '../public',
+		repositoryIncludes: { dir: '..', files: ['README.md'] }
+	};
+	const result = await compileDocs(options);
+	assert.deepEqual(result.errors, []);
+	assert.equal(result.assets.get('demo.png'), path.join(options.rootDir, 'public/demo.png'));
+	assert.equal(
+		result.assets.get('repository-images/demo.png'),
+		path.join(options.rootDir, 'demo.png')
+	);
+	assert.match(
+		result.html.get('/'),
+		/src="\/manual\/content\/repository-images\/demo.png" alt="Project"/
+	);
+	assert.equal(result.html.get('/').match(/src="\/manual\/content\/demo.png"/g).length, 2);
+});
+
 test('repository images reject forged markers, active SVG, hidden paths, traversal and symlinks', async (t) => {
 	const options = await fixture(t, {
 		'index.md':

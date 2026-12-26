@@ -230,10 +230,14 @@ async function copySite(targetDir, project, config) {
 		apiPackage,
 		repositoryFile,
 		repositoryImage,
+		siteImage,
 		relative
 	} of external.values()) {
 		let dir;
-		if (repositoryFile || repositoryImage) {
+		if (siteImage) {
+			dir = '.mark-static-images';
+			config.imageRoot = dir;
+		} else if (repositoryFile || repositoryImage) {
 			dir = repositoryDir;
 			if (repositoryFile) documents.push(repositoryFile);
 		} else if (apiPackage) {

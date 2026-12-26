@@ -510,7 +510,9 @@ export default {
 
 Supported names are README, CHANGELOG, CHANGES, HISTORY, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, LICENSE, LICENCE, COPYING and NOTICE with a `.md` or `.markdown` extension. The last four also work as plain text with no extension or with `.txt`. The compiler applies the same draft, size and cycle checks as for local snippets. Use the filename directly, without `../`.
 
-When an included document references a missing relative image, the compiler checks beside the project file and under `assets/`, `images/`, `img/` or `media/`. Local images win. Referenced raster images are copied into the site. Eligible SVGs are embedded as image data URLs, up to 1 MiB each and 4 MiB per article. Sites with a Content Security Policy need to allow `data:` in `img-src` to display those images. Standalone exports keep the referenced project documents and SVGs under `includes/repository/`, outside the public directory.
+When an included document references a missing relative image, the compiler checks beside the project file and under `assets/`, `images/`, `img/` or `media/`. Local images win. Referenced raster images are copied into the site. If `imageRoot` supplies a different image of the same name, the project image gets a separate URL under `content/repository-images/`.
+
+Eligible SVGs are embedded as image data URLs, up to 1 MiB each and 4 MiB per article. Sites with a Content Security Policy need to allow `data:` in `img-src` to display those images. Standalone exports keep the referenced project documents and their images under `includes/repository/`, outside the public directory.
 
 ### Keep old URLs working
 

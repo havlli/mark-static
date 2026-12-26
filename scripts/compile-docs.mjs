@@ -314,8 +314,13 @@ function repositoryImage(context, source, url, { raw, asset, suffix }) {
 		const fragment = suffix.includes('#') ? suffix.slice(suffix.indexOf('#')) : '';
 		data = 'data:image/svg+xml;base64,' + bytes.toString('base64') + fragment;
 	}
+	// A site image such as /demo.png can share the spelling of a relative
+	// README image. Preserve both destinations regardless of article order.
+	const site = imageSource(context.contentRoot, context.imageRoot, asset);
+	const output = site && site !== file ? 'repository-images/' + asset : asset;
+	if (output !== asset && !absent(context.contentRoot, output)) return;
 	context.repositoryImages.set(name, file);
-	return { file, output: asset, data };
+	return { file, output, data };
 }
 
 function missingLanding(context, raw, file, asset, absolute) {
@@ -845,6 +850,8 @@ function resolveLocalResource(
 	if (resolved?.static) return basePath + url;
 	if (resolved) {
 		const { output } = resolved;
+		if (assets.has(output) && assets.get(output) !== resolved.file)
+			return issue('image', 'different image files share an output path', output, url);
 		assets.set(output, resolved.file);
 		return basePath + '/content/' + output.split('/').map(encodeURIComponent).join('/') + suffix;
 	}
@@ -968,16 +975,33 @@ export async function collectContentFiles(
 	);
 	assertValid(errors);
 	const files = new Map(assets);
-	for (const [relative, absolute] of repositoryImages) {
-		if (/\.svg$/i.test(relative))
-			externalIncludes?.set('image:' + relative, { absolute, relative, repositoryImage: true });
-	}
 	const context = {
 		contentRoot: contentDir,
 		staticRoot: path.join(rootDir, 'static'),
 		imageRoot: resolveImageRoot(contentDir, config?.imageRoot),
 		linkRepairs: linkRepairs(config?.linkRepairs)
 	};
+	// Keep the two lookup roots distinct on export. Flattening both into the
+	// Markdown tree would make /demo.png shadow the README's own demo.png.
+	if (externalIncludes && repositoryImages.size) {
+		const companions = new Set(repositoryImages.values());
+		for (const [relative, absolute] of repositoryImages)
+			externalIncludes.set('image:' + relative, { absolute, relative, repositoryImage: true });
+		for (const [output, file] of assets) {
+			if (
+				context.imageRoot &&
+				context.imageRoot !== contentDir &&
+				file === path.join(context.imageRoot, output)
+			) {
+				files.delete(output);
+				externalIncludes.set('site:' + output, {
+					absolute: file,
+					relative: output,
+					siteImage: true
+				});
+			} else if (companions.has(file)) files.delete(output);
+		}
+	}
 	for (const [file, doc] of cache.documents) {
 		const source = path.relative(contentDir, file).split(path.sep).join('/');
 		files.set(source, file);
