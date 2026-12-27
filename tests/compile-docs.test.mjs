@@ -5106,6 +5106,99 @@ test('wildcards infer disjoint public declarations across modules without export
 	assert.match(JSON.stringify(result.manifest.searchIndex), /Start a stream/);
 });
 
+test('module directives list verified wildcard exports with summaries, filters and public links', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n[Public][kit.read] [Bridge][kit.streams.read] [Source][kit.impl.load]',
+		'api.md': '# ::: kit\n    options:\n        summary: true',
+		'kit/__init__.py': [
+			'"""Toolkit."""',
+			'from .events import *',
+			'from .io import *',
+			'from .extra import *',
+			'from .impl import load as helper',
+			'def local(): """Local definition."""'
+		].join('\n'),
+		'kit/events.py': 'class Event: pass\nclass _Private: pass\nclass Shared: pass',
+		'kit/io.py': 'from .streams import *\nfrom typing import Any\nclass Shared: pass',
+		'kit/streams.py': 'from .impl import load as read\nclass Stream: pass',
+		'kit/impl.py': 'def load(): """Read data."""',
+		'kit/extra.py': [
+			'__all__ = "write", "local", "_Secret"',
+			'def write(): pass',
+			'def local(): """Shadowed."""',
+			'class _Secret: pass',
+			'def omitted(): pass'
+		].join('\n')
+	});
+	const compile = createDocsCompiler(options);
+	const initial = await compile();
+	assert.deepEqual([...initial.errors, ...initial.warnings, ...initial.contentIssues], []);
+	const page = initial.html.get('/content/api');
+	for (const name of ['Event', 'Stream', 'read', 'write', 'local'])
+		assert.equal(page.split('id="kit.' + name + '"').length, 2, name);
+	assert.match(page, /href="#kit.read"><code>read/);
+	assert.match(page, /Local definition/);
+	assert.doesNotMatch(page, /Shared|_Private|_Secret|omitted|Shadowed|kit.helper|kit.Any/);
+	assert.equal(initial.html.get('/').match(/href="\/manual\/content\/api#kit.read"/g)?.length, 3);
+	assert.match(JSON.stringify(initial.manifest.searchIndex), /Read data/);
+	const source = path.join(options.rootDir, 'docs/kit/events.py');
+	await fs.writeFile(source, 'class NewEvent: pass\ndef read(): pass');
+	const changed = await compile([source]);
+	assert.match(changed.html.get('/content/api'), /id="kit.NewEvent"/);
+	assert.doesNotMatch(changed.html.get('/content/api'), /id="kit.(Event|read)"/);
+	assert.doesNotMatch(changed.html.get('/'), /href=/);
+	assert.deepEqual(changed.html, (await compileDocs(options)).html);
+	const file = path.join(options.rootDir, 'docs/api.md');
+	for (const setting of [
+		'members: [Stream]',
+		'filters: ["^Stream$"]',
+		'members: false',
+		'members: []'
+	]) {
+		await fs.writeFile(file, '# ::: kit\n    options:\n        ' + setting);
+		const result = await compile([file]);
+		assert.deepEqual(result.warnings, []);
+		const html = result.html.get('/content/api');
+		assert.equal(html.includes('id="kit.Stream"'), setting.includes('Stream'));
+		assert.doesNotMatch(html, /kit\.(NewEvent|write|local)/);
+	}
+});
+
+test('automatic wildcard listings respect export boundaries and decline unresolved branches', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# ::: pkg\n\n## ::: pkg.empty\n\n## ::: pkg.dynamic\n\n## ::: pkg.cyclic',
+		'pkg/__init__.py': 'from .public import *',
+		'pkg/public.py': 'from .impl import *\n__all__ = ["open"]',
+		'pkg/impl.py': 'def open(): pass\ndef hidden(): pass',
+		'pkg/empty.py': '"""Empty."""\nfrom .impl import *\n__all__ = []',
+		'pkg/dynamic.py': '"""Dynamic."""\nfrom .impl import *\n__all__ = names()',
+		'pkg/cyclic.py': '"""Cyclic."""\nfrom .impl import *\nfrom .loop import *',
+		'pkg/loop.py': 'from .cyclic import *'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	assert.match(result.html.get('/'), /id="pkg.open"/);
+	assert.doesNotMatch(result.html.get('/'), /hidden|pkg\.(empty|dynamic|cyclic)\.open/);
+});
+
+test('wildcard listings use imported bindings unless sibling modules were requested', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# ::: lib\n    options:\n        members: true',
+		'tree.md': '# ::: lib\n    options:\n        show_submodules: true',
+		'lib/__init__.py': 'from ._api import *',
+		'lib/_api.py': 'def parse(): """Parse input."""',
+		'lib/parse.py': 'def other(): """Sibling module."""'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	assert.match(result.html.get('/'), /Parse input/);
+	assert.doesNotMatch(result.html.get('/'), /Sibling module/);
+	const tree = result.html.get('/content/tree');
+	assert.equal(tree.match(/id="lib\.parse"/g)?.length, 1);
+	assert.match(tree, /id="lib.parse.other"/);
+	assert.doesNotMatch(tree, /Parse input/);
+});
+
 test('inferred wildcard bindings refresh when an unrelated declaration becomes a competitor', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '# Guide\n\n[Read][lib.Reader.read]',

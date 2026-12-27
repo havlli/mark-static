@@ -616,7 +616,35 @@ export function pythonResolver(context, files) {
 	// wildcard imports should be traversed only once per lookup depth.
 	const wildcards = new Map();
 	const bindings = new Map();
-	function wildcardMember(parent, name, depth, local = false) {
+	function sourcesFor(parent) {
+		if (!wildcards.has(parent)) wildcards.set(parent, wildcardSources(parent));
+		return wildcards.get(parent);
+	}
+
+	// Gather candidates only. A module listing still resolves each selected
+	// name individually, so it cannot bypass ambiguity or visibility checks.
+	// Visit shared sources at their shortest distance from the directive.
+	function wildcardNames(parent) {
+		const names = new Set();
+		const pending = new Map([[parent, 0]]);
+		for (const [module, depth] of pending) {
+			if (!module.stars || module.wildcardExports || module.unknownStars || depth >= maxReexports)
+				continue;
+			for (const source of sourcesFor(module) ?? []) {
+				if (pending.has(source)) continue;
+				pending.set(source, depth + 1);
+				for (const name of source.wildcardExports ?? source.members.keys()) {
+					if (name.startsWith('_') || parent.members.has(name)) continue;
+					if (!validPythonSymbol([...parent.module, name])) continue;
+					names.add(name);
+					if (names.size > 2048) return;
+				}
+			}
+		}
+		return names;
+	}
+
+	function wildcardMember(parent, name, depth = 0, local = false) {
 		if (depth >= maxReexports || parent.unknownStars || parent.shadowed?.has(name)) return;
 		// The importing module's __all__ controls public re-exports, not
 		// which names are in scope for its own class definitions.
@@ -652,8 +680,7 @@ export function pythonResolver(context, files) {
 	// null proves absence. An unknown, ambiguous or incomplete branch
 	// returns undefined and must invalidate matches from its siblings.
 	function selectWildcard(parent, name, depth) {
-		if (!wildcards.has(parent)) wildcards.set(parent, wildcardSources(parent));
-		const sources = wildcards.get(parent);
+		const sources = sourcesFor(parent);
 		if (!sources) return;
 		let found = null;
 		for (const source of sources) {
@@ -769,5 +796,5 @@ export function pythonResolver(context, files) {
 			return inheritedAs ? { ...value, inheritedAs } : value;
 		}
 	}
-	return { resolve, submodules, inheritedMembers };
+	return { resolve, submodules, wildcardNames, wildcardMember, inheritedMembers };
 }

@@ -188,7 +188,7 @@ function filterMatches(filter, key) {
 	return pattern.endsWith('$') ? key.endsWith(term) : key.includes(term);
 }
 
-function selected(object, options, modules = [], inherited, explicit) {
+function selected(object, options, extraNames, inherited, explicit) {
 	const members = options.members;
 	const inheritedNames = inherited?.keys() ?? [];
 	if (Array.isArray(members) && members.length)
@@ -200,7 +200,7 @@ function selected(object, options, modules = [], inherited, explicit) {
 			: (object.exports ??
 				[...object.members].filter(([, item]) => !item.alias).map(([key]) => key));
 	const filters = options.filters ?? [];
-	const keys = new Set([...names, ...modules, ...inheritedNames]);
+	const keys = new Set([...names, ...extraNames, ...inheritedNames]);
 	return [...keys].filter((key) => {
 		if (explicit && inherited?.has(key)) return true;
 		const member = object.members.get(key) ?? inherited?.get(key);
@@ -235,7 +235,7 @@ function signatureHtml(value, api) {
 
 function pythonHtml(
 	ref,
-	{ resolve, submodules, inheritedMembers },
+	{ resolve, submodules, wildcardNames, wildcardMember, inheritedMembers },
 	{ wholePage, heading, budget, api }
 ) {
 	const { target, raw } = ref;
@@ -307,7 +307,12 @@ function pythonHtml(
 		const start = text.length;
 		const summary = [];
 		const selection = depth === level ? options : value.module ? { filters: options.filters } : {};
-		let modules;
+		let modules, inferred;
+		const automatic = selection.members === undefined || selection.members === true;
+		if (automatic && value.stars && !value.exports && !value.dynamicExports) {
+			inferred = wildcardNames(value);
+			if (!inferred) return false;
+		}
 		if (
 			options.show_submodules === true &&
 			value.directory &&
@@ -318,11 +323,19 @@ function pythonHtml(
 			if (!modules) return false;
 		}
 		ancestors.add(value);
-		for (const child of selected(value, selection, modules, inherited, explicit)) {
+		const extraNames = [...(inferred ?? []), ...(modules ?? [])];
+		for (const child of selected(value, selection, extraNames, inherited, explicit)) {
 			const full = path + '.' + child;
 			const aliases = via.map((name) => name + '.' + child);
 			let member = value.members?.get(child) ?? inherited?.get(child);
-			if (member?.alias || (!member && value.module))
+			// Inferred exports are bindings in this module. Probing a sibling
+			// file per name could hide the binding and exhaust the file budget.
+			if (inferred?.has(child) && !modules?.has(child)) {
+				const binding = wildcardMember(value, child);
+				if (!binding) continue;
+				member = binding.member;
+				if (binding.via) aliases.push(...binding.via);
+			} else if (member?.alias || (!member && value.module))
 				member = resolve([...value.module, child], aliases);
 			// A re-export can point back to an ancestor or into private source.
 			// Recurse only into a physical child of the current package.
