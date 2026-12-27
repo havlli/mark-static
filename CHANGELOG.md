@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Infer public Python wildcard exports when modules omit `__all__`. Package directives list exports that resolve to one source, and individual references can follow a class or function past unrelated declarations in sibling modules.
 - Discover inherited Python members from local base classes with `inherited_members: true` or a list of names. Resolve overrides in Python's method resolution order and keep subclass anchors in guides, summaries and search.
 - Resolve public Python API names through chains of local wildcard imports and named aliases, including intermediate modules without `__all__`. Link guides through each verified name, recognize unparenthesized export tuples and refresh references when a competing source changes.
 - Include documented Python special methods and attributes in class references, summaries, links and search. Recover type-only signatures from simple `TYPE_CHECKING` blocks when a class has no matching runtime declaration.
