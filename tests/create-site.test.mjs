@@ -2953,7 +2953,7 @@ test('imports multi-level Python re-exports from a matched workspace and keeps s
 		'project/src/sdk/pyproject.toml': '[project]',
 		'project/src/sdk/acme/__init__.py': 'from .public import *\nfrom .options import *',
 		'project/src/sdk/acme/public.py': 'from .client import Client',
-		'project/src/sdk/acme/options.py': '__all__ = ["Options"]\nclass Options: pass',
+		'project/src/sdk/acme/options.py': 'class Options: pass',
 		'project/src/sdk/acme/_base.py':
 			'class Base:\n    def close(self): """Close the connection."""',
 		'project/src/sdk/acme/client.py': [

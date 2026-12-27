@@ -159,14 +159,14 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		);
 		await fs.writeFile(
 			path.join(pkg, '__init__.py'),
-			'"""Python adapter."""\nfrom ._api import *\nfrom ._other import *\n__all__ = ["connect"]'
+			'"""Python adapter."""\nfrom ._api import *\nfrom ._other import *'
 		);
 		await fs.writeFile(path.join(pkg, '_api.py'), 'from ._impl import open_handler as connect');
 		const impl = path.join(pkg, '_impl.py');
 		await fs.writeFile(impl, 'def open_handler(): """Connect to a handler."""');
 		await fs.writeFile(path.join(pkg, '_other.py'), 'from ._extra import *');
 		const other = path.join(pkg, '_extra.py');
-		await fs.writeFile(other, '__all__ = []');
+		await fs.writeFile(other, 'class Adapter: """Adapter configuration."""');
 		await fs.writeFile(path.join(pkg, '_secret.py'), 'class Secret: pass');
 		const base = path.join(pkg, '_base.py');
 		await fs.writeFile(base, 'class Base:\n    def close(self): """Close the connection."""');
@@ -196,6 +196,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		await runNode([cli, 'build', '--strict'], { cwd });
 		const home = await fs.readFile(path.join(cwd, 'build/index.html'), 'utf8');
 		assert.match(home, /id="handlers\.python\.connect"/);
+		assert.match(home, /id="handlers\.python\.Adapter"/);
 		assert.match(home, /id="handlers\.python\.client\.Client"/);
 		assert.match(home, /id="handlers\.python\.client\.Client\.close"/);
 		assert.match(home, /id="handlers\.python\.client\.Client\.region"/);
@@ -218,6 +219,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		);
 		const search = await fs.readFile(path.join(cwd, 'build', index), 'utf8');
 		assert.match(search, /Connect to a handler/);
+		assert.match(search, /Adapter configuration/);
 		assert.match(search, /Close the connection/);
 		assert.match(search, /Preferred service region/);
 		assert.match(search, /Maximum wait in seconds/);
@@ -240,10 +242,10 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			await fs.writeFile(base, 'class Base:\n    def reset(self): """Reset the connection."""');
 			await waitFor('/', 'Reset the connection');
 			await waitFor('/content/guide', '[Close][handlers.python.client.Client.close]');
-			await fs.writeFile(other, '__all__ = ["connect"]\ndef connect(): pass');
+			await fs.writeFile(other, 'def connect(): pass');
 			await waitFor('/content/guide', '[Connect][handlers.python.connect]');
 			await waitFor('/content/guide', '[Bridge][handlers.python._api.connect]');
-			await fs.writeFile(other, '__all__ = []');
+			await fs.writeFile(other, '__all__ = []\ndef connect(): pass');
 			await waitFor('/content/guide', connect);
 			await fs.writeFile(
 				client,
