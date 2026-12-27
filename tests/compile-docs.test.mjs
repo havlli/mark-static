@@ -5050,11 +5050,108 @@ test('multi-level re-exports refresh when indirect origins or competing modules 
 	assert.deepEqual((await compile([extra])).html, changed.html);
 });
 
+test('wildcards infer disjoint public declarations across modules without export lists', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n[Read][kit.Reader.read] [Origin][kit.parser.Reader.read]',
+		'api.md': '::: kit.Reader\n    options:\n        inherited_members: true',
+		'selected.md':
+			'::: kit\n    options:\n        members: [Event, Token, scan, FORMAT, open_stream]',
+		'kit/__init__.py': [
+			'from .events import *',
+			'from .tokens import *',
+			'from .io import *',
+			'from .parser import *'
+		].join('\n'),
+		'kit/events.py': 'class Event: pass',
+		'kit/tokens.py': [
+			'"""Token declarations."""',
+			'from dataclasses import dataclass',
+			'@dataclass',
+			'class Token:',
+			'    class Reader: pass',
+			'    value: str',
+			'class _Private: pass',
+			'def scan(): """Scan a token."""'
+		].join('\n'),
+		'kit/io.py': [
+			'from .streams import *',
+			'LIMIT = 8',
+			'FORMAT: str = "opaque"',
+			'async def write(): pass'
+		].join('\n'),
+		'kit/streams.py': 'from .impl import connect as open_stream\nclass Stream: pass',
+		'kit/impl.py': 'def connect(): """Start a stream."""',
+		'kit/parser.py': [
+			'__all__ = ["Reader"]',
+			'from .tokens import *',
+			'from .base import *',
+			'class Reader(Base):',
+			'    def read(self) -> Reader: """Read a token."""'
+		].join('\n'),
+		'kit/base.py': 'class Base:\n    def close(self): """Close a stream."""'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	const api = result.html.get('/content/api');
+	assert.match(api, /id="kit.Reader.read"/);
+	assert.match(api, /id="kit.Reader.close"/);
+	assert.equal(
+		result.html.get('/').match(/href="\/manual\/content\/api#kit.Reader.read"/g)?.length,
+		2
+	);
+	const selected = result.html.get('/content/selected');
+	for (const name of ['Event', 'Token', 'scan', 'FORMAT', 'open_stream'])
+		assert.ok(selected.includes('id="kit.' + name + '"'), name);
+	assert.doesNotMatch(selected, /opaque|_Private|kit.write/);
+	assert.match(JSON.stringify(result.manifest.searchIndex), /Start a stream/);
+});
+
+test('inferred wildcard bindings refresh when an unrelated declaration becomes a competitor', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n[Read][lib.Reader.read]',
+		'api.md': '# ::: lib',
+		'lib/__init__.py': 'from .main import *\nfrom .other import *\n__all__ = ["Reader"]',
+		'lib/main.py': 'class Reader:\n    def read(self): """Read data."""',
+		'lib/other.py': 'class Other: pass'
+	});
+	const compile = createDocsCompiler(options);
+	const file = path.join(options.rootDir, 'docs/lib/other.py');
+	const initial = await compile();
+	assert.deepEqual(initial.warnings, []);
+	assert.match(initial.html.get('/'), /href="\/manual\/content\/api#lib.Reader.read"/);
+	for (const source of ['class Reader: pass', 'Reader = 0', 'exec(source)']) {
+		await fs.writeFile(file, source);
+		const changed = await compile([file]);
+		assert.deepEqual(
+			changed.contentIssues.map((i) => i.target),
+			['lib.Reader']
+		);
+		assert.doesNotMatch(changed.html.get('/'), /href=/);
+		assert.doesNotMatch(JSON.stringify(changed.manifest.searchIndex), /Read data/);
+		assert.deepEqual(changed.html, (await compileDocs(options)).html);
+	}
+	await fs.writeFile(file, 'def other(): pass');
+	const restored = await compile([file]);
+	assert.deepEqual(restored.html, initial.html);
+	assert.deepEqual(restored.manifest.searchIndex, initial.manifest.searchIndex);
+});
+
 test('wildcard lookups refuse competing, incomplete and unsafe sources', async (t) => {
 	const inputs = {
 		duplicate: '__all__ = ["Thing"]\nclass Thing: pass',
 		undeclared: '__all__ = ["Thing"]',
-		unknown: 'class Other: pass',
+		conditional: 'if enabled:\n    class Thing: pass',
+		conditionalAssignment: 'if enabled:\n    Thing = None',
+		nested: 'from .empty import *\nif enabled:\n    Thing = None',
+		classScope: 'class Other:\n    global Thing\n    Thing = 1',
+		untracked: 'globals()[name] = object()',
+		getattr: 'def __getattr__(name): return load(name)',
+		unpacked: 'other, Thing = items',
+		chained: 'other = Thing = None',
+		assignment: 'Thing = 0',
+		parameter: 'def other(value=(Thing := 1)): pass',
+		broken: 'class Thing(: pass',
+		oversized: 'def Thing(value="' + 'x'.repeat(16384) + '"): pass',
 		computed: '__all__ = dynamic()',
 		partial: '__all__ = ["Other", *rest]',
 		alias: '__all__ = ["Thing"]\nfrom .a import Thing',
@@ -5069,6 +5166,7 @@ test('wildcard lookups refuse competing, incomplete and unsafe sources', async (
 			.map((pkg) => '## ::: ' + pkg + '.Thing')
 			.join('\n\n'),
 		'ambiguous/b/__init__.py': '__all__ = []',
+		'nested/empty.py': '',
 		'other/b.py': '__all__ = []'
 	};
 	for (const [pkg, source] of Object.entries(inputs)) {

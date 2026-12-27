@@ -346,14 +346,43 @@ function* statements(node, read, module) {
 	}
 }
 
+// A miss in members, shadowed and the local imports is evidence of absence
+// only if those collections account for every possible module binding.
+function knownBindings(item, read) {
+	if (item.name === 'Comment' || item.name === 'PassStatement') return true;
+	if (item.name === 'ExpressionStatement') return !!docstring(item, read);
+	if (item.name === 'AssignStatement') {
+		// Track simple constants, including undocumented ones. Chained and
+		// unpacking assignments can introduce names beyond the first target.
+		const target = item.firstChild;
+		if (target.name !== 'VariableName') return false;
+		const type = target.nextSibling;
+		const op = type?.name === 'TypeDef' ? type.nextSibling : type;
+		if (op && (op.name !== 'AssignOp' || op.nextSibling?.nextSibling)) return false;
+		if (op && !['String', 'Number', 'Boolean', 'None'].includes(op.nextSibling?.name)) return false;
+	} else {
+		const def = item.name === 'DecoratedStatement' ? item.lastChild : item;
+		if (def?.name !== 'FunctionDefinition' && def?.name !== 'ClassDefinition') return false;
+		const id = def.getChild('VariableName');
+		if (!id || !def.getChild('Body') || ['__getattr__', '__all__'].includes(read(id))) return false;
+	}
+	let known = true;
+	item.cursor().iterate((child) => {
+		// Function bodies have their own scope. Defaults, decorators and
+		// class bodies can still introduce bindings during module loading.
+		if (child.name === 'Body' && child.node.parent.name === 'FunctionDefinition') return false;
+		if (child.type.isError || child.name === 'NamedExpression' || child.name === 'ScopeStatement')
+			known = false;
+	});
+	return known;
+}
+
 function declarations(node, read, depth, owner) {
 	const module = !!owner;
 	const object = { members: new Map(), doc: docstring(node, read) };
-	// With no __all__, only a module made up of imports and docstrings
-	// can rule out a competing name by checking all of its imports.
-	if (module) object.importsOnly = true;
 	// Bound class descent by the same dotted-name limit as direct lookups.
 	if (depth >= maxSymbolParts) return object;
+	if (module) object.completeBindings = true;
 	let init, fallbacks;
 	for (const { item, typeOnly } of statements(node, read, module)) {
 		const members = typeOnly ? (fallbacks ??= new Map()) : object.members;
@@ -366,8 +395,8 @@ function declarations(node, read, depth, owner) {
 			imports(item, read, owner, object);
 			continue;
 		}
-		if (module && object.importsOnly && item.name !== 'Comment' && !docstring(item, read))
-			object.importsOnly = false;
+		if (module && object.completeBindings && !knownBindings(item, read))
+			object.completeBindings = false;
 		if (item.name === 'AssignStatement' && item.firstChild.name === 'VariableName') {
 			const name = read(item.firstChild);
 			if (typeOnly && !specialName.test(name)) continue;
@@ -393,7 +422,10 @@ function declarations(node, read, depth, owner) {
 		if (typeOnly && !specialName.test(name)) continue;
 		if (invalidDeclaration(def)) continue;
 		const header = functionHeader(def, body, read);
-		if (header.signature.length > 16384) continue;
+		if (header.signature.length > 16384) {
+			if (module) object.completeBindings = false;
+			continue;
+		}
 		if (!typeOnly && !module && name === '__init__' && def.name === 'FunctionDefinition')
 			init = def;
 		const start = body.firstChild.nextSibling;
@@ -630,7 +662,7 @@ export function pythonResolver(context, files) {
 			const binding = exportedBinding(source, name, depth);
 			if (binding === undefined) return;
 			if (binding === null) {
-				if (source.wildcardExports || !source.importsOnly) return;
+				if (source.wildcardExports || !source.completeBindings) return;
 				continue;
 			}
 			if (found) return;
