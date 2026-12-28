@@ -104,6 +104,23 @@ function aggregate(node, read, source, sequences) {
 	if (modules.every(Boolean)) return modules;
 }
 
+function addition(item, read, sequence) {
+	const target = item.firstChild;
+	if (
+		item.name === 'UpdateStatement' &&
+		read(target) === '__all__' &&
+		read(target.nextSibling) === '+=' &&
+		target.nextSibling.nextSibling?.from === item.lastChild.from
+	)
+		return sequence(item.lastChild);
+	if (item.name !== 'ExpressionStatement' || target?.name !== 'CallExpression') return;
+	const [arg, extra] = parts(target.lastChild);
+	if (!arg || extra) return;
+	const method = read(target.firstChild);
+	if (method === '__all__.extend') return sequence(arg);
+	if (method === '__all__.append' && string(arg, read)) return [string(arg, read)];
+}
+
 export function exportPlan(script, read, module) {
 	// Track helper bindings locally. A use outside a recognized expression
 	// may mutate a saved list or replace an imported module.
@@ -117,6 +134,7 @@ export function exportPlan(script, read, module) {
 		else if (!source.shadowed?.has(name)) sequences.set(name, [path]);
 	}
 	let inferred = false;
+	let partial = false;
 	let shared;
 	function expression(node, depth = 0) {
 		if (!node || depth > 24) return;
@@ -185,10 +203,21 @@ export function exportPlan(script, read, module) {
 		const assignment = item.name === 'AssignStatement' && target.name === 'VariableName';
 		const value = assignment && item.getChild('AssignOp')?.nextSibling;
 		const helpers = new Set();
+		const guarded = list && (item.name === 'TryStatement' || item.name === 'IfStatement');
 		let touches = false,
 			invalid = false;
 		item.cursor().iterate((child) => {
 			if (child.name === 'Body' && child.node.parent.name === 'FunctionDefinition') return false;
+			// Optional additions leave existing exports in place. The known
+			// subset cannot rule out other names in a downstream wildcard.
+			if (
+				guarded &&
+				child.type.is('Statement') &&
+				addition(child.node, read, (arg) => literalNames(arg, read))
+			) {
+				partial = true;
+				return false;
+			}
 			if (child.type.isError) invalid = true;
 			if (child.name !== 'VariableName' && child.name !== 'PropertyName') return;
 			const name = read(child);
@@ -225,23 +254,9 @@ export function exportPlan(script, read, module) {
 			continue;
 		}
 		if (!list) return;
-		let add;
-		if (
-			item.name === 'UpdateStatement' &&
-			read(target) === '__all__' &&
-			read(target.nextSibling) === '+=' &&
-			target.nextSibling.nextSibling?.from === item.lastChild.from
-		) {
-			add = expression(item.lastChild);
-		} else if (item.name === 'ExpressionStatement' && target.name === 'CallExpression') {
-			const [arg, extra] = parts(target.lastChild);
-			if (!arg || extra) return;
-			const method = read(target.firstChild);
-			if (method === '__all__.extend') add = expression(arg);
-			if (method === '__all__.append' && string(arg, read)) add = [string(arg, read)];
-		}
+		const add = addition(item, read, expression);
 		if (!add || list.length + add.length > limit) return;
 		list = list.concat(add);
 	}
-	if (list) return { list, inferred };
+	if (list) return { list, inferred, partial };
 }

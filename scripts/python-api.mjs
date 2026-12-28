@@ -764,6 +764,7 @@ export function pythonResolver(context, files) {
 			}
 		}
 		if (value.exportPlan.inferred) return { ...value, candidates: names };
+		if (value.exportPlan.partial) return { ...value, exports: names };
 		return { ...value, exports: names, wildcardExports: names, dynamicExports: false };
 	}
 

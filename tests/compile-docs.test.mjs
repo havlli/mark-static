@@ -4958,6 +4958,36 @@ test('local export lists can be imported, flattened or extended without running 
 	assert.doesNotMatch(result.html.get('/'), /hidden/);
 });
 
+test('optional additions preserve unconditional exports without proving a complete wildcard list', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# ::: kit',
+		'consumer.md': '# ::: kit.consumer',
+		'kit/__init__.py': [
+			'from .base import Client',
+			'__all__ = ["Client"]',
+			'try:',
+			'    from .plugin import Adapter',
+			'except ImportError:',
+			'    pass',
+			'else:',
+			'    __all__ += ["Adapter"]',
+			'if enabled:',
+			'    __all__.append("Option")',
+			'    __all__.extend(["Extension"])'
+		].join('\n'),
+		'kit/base.py': 'class Client: pass',
+		'kit/plugin.py': 'class Adapter: pass',
+		'kit/consumer.py': 'from kit import *\n__all__ = ["Client"]'
+	});
+	const result = await compileDocs(options);
+	assert.match(result.html.get('/'), /id="kit.Client"/);
+	assert.doesNotMatch(result.html.get('/'), /Adapter|Option|Extension/);
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		['kit.consumer.Client']
+	);
+});
+
 test('export list dependencies are read only when a directive needs the listing', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '# ::: kit.local\n\n## ::: kit\n    options:\n        members: false',
@@ -5013,6 +5043,7 @@ test('computed exports reject arbitrary code, incomplete lists, mutations and cy
 		mismatch: '__all__ = lcat(sys.modules["different." + m].__all__ for m in names)',
 		partial: '__all__ = ["read", *core.__all__, *unknown]',
 		stale: '__all__ = ["read"]\n__all__.clear()',
+		guarded: '__all__ = ["read"]\nif debug:\n    __all__.remove("read")',
 		staleUpdate: '__all__ = ["read"]\n__all__ += missing',
 		staleAlias: 'exports = ["read"]\n__all__ = exports\nexports.clear()',
 		staleImported: 'from .core import __all__ as exports\nexports.clear()\n__all__ = list(exports)',
