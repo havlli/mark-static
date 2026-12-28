@@ -104,6 +104,7 @@ function imports(node, read, owner, object, conditional = false) {
 			if (parts.length && (part.name === ',' || !part.nextSibling)) {
 				const binding = alias ?? parts[0];
 				if (binding === '__all__') object.dynamicExports = true;
+				if (binding === '__getattr__') object.completeBindings = false;
 				(object.shadowed ??= new Set()).add(binding);
 				if (!conditional) (object.imports ??= new Map()).set(binding, alias ? parts : [binding]);
 				parts = [];
@@ -134,6 +135,7 @@ function imports(node, read, owner, object, conditional = false) {
 			part = part.nextSibling.nextSibling;
 		const binding = read(part);
 		if (binding === '__all__') object.dynamicExports = true;
+		if (binding === '__getattr__') object.completeBindings = false;
 		if (conditional) (object.shadowed ??= new Set()).add(binding);
 		else object.members.set(binding, { alias: [...base, original] });
 	}
@@ -346,32 +348,130 @@ function* statements(node, read, module) {
 	}
 }
 
-// A miss in members, shadowed and the local imports is evidence of absence
-// only if those collections account for every possible module binding.
-function knownBindings(item, read) {
-	if (item.name === 'Comment' || item.name === 'PassStatement') return true;
-	if (item.name === 'ExpressionStatement') return !!docstring(item, read);
-	if (item.name === 'AssignStatement') {
-		// Track simple constants, including undocumented ones. Chained and
-		// unpacking assignments can introduce names beyond the first target.
-		const target = item.firstChild;
-		if (target.name !== 'VariableName') return false;
-		const type = target.nextSibling;
-		const op = type?.name === 'TypeDef' ? type.nextSibling : type;
-		if (op && (op.name !== 'AssignOp' || op.nextSibling?.nextSibling)) return false;
-		if (op && !['String', 'Number', 'Boolean', 'None'].includes(op.nextSibling?.name)) return false;
-	} else {
-		const def = item.name === 'DecoratedStatement' ? item.lastChild : item;
-		if (def?.name !== 'FunctionDefinition' && def?.name !== 'ClassDefinition') return false;
-		const id = def.getChild('VariableName');
-		if (!id || !def.getChild('Body') || ['__getattr__', '__all__'].includes(read(id))) return false;
+// An assignment's value need not be constant to know which names it binds.
+// Reserve every target we don't document, including names nested in unpacking.
+// Never infer a declaration from a value or treat a property as a module name.
+function reserveTarget(target, read, object, depth = 0) {
+	if (depth >= maxSymbolParts) return false;
+	switch (target.name) {
+		case 'VariableName': {
+			const name = read(target);
+			(object.shadowed ??= new Set()).add(name);
+			if (name === '__all__') object.dynamicExports = true;
+			return name !== '__getattr__';
+		}
+		case 'TupleExpression':
+		case 'ParenthesizedExpression':
+		case 'ArrayExpression':
+			for (let part = target.firstChild.nextSibling; part?.nextSibling; part = part.nextSibling) {
+				if (part.name === ',' || part.name === '*' || part.name === 'Comment') continue;
+				if (!reserveTarget(part, read, object, depth + 1)) return false;
+			}
+			return true;
+		case 'MemberExpression':
+			return target.firstChild.name === 'VariableName' && target.lastChild.name === 'PropertyName';
+		default:
+			return false;
 	}
+}
+
+function singleAssignment(item) {
+	const target = item.firstChild;
+	if (item.name !== 'AssignStatement' || target.name !== 'VariableName') return false;
+	const next = target.nextSibling;
+	const op = next?.name === 'TypeDef' ? next.nextSibling : next;
+	return !op || (op.name === 'AssignOp' && item.getChildren('AssignOp').length === 1);
+}
+
+function knownTargets(item, read, object) {
+	// Direct single assignments are recorded by declarations, even when
+	// undocumented. Deletions and possible assignments only veto a name.
+	if (item.parent.name === 'Script' && singleAssignment(item))
+		return read(item.firstChild) !== '__getattr__';
+	const end = item.getChildren('AssignOp').at(-1) ?? item.getChild('UpdateOp');
+	for (
+		let part = item.firstChild;
+		part && (!end || part.from < end.from);
+		part = part.nextSibling
+	) {
+		if (['del', ',', '*', 'TypeDef', 'AssignOp', 'Comment'].includes(part.name)) continue;
+		if (!reserveTarget(part, read, object)) return false;
+	}
+	return true;
+}
+
+function knownStatement(node, read, object) {
+	switch (node.name) {
+		case 'AssignStatement':
+		case 'DeleteStatement':
+		case 'UpdateStatement':
+			return knownTargets(node, read, object);
+		case 'FunctionDefinition':
+		case 'ClassDefinition': {
+			const id = node.getChild('VariableName');
+			if (!id || !node.getChild('Body') || ['__getattr__', '__all__'].includes(read(id)))
+				return false;
+			const parent = node.parent.name === 'DecoratedStatement' ? node.parent.parent : node.parent;
+			return parent.name === 'Script' || reserveTarget(id, read, object);
+		}
+		case 'DecoratedStatement':
+		case 'ExpressionStatement':
+		case 'IfStatement':
+		case 'ImportStatement':
+		case 'PassStatement':
+		case 'StatementGroup':
+			return true;
+		default:
+			return false;
+	}
+}
+
+// A conditional declaration can veto a name but cannot supply it. Only use
+// absence as evidence when every statement's possible bindings are known.
+function knownBindings(item, read, object) {
 	let known = true;
+	let classEnd = 0;
 	item.cursor().iterate((child) => {
-		// Function bodies have their own scope. Defaults, decorators and
-		// class bodies can still introduce bindings during module loading.
-		if (child.name === 'Body' && child.node.parent.name === 'FunctionDefinition') return false;
-		if (child.type.isError || child.name === 'NamedExpression' || child.name === 'ScopeStatement')
+		const { name } = child;
+		if (name === 'Body') {
+			if (child.node.parent.name === 'FunctionDefinition') return false;
+			if (child.node.parent.name === 'ClassDefinition') classEnd = Math.max(classEnd, child.to);
+		}
+		if (
+			child.type.isError ||
+			name === 'NamedExpression' ||
+			name === 'ScopeStatement' ||
+			(name === 'AssignOp' && read(child) === ':=')
+		)
+			known = false;
+		// Class assignments have their own scope. Still check for explicit
+		// global writes, parse errors and bindings in decorators and defaults.
+		if (name === 'PropertyName' && ['__dict__', 'exec', 'eval'].includes(read(child)))
+			known = false;
+		if (name === 'VariableName') {
+			const key = read(child);
+			if (
+				['exec', 'eval', 'globals', 'setattr', 'delattr'].includes(key) ||
+				(key === 'locals' && child.from >= classEnd)
+			)
+				known = false;
+			if (key === 'vars') {
+				// Iterating a namespace view does not introduce module bindings.
+				const call = child.node.parent;
+				const access = call.parent;
+				if (
+					call.name !== 'CallExpression' ||
+					access.name !== 'MemberExpression' ||
+					!['keys', 'values', 'items'].includes(read(access.lastChild))
+				)
+					known = false;
+			}
+		}
+		if (
+			child.from >= classEnd &&
+			child.type.is('Statement') &&
+			!knownStatement(child.node, read, object)
+		)
 			known = false;
 	});
 	return known;
@@ -395,9 +495,12 @@ function declarations(node, read, depth, owner) {
 			imports(item, read, owner, object);
 			continue;
 		}
-		if (module && object.completeBindings && !knownBindings(item, read))
-			object.completeBindings = false;
-		if (item.name === 'AssignStatement' && item.firstChild.name === 'VariableName') {
+		if (module && !knownBindings(item, read, object)) object.completeBindings = false;
+		if (
+			module
+				? singleAssignment(item)
+				: item.name === 'AssignStatement' && item.firstChild.name === 'VariableName'
+		) {
 			const name = read(item.firstChild);
 			if (typeOnly && !specialName.test(name)) continue;
 			if (name === '__all__' && module) {

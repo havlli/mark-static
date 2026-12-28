@@ -5229,6 +5229,39 @@ test('inferred wildcard bindings refresh when an unrelated declaration becomes a
 	assert.deepEqual(restored.manifest.searchIndex, initial.manifest.searchIndex);
 });
 
+test('wildcards distinguish assignment targets from names used in expressions', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n[Read][lib.Reader.read]',
+		'api.md': '# ::: lib',
+		'selected.md': '# ::: lib.Token',
+		'lib/__init__.py': 'from .main import *\nfrom .options import *',
+		'lib/main.py': 'class Reader:\n    def read(self): pass\nclass Token: pass',
+		'lib/options.py': [
+			'logger = get_logger(__name__)',
+			'logger.debug("not executed")',
+			'DEFAULTS = {"Reader": [1, 2], "Token": {3, 4}}',
+			'Pair = tuple[Token, Reader]',
+			'keys = [key for key in DEFAULTS]',
+			'first, (second, *rest) = load(DEFAULTS)',
+			'left = right = object()',
+			'first.Reader = Reader',
+			'del right',
+			'if enabled():',
+			'    logger.info("enabled")',
+			'    fallback = Reader()',
+			'class Option: pass'
+		].join('\n')
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	assert.match(result.html.get('/'), /href="\/manual\/content\/api#lib.Reader.read"/);
+	const api = result.html.get('/content/api');
+	for (const name of ['Reader', 'Token', 'Option'])
+		assert.ok(api.includes('id="lib.' + name + '"'));
+	assert.doesNotMatch(api, /not executed|DEFAULTS|fallback|first|lib.Pair/);
+	assert.match(result.html.get('/content/selected'), /id="lib.Token"/);
+});
+
 test('wildcard lookups refuse competing, incomplete and unsafe sources', async (t) => {
 	const inputs = {
 		duplicate: '__all__ = ["Thing"]\nclass Thing: pass',
@@ -5238,8 +5271,23 @@ test('wildcard lookups refuse competing, incomplete and unsafe sources', async (
 		nested: 'from .empty import *\nif enabled:\n    Thing = None',
 		classScope: 'class Other:\n    global Thing\n    Thing = 1',
 		untracked: 'globals()[name] = object()',
+		dynamic: 'globals().update(values)',
+		namespace: 'sys.modules[__name__].__dict__.update(values)',
+		setattr: 'setattr(sys.modules[__name__], name, value)',
+		importedHook: 'from .hooks import lookup as __getattr__',
+		mutableView: 'vars().update(values)',
+		execute: 'result = exec(source)',
+		evaluate: 'evaluate = eval(source)',
+		conditionalExec: 'if enabled:\n    exec(source)',
+		mutation: 'registry[dynamic] = value',
+		walrus: 'other = factory(Thing := 1)',
+		comprehension: 'other = [(Thing := x) for x in items]',
+		hook: '__getattr__ = resolve',
 		getattr: 'def __getattr__(name): return load(name)',
 		unpacked: 'other, Thing = items',
+		nestedTarget: '(head, [*rest, Thing]) = items',
+		deleted: 'del Thing',
+		updated: 'Thing += 1',
 		chained: 'other = Thing = None',
 		assignment: 'Thing = 0',
 		parameter: 'def other(value=(Thing := 1)): pass',
