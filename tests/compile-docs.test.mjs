@@ -5578,6 +5578,56 @@ test('Python cross-package lazy and optional imports distinguish mapped implemen
 	assert.doesNotMatch(result.html.get('/'), /def run|Unmapped source/);
 });
 
+test('Python cross-package re-exports retain classes passed through local helpers that return their input', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# ::: sdk',
+		'../src/sdk/__init__.py':
+			'from core import Client, Changed, Conditional, Unknown, Decorated, Generator, Replaced',
+		'../src/core/__init__.py': [
+			'def update(cls: type, options=None):',
+			'    if options is None: options = cls.defaults',
+			'    cls.extra = options',
+			'    return cls',
+			'def change(cls):',
+			'    cls, other = factory()',
+			'    return cls',
+			'def choose(cls):',
+			'    if fast: return other',
+			'    return cls',
+			'@wrapper',
+			'def decorated(cls): return cls',
+			'def generate(cls):',
+			'    yield cls',
+			'    return cls',
+			'class Client:',
+			'    """Original class."""',
+			'    def read(self): pass',
+			'Client = update(update(Client), options=[x for x in options])',
+			'class Changed: pass',
+			'Changed = change(Changed)',
+			'class Conditional: pass',
+			'Conditional = choose(Conditional)',
+			'class Unknown: pass',
+			'Unknown = update(unavailable(Unknown))',
+			'class Decorated: pass',
+			'Decorated = decorated(Decorated)',
+			'class Generator: pass',
+			'Generator = generate(Generator)',
+			'class Replaced: pass',
+			'Replaced = update(Client)'
+		].join('\n')
+	});
+	options.config = { pythonPackages: { sdk: '../src/sdk', core: '../src/core' } };
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	assert.match(result.html.get('/'), /Original class/);
+	assert.match(result.html.get('/'), /id="sdk.Client.read"/);
+	assert.doesNotMatch(
+		result.html.get('/'),
+		/Changed|Conditional|Unknown|Decorated|Generator|Replaced|extra/
+	);
+});
+
 test('Python cross-package aliases reject unmapped, shadowed, ambiguous and cyclic targets', async (t) => {
 	const names = ['Foreign', 'Shadow', 'Ambiguous', 'Loop', 'Missing', 'WrongCase'];
 	const options = await fixture(t, {

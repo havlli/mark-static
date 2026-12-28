@@ -774,6 +774,51 @@ function runtimeFunction(item, read, name, object) {
 	return { ...member, signature, types };
 }
 
+// A class can be decorated after its definition as C = decorate(C).
+// Require a local function with one final return of its unchanged first
+// parameter. Attribute writes are fine, but never infer the added members.
+function returnsInput(def, body, read) {
+	if (def.firstChild.name !== 'def') return false;
+	const first = def.getChild('ParamList')?.firstChild?.nextSibling;
+	const result = body.getChildren('Statement').at(-1);
+	if (
+		first?.name !== 'VariableName' ||
+		result?.name !== 'ReturnStatement' ||
+		result.firstChild.nextSibling?.name !== 'VariableName' ||
+		result.firstChild.nextSibling.nextSibling ||
+		read(first) !== read(result.lastChild)
+	)
+		return false;
+	const writes = {};
+	let safe = true;
+	body.cursor().iterate((child) => {
+		if (!safe || child.from === result.from) return false;
+		const { name } = child;
+		if (child.type.isError || name === 'yield' || name === 'NamedExpression') safe = false;
+		if (!child.type.is('Statement')) return;
+		if (name === 'AssignStatement') safe = knownTargets(child.node, read, writes);
+		else if (name !== 'IfStatement' && name !== 'ExpressionStatement') safe = false;
+	});
+	return safe && !writes.shadowed?.has(read(first));
+}
+
+function preservesClass(item, read, object, name) {
+	if (!object.members.get(name)?.members || object.stars || object.conditionalStars) return false;
+	let call = item.firstChild.nextSibling?.nextSibling;
+	if (call?.name !== 'CallExpression' || call.nextSibling || invalidDeclaration(item)) return false;
+	for (let depth = 0; depth < maxReexports; depth++) {
+		if (call.firstChild.name !== 'VariableName') return false;
+		const helper = read(call.firstChild);
+		if (!object.members.get(helper)?.returnsInput || object.shadowed?.has(helper)) return false;
+		const arg = call.getChild('ArgList')?.firstChild?.nextSibling;
+		if (![',', ')'].includes(arg?.nextSibling?.name)) return false;
+		if (arg.name === 'VariableName') return read(arg) === name;
+		if (arg.name !== 'CallExpression') return false;
+		call = arg;
+	}
+	return false;
+}
+
 function declarations(node, read, depth, owner, branches) {
 	const module = !!owner;
 	const object = { members: new Map(), doc: docstring(node, read) };
@@ -808,6 +853,7 @@ function declarations(node, read, depth, owner, branches) {
 			if (name === '__all__' && module) {
 				readExports(item, read, object);
 			} else {
+				if (module && preservesClass(item, read, object, name)) continue;
 				if (module && item.parent.name === 'Body') {
 					const member = runtimeFunction(item, read, name, object);
 					if (member) {
@@ -861,6 +907,7 @@ function declarations(node, read, depth, owner, branches) {
 		)
 			continue;
 		const member = { ...child, ...header };
+		if (module && item === def && returnsInput(def, body, read)) member.returnsInput = true;
 		if (module && name === '__getattr__')
 			getter =
 				item === def && def.name === 'FunctionDefinition' && !members.has(name)
