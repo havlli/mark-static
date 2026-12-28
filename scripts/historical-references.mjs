@@ -1,6 +1,6 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { isPublicPath, publicEntry } from './compile-docs.mjs';
+import { isPublicPath, publicEntry } from './content-paths.mjs';
 import { parseMarkdown } from '../src/lib/markdown/metadata.js';
 import { prepareMarkdown } from '../src/lib/markdown/render-content.js';
 

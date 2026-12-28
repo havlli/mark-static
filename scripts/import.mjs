@@ -3,20 +3,9 @@ import { lstatSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
-import {
-	compileDocs,
-	imageSource,
-	isPublicPath,
-	publicEntry,
-	resolveImageRoot
-} from './compile-docs.mjs';
-import {
-	angularAssets,
-	commonJSConfig,
-	defaultDirectory,
-	detectImport,
-	relativeDir
-} from './detect-import.mjs';
+import { compileDocs } from './compile-docs.mjs';
+import { commonJSConfig, defaultDirectory, detectImport, relativeDir } from './detect-import.mjs';
+import { localRepairs } from './automatic-repairs.mjs';
 import { suggestExternalLinks } from './external-link-suggestions.mjs';
 import { planGeneratedDocs } from './generated-docs.mjs';
 import { count, guideLinks, line, printLinkReport, replayFlags } from './guide-links.mjs';
@@ -41,69 +30,9 @@ import {
 	repositoryOptions
 } from './repository-recovery.mjs';
 import { configSource, resolveContent } from './project.mjs';
-import { isRedirectPath } from './redirects.mjs';
 import { apiReview } from './verify-api.mjs';
 
 const filename = 'markstatic.config.js';
-
-function imageRoots(content, local, images, source, projectRoot) {
-	if (!images.size) return [];
-	const inside = [...local, '.vuepress/public', '.vitepress/public'];
-	const candidates = new Set(inside);
-	function add(base, dir) {
-		const target = path.resolve(base, dir);
-		if (!projectRoot || !relativeDir(projectRoot, target).startsWith('../'))
-			candidates.add(relativeDir(content, target));
-	}
-	if (source !== content) {
-		for (const dir of ['.', 'public', 'static', '.vuepress/public', '.vitepress/public'])
-			add(source, dir);
-	}
-	for (const dir of ['../website/static', '../static', '../public']) add(source, dir);
-	if (projectRoot) {
-		for (const dir of ['website/static', 'static', 'public']) add(projectRoot, dir);
-		if ([...images].every((file) => file.startsWith('assets/')) && angularAssets(projectRoot))
-			add(projectRoot, 'src');
-	} else if (source.endsWith(path.join('src', 'content', 'docs'))) add(source, '../../../public');
-	const matches = [...candidates].filter((name) => {
-		let root;
-		try {
-			root = resolveImageRoot(content, name);
-		} catch {
-			return false;
-		}
-		return [...images].some((file) => imageSource(content, root, file));
-	});
-	// Keep local assets ahead of sibling sites, just like unconfigured builds.
-	const preferred = matches.filter((dir) => local.includes(dir));
-	if (preferred.length) return preferred;
-	const bundled = matches.filter((dir) => inside.includes(dir));
-	return bundled.length ? bundled : matches;
-}
-
-// Only suggest paths confirmed in this checkout. Never turn arbitrary missing
-// pages into external URLs, and never publish scripts or directory contents.
-function repositoryLink(root, repositoryPath, { file, absolute, url }) {
-	if (!isPublicPath(file) || /\.mdx?$/i.test(file)) return;
-	const target = absolute ? file : path.posix.join(repositoryPath, file);
-	const entry = publicEntry(root, target);
-	if (entry?.isDirectory() && (absolute || url.split(/[?#]/, 1)[0].endsWith('/')))
-		return target + '/';
-	if (entry?.isFile() && /\.(?:html?|[cm]?[jt]sx?)$/i.test(file)) return target;
-}
-
-function addRedirects(redirects, source, redirectFrom, notes) {
-	if (redirectFrom === undefined) return;
-	for (const value of Array.isArray(redirectFrom) ? redirectFrom : [redirectFrom]) {
-		const route = typeof value === 'string' && ('/' + value.replace(/^\//, '')).replace(/\/$/, '');
-		if (!route || !isRedirectPath(route)) {
-			notes.add(source + ' has an unsupported redirect_from path. Review redirects manually.');
-		} else if (redirects.has(route) && redirects.get(route) !== source) {
-			redirects.set(route, null);
-			notes.add('Multiple pages claim ' + route + '. Choose one redirect destination.');
-		} else redirects.set(route, source);
-	}
-}
 
 // Keep only the unresolved links from the latest pass. A redirect or a
 // repository mapping discovered on the first pass may already fix a link.
@@ -157,8 +86,7 @@ export async function planImport(
 	{ linkRepairs = [], groupRepairs = [], onManifest } = {}
 ) {
 	const detected = detectRepository(content, repository);
-	const { config, frameworks, repositoryRoot, projectRoot, local, homepage, major, packages } =
-		detected;
+	const { config, frameworks, repositoryRoot, homepage, major, packages } = detected;
 	if (mirror) {
 		for (const [name, version] of detectImport(mirror).packages) {
 			if (packages.has(name) && packages.get(name) !== version)
@@ -177,9 +105,6 @@ export async function planImport(
 	const notes = new Set();
 	if (staticMdx) config.staticMdx = true;
 	const hosted = new Set();
-	const titles = new Map(),
-		links = new Map(),
-		redirects = new Map();
 	const options = {
 		rootDir: root,
 		contentDir: content,
@@ -191,29 +116,12 @@ export async function planImport(
 	// and links that already resolve cannot generate configuration.
 	let compiled = await validateImport({
 		...options,
-		onPage({ source, untitled, title, redirectFrom, resources }) {
-			if (untitled && title.trim()) titles.set(source, title[0].toUpperCase() + title.slice(1));
-			addRedirects(redirects, source, redirectFrom, notes);
+		onPage({ resources }) {
 			for (const { key, url } of resources) {
 				if (key === 'href' && /^https:\/\//i.test(url)) hosted.add(url);
 			}
 		}
 	});
-	// Absolute and relative references can share one config key. Require
-	// exactly one confirmed destination across all spellings.
-	if (repositoryRoot && config.site.repositoryPath) {
-		for (const [file, references] of Map.groupBy(compiled.missing, (item) => item.file)) {
-			const targets = new Set(
-				references.map((item) => repositoryLink(repositoryRoot, config.site.repositoryPath, item))
-			);
-			targets.delete(undefined);
-			if (targets.size > 1)
-				notes.add(
-					'Conflicting repository destinations for ' + file + '. Review these links manually.'
-				);
-			else if (targets.size === 1) links.set(file, targets.values().next().value);
-		}
-	}
 	const mdxFiles = compiled.stats.mdxFiles ?? 0;
 	if (config.repositoryIncludes) {
 		const documents = config.repositoryIncludes;
@@ -243,27 +151,8 @@ export async function planImport(
 		notes.add(
 			`Skipped ${count(mdxFiles, 'MDX file')}. Use --static-mdx to include MDX as static Markdown.`
 		);
-	const images = new Set(
-		compiled.images.filter(({ absolute }) => absolute).map(({ asset }) => asset)
-	);
-	// A full path in a detected image root takes priority over a shorter
-	// match. Recheck with the selected root before reporting any recoveries.
-	for (const { asset } of compiled.imageRepairs) images.add(asset);
-	const roots = imageRoots(content, local, images, detected.source, projectRoot);
-	if (roots.length === 1) config.imageRoot = roots[0];
-	if (titles.size) config.fallbackTitles = Object.fromEntries(titles);
-	if (links.size) config.repositoryLinks = Object.fromEntries(links);
-	// Some generators give a page outside the indexed folder a public
-	// permalink such as /rules/index.html. Limit these to actual missing paths.
-	const missingPaths = new Set(compiled.missing.map(({ file }) => '/' + file));
-	for (const [source, { permalink }] of compiled.pages) {
-		if (typeof permalink !== 'string' || !permalink.startsWith('/')) continue;
-		const route = permalink.replace(/\/(?:index\.html)?$/, '');
-		if (missingPaths.has(route) && isRedirectPath(route))
-			addRedirects(redirects, source, route, notes);
-	}
-	const legacy = [...redirects].filter(([, source]) => source);
-	if (legacy.length) config.redirects = Object.fromEntries(legacy);
+	const { settings, roots, redirects } = localRepairs(content, detected, compiled, notes);
+	Object.assign(config, settings);
 	const { generatedDocs, generatedRepairs } = await planGeneratedDocs(
 		content,
 		mirror,
@@ -275,7 +164,7 @@ export async function planImport(
 
 	// Report exactly what check will see after saving. Keep the rest of the
 	// plan usable if an upstream redirect would overwrite a generated path.
-	if (titles.size || links.size || legacy.length || roots.length === 1 || generatedRepairs.length) {
+	if (Object.keys(settings).length || generatedRepairs.length) {
 		try {
 			compiled = await validateImport(options);
 		} catch (error) {

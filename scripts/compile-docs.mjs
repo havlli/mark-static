@@ -12,10 +12,11 @@ import {
 	assetDirectory,
 	isPublicPath,
 	publicEntry,
-	resolveDirectory
+	resolveImageRoot,
+	imageSource
 } from './content-paths.mjs';
 
-export { isPublicPath, publicEntry };
+export { isPublicPath, publicEntry, resolveImageRoot, imageSource };
 
 export function sourceOf(page) {
 	return decodeURIComponent(page.contentFile.slice('/content/'.length));
@@ -37,20 +38,6 @@ const imageExtension = /\.(?:avif|gif|jpe?g|png|svg|webp)$/i;
 
 function isAsset(root, file) {
 	return !/\.(?:md|mdx|markdown|html?|js|mjs)$/i.test(file) && isPublicFile(root, file);
-}
-
-// An explicit image root is relative to the Markdown directory. Only an
-// author-supplied setting can select a directory outside that tree.
-export function resolveImageRoot(contentRoot, setting) {
-	return resolveDirectory(contentRoot, setting, 'imageRoot');
-}
-
-export function imageSource(contentRoot, root, file) {
-	// SVGs are already valid content assets. Keep roots outside the Markdown
-	// tree raster-only, even for an explicitly configured image directory.
-	const localSvg = /\.svg$/i.test(file) && root?.startsWith(contentRoot + path.sep);
-	if ((localSvg || /\.(?:avif|gif|jpe?g|png|webp)$/i.test(file)) && isPublicFile(root, file))
-		return path.join(root, file);
 }
 
 function isScript(root, file) {

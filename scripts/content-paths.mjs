@@ -81,3 +81,18 @@ export function resolveDirectory(contentRoot, setting, name) {
 	}
 	return root;
 }
+
+export function resolveImageRoot(contentRoot, setting) {
+	return resolveDirectory(contentRoot, setting, 'imageRoot');
+}
+
+export function imageSource(contentRoot, root, file) {
+	// SVGs are already valid content assets. Keep roots outside the Markdown
+	// tree raster-only, even for an explicitly configured image directory.
+	const localSvg = /\.svg$/i.test(file) && root?.startsWith(contentRoot + path.sep);
+	if (
+		(localSvg || /\.(?:avif|gif|jpe?g|png|webp)$/i.test(file)) &&
+		publicEntry(root, file)?.isFile()
+	)
+		return path.join(root, file);
+}
