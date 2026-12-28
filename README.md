@@ -2,7 +2,7 @@
 
 **mark-static** turns a folder of Markdown files into a static SvelteKit documentation site.
 
-[Demo site](https://havlli.github.io/mark-static/)
+[Interactive demo](https://havlli.github.io/mark-static/) · [Example Markdown files](https://github.com/havlli/mark-static/tree/main/website/example/docs)
 
 ## Preview an existing folder
 

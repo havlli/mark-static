@@ -4,10 +4,13 @@
  * Scaffolded sites should be able to change identity, content location,
  * deployment base paths, and high-level theme choices from this file.
  */
+const description =
+	'Turn a Markdown folder into a searchable static site with zero configuration. Preview locally, check links and publish to any static host.';
+
 export default {
 	site: {
 		name: 'mark-static',
-		description: 'Dynamic Markdown to static site generator with SvelteKit.',
+		description,
 		docsLabel: 'Documentation',
 		repositoryUrl: 'https://github.com/havlli/mark-static',
 		basePath: '/mark-static',
@@ -22,8 +25,8 @@ export default {
 		background: 'aurora'
 	},
 	homepage: {
-		title: 'Convert Your Markdown Files to Static Site',
-		description: 'Dynamic Markdown to static site generator with SvelteKit.',
+		title: 'Markdown to searchable documentation',
+		description,
 		primaryLabel: 'Documentation',
 		secondaryLabel: 'View on GitHub'
 	}
