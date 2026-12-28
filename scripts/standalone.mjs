@@ -216,7 +216,16 @@ async function copySite(targetDir, project, config) {
 		project.content,
 		project.config,
 		project.root,
-		external
+		external,
+		{
+			autoRepair: project.autoRepair,
+			onRepairs({ imageRoot, ...portable }) {
+				// Freeze the working links and titles. Images move into the export.
+				if (imageRoot && targetDir.startsWith(path.resolve(project.content, imageRoot) + path.sep))
+					throw new Error('Choose an output directory outside the image directory.');
+				Object.assign(config, portable);
+			}
+		}
 	);
 	// Rebase companion source directories outside static/. Never copy an entire
 	// directory or publish the original code as a downloadable script.

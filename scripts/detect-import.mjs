@@ -250,9 +250,7 @@ export function detectImport(content, boundary) {
 		}
 	}
 	if (name) site.name = name;
-	const local = ['public', 'static'].filter((dir) => directory(content, dir));
 	const config = { site };
-	if (local.length === 1) config.imageRoot = local[0];
 	// A package archive with repository.directory may be only a subtree.
 	const repositoryRoot = repository?.prefix ? undefined : repository?.root;
 	const projectRoot = checkout ?? boundary ?? repositoryRoot;
@@ -305,7 +303,6 @@ export function detectImport(content, boundary) {
 		frameworks: [...frameworks],
 		repositoryRoot,
 		projectRoot,
-		local,
 		homepage,
 		homepageConflict: homepages.size > 1,
 		major,

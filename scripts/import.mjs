@@ -72,8 +72,6 @@ export async function planImport(
 				);
 		}
 	}
-	// Only freeze a root into the generated config when published images use it.
-	delete config.imageRoot;
 	config.content = { dir: relativeDir(root, content) };
 	const notes = new Set();
 	if (staticMdx) config.staticMdx = true;

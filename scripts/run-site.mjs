@@ -122,8 +122,6 @@ export async function runSite(command, args) {
 	const serveBuild = command === 'preview' && !values.legacy && !positionals.length;
 	if (project.detected && !serveBuild) {
 		const hints = [...project.detected.frameworks, config.site.repositoryUrl];
-		// Choose the root from actual image references on each live refresh.
-		delete config.imageRoot;
 		if (config.includeRoots)
 			hints.push('includeRoots ' + Object.values(config.includeRoots).join(', '));
 		if (config.pythonPackages)

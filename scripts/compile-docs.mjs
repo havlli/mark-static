@@ -1010,22 +1010,38 @@ export async function collectContentFiles(
 	contentDir,
 	config,
 	pluginRoot,
-	externalIncludes
+	externalIncludes,
+	{ autoRepair, onRepairs } = {}
 ) {
 	const cache = createCache();
 	const assets = new Map();
-	const { repositoryImages, apiPackages, errors } = await compileDocs(
-		{ rootDir, contentDir, config, pluginRoot, includeDrafts: false, sourceAssets: assets },
+	const { repositoryImages, apiPackages, errors, repairs } = await compileDocs(
+		{
+			rootDir,
+			contentDir,
+			config,
+			pluginRoot,
+			autoRepair,
+			includeDrafts: false,
+			sourceAssets: assets
+		},
 		cache
 	);
 	assertValid(errors);
+	if (repairs) onRepairs?.(repairs);
 	const files = new Map(assets);
 	const context = {
 		contentRoot: contentDir,
 		staticRoot: path.join(rootDir, 'static'),
-		imageRoot: resolveImageRoot(contentDir, config?.imageRoot),
+		imageRoot: resolveImageRoot(contentDir, repairs?.imageRoot ?? config?.imageRoot),
 		linkRepairs: linkRepairs(config?.linkRepairs)
 	};
+	// Published pages drive repairs. Preserve a local public directory used
+	// only by draft images without letting drafts choose the site's root.
+	if (autoRepair && !context.imageRoot) {
+		const local = ['public', 'static'].filter((dir) => publicEntry(contentDir, dir)?.isDirectory());
+		if (local.length === 1) context.imageRoot = path.join(contentDir, local[0]);
+	}
 	// Keep the two lookup roots distinct on export. Flattening both into the
 	// Markdown tree would make /demo.png shadow the README's own demo.png.
 	if (externalIncludes && repositoryImages.size) {

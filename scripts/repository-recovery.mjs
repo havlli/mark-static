@@ -137,7 +137,6 @@ export function detectRepository(content, repository) {
 				delete config.pythonPackages[name];
 			else config.pythonPackages[name] = relativeDir(content, path.resolve(source, dir));
 		}
-		detected.local = copy.local;
 	}
 	return { ...detected, source, matchedSource: repository?.matchedSource };
 }

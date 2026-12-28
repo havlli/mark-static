@@ -573,6 +573,31 @@ test('import proposes validated portable settings and only creates a new file on
 	assert.equal(await fs.readFile(path.join(cwd, 'documentation/index.md'), 'utf8'), index);
 });
 
+test('standalone export preserves automatic repairs without keeping paths into the checkout', async (t) => {
+	const { cwd, run } = await importFixture(t, {
+		'package.json': '{"repository":"acme/manual"}',
+		'docs/index.md':
+			'# Start\n\n![Chart](/chart.png) [Demo](/example/demo.html) [Try](/legacy#Install-)',
+		'docs/guide.md': '---\nredirect_from: /legacy\n---\nIntro\n\n## Install\n\n## Options',
+		'website/static/chart.png': 'chart',
+		'website/static/unused.png': 'extra',
+		'example/demo.html': 'demo'
+	});
+	await run('eject', 'exported');
+	const snapshot = await fs.readFile(path.join(cwd, 'exported/markstatic.config.js'), 'utf8');
+	assert.match(snapshot, /fragmentAliases/);
+	assert.match(snapshot, /fallbackTitles/);
+	assert.match(snapshot, /repositoryLinks/);
+	assert.doesNotMatch(snapshot, /autoRepair|website\/static|imageRoot/);
+	assert.equal(await exists(path.join(cwd, 'exported/static/content/unused.png')), false);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	await fs.rename(path.join(cwd, 'website'), path.join(cwd, 'removed'));
+	assert.match(
+		(await run('check', '--config', 'exported/markstatic.config.js')).stdout,
+		/Checked 2/
+	);
+});
+
 test('import keeps unresolved targets visible, avoids ambiguous suggestions and ignores linked paths', async (t) => {
 	const { cwd, inspect, run } = await importFixture(t, {
 		'.git/config': '[remote "origin"]\nurl = https://secret@github.com/private/project.git',
@@ -2596,11 +2621,13 @@ test('import repairs headings on the canonical target of a cross-directory link'
 
 test('standalone exports retain recovered images for both published pages and drafts', async (t) => {
 	const home = '# Home\n\n![Screen](/old/images/guide.webp)';
-	const draft = '---\ndraft: true\n---\n# Draft\n\n<img src="/old/images/draft.png" alt="Draft">';
+	const draft =
+		'---\ndraft: true\n---\n# Draft\n\n<img src="/old/images/draft.png" alt="Draft">\n\n![Local](/local.png)';
 	const { cwd, run } = await importFixture(t, {
 		'docs/index.md': home,
 		'docs/draft.md': draft,
 		'docs/images/guide.webp': 'screen',
+		'docs/public/local.png': 'local',
 		'docs/images/draft.png': 'draft',
 		'docs/images/unused.png': 'unused'
 	});
@@ -2609,6 +2636,7 @@ test('standalone exports retain recovered images for both published pages and dr
 	assert.equal(await fs.readFile(path.join(content, 'index.md'), 'utf8'), home);
 	assert.equal(await fs.readFile(path.join(content, 'draft.md'), 'utf8'), draft);
 	assert.equal(await fs.readFile(path.join(content, 'images/guide.webp'), 'utf8'), 'screen');
+	assert.equal(await fs.readFile(path.join(content, 'local.png'), 'utf8'), 'local');
 	assert.equal(await fs.readFile(path.join(content, 'images/draft.png'), 'utf8'), 'draft');
 	assert.equal(await exists(path.join(content, 'images/unused.png')), false);
 	assert.match(
