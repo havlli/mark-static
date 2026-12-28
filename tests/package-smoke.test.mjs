@@ -119,6 +119,53 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		nodeModulesLinkType
 	);
 	const cli = path.join(packageDir, 'scripts/create-site.mjs');
+	await t.test(
+		'builds portable route and asset paths from mixed-case source directories',
+		async () => {
+			const cwd = path.join(fixture, 'mixed-case');
+			const docs = path.join(cwd, 'docs');
+			await fs.mkdir(path.join(docs, 'Guides/Deploy'), { recursive: true });
+			await fs.writeFile(path.join(docs, 'index.md'), '# Manual\n\n[Install](Guides/Install.md)');
+			await fs.writeFile(
+				path.join(docs, 'Guides/Install.md'),
+				'# Install\n\n![Logo](Logo.svg)\n\n[Deploy](Deploy/content.md)'
+			);
+			await fs.writeFile(path.join(docs, 'Guides/Logo.svg'), '<svg/>');
+			await fs.writeFile(
+				path.join(docs, 'Guides/Deploy/content.md'),
+				'# Deploy\n\n![Diagram](Flow%20Chart.png?v=2#light)'
+			);
+			await fs.writeFile(path.join(docs, 'Guides/Deploy/Flow Chart.png'), 'diagram');
+			await runNode([cli, 'build', 'docs', '--strict', '--base', '/book'], { cwd });
+
+			// Reading a path can succeed with the wrong casing on the build machine.
+			// Check the exact names a case-sensitive host will receive.
+			const output = path.join(cwd, 'build');
+			const files = new Set(
+				(await fs.readdir(output, { recursive: true })).map((file) =>
+					file.split(path.sep).join('/')
+				)
+			);
+			for (const file of [
+				'content/guides/install.html',
+				'content/guides/install/__data.json',
+				'content/guides/Logo.svg',
+				'content/guides/deploy.html',
+				'content/guides/deploy/__data.json',
+				'content/guides/deploy/Flow Chart.png'
+			])
+				assert.ok(files.has(file), file);
+			const read = (file) => fs.readFile(path.join(output, file), 'utf8');
+			assert.match(await read('index.html'), /href="\/book\/content\/guides\/install"/);
+			const install = await read('content/guides/install.html');
+			assert.match(install, /src="\/book\/content\/guides\/Logo.svg"/);
+			assert.match(install, /href="\/book\/content\/guides\/deploy"/);
+			assert.match(
+				await read('content/guides/deploy.html'),
+				/src="\/book\/content\/guides\/deploy\/Flow%20Chart.png\?v=2#light"/
+			);
+		}
+	);
 	await t.test('builds and refreshes only referenced repository documents and images', async () => {
 		const cwd = path.join(fixture, 'repository');
 		await fs.mkdir(path.join(cwd, 'docs'), { recursive: true });
