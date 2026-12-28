@@ -5927,6 +5927,57 @@ test('Python conditional exports honor runtime export lists and explicit selecti
 	assert.match(result.html.get('/content/detail'), /id="lib.read"/);
 });
 
+test('Python conditional exports follow private function implementations and preserve type links', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n[Call][pkg.run] [Origin][pkg.worker.run]',
+		'api.md': '# ::: pkg',
+		'pkg/__init__.py': 'from .worker import run, Job',
+		'pkg/worker.py': [
+			'class Job: pass',
+			'async def _run(job: Job) -> Job: """Run one job."""',
+			'if TYPE_CHECKING:',
+			'    def run(job: PlatformJob): ...',
+			'else:',
+			'    run = _run',
+			'    run.__name__ = run.__qualname__ = "run"'
+		].join('\n')
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	const api = result.html.get('/content/api');
+	assert.ok(
+		api.includes('async def run(job: <a href="#pkg.Job">Job</a>) -&gt; <a href="#pkg.Job">Job</a>')
+	);
+	assert.doesNotMatch(api, /PlatformJob|_run/);
+	assert.equal(result.html.get('/').split('href="/manual/content/api#pkg.run"').length, 3);
+	assert.match(JSON.stringify(result.manifest.searchIndex), /Run one job/);
+});
+
+test('Python conditional function aliases reject computed, shadowed or unavailable implementations', async (t) => {
+	const cases = {
+		dynamic: '    run = _run()',
+		ambiguous: '    run = _run or other',
+		unrelated: '    run = _other',
+		replaced: '    run = _run\nrun = replacement()',
+		deleted: '    run = _run\ndel run',
+		hidden: '    _run = replacement()\n    run = _run'
+	};
+	const files = {
+		'index.md':
+			'# Guide\n\n' +
+			Object.keys(cases)
+				.map((k) => '## ::: ' + k + '.run')
+				.join('\n\n')
+	};
+	for (const [k, s] of Object.entries(cases))
+		files[k + '/__init__.py'] = 'def _run(): pass\ndef _other(): pass\nif not TYPE_CHECKING:\n' + s;
+	const result = await compileDocs(await fixture(t, files));
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		Object.keys(cases).map((k) => k + '.run')
+	);
+});
+
 test('Python conditional discovery does not assume a platform, version or shadowed type flag', async (t) => {
 	const cases = {
 		platform: 'if sys.platform == "win32": pass\nelse:\n    class Thing: pass',

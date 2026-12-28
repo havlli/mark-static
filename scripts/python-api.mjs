@@ -685,13 +685,33 @@ function knownBindings(item, read, object, guarded) {
 	return known;
 }
 
+// A runtime branch may publish an earlier implementation as run = _run
+// alongside type-only overloads. Rename just the declaration in the header.
+function runtimeFunction(item, read, name, object) {
+	const op = item.firstChild.nextSibling;
+	if (
+		op?.name !== 'AssignOp' ||
+		op.nextSibling?.name !== 'VariableName' ||
+		op.nextSibling.nextSibling
+	)
+		return;
+	const source = read(op.nextSibling);
+	if (source !== '_' + name || object.members.has(name) || object.shadowed?.has(source)) return;
+	const member = object.members.get(source);
+	if (!member?.parameters || member.members) return;
+	const signature = member.signature.replace(/^((?:async\s+)?def\s+)_/, '$1');
+	if (signature === member.signature) return;
+	const types = member.types.map((span) => ({ ...span, from: span.from - 1, to: span.to - 1 }));
+	return { ...member, signature, types };
+}
+
 function declarations(node, read, depth, owner, branches) {
 	const module = !!owner;
 	const object = { members: new Map(), doc: docstring(node, read) };
 	// Bound class descent by the same dotted-name limit as direct lookups.
 	if (depth >= maxSymbolParts) return object;
 	if (module) object.completeBindings = true;
-	let init, fallbacks, backports;
+	let init, fallbacks, pending;
 	for (const { item, typeOnly } of statements(node, read, object, branches)) {
 		const members = typeOnly ? (fallbacks ??= new Map()) : object.members;
 		let guarded;
@@ -719,6 +739,13 @@ function declarations(node, read, depth, owner, branches) {
 			if (name === '__all__' && module) {
 				readExports(item, read, object);
 			} else {
+				if (module && item.parent.name === 'Body') {
+					const member = runtimeFunction(item, read, name, object);
+					if (member) {
+						(pending ??= new Map()).set(name, { member });
+						continue;
+					}
+				}
 				const field = attribute(name, item, read);
 				if (field) members.set(name, field);
 				// Even an undocumented assignment like __hash__ = None
@@ -766,11 +793,11 @@ function declarations(node, read, depth, owner, branches) {
 			continue;
 		const member = { ...child, ...header };
 		if (guarded?.definition)
-			(backports ??= new Map()).set(name, { imported: members.get(name), member });
+			(pending ??= new Map()).set(name, { imported: members.get(name), member });
 		else members.set(name, member);
 	}
-	// A later assignment or deletion can still invalidate the fallback.
-	for (const [name, { imported, member }] of backports ?? [])
+	// A later assignment or deletion can still invalidate the fallback or alias.
+	for (const [name, { imported, member }] of pending ?? [])
 		if (
 			object.members.get(name) === imported &&
 			!object.shadowed?.has(name) &&
