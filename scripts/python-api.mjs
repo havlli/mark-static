@@ -161,18 +161,38 @@ function changesExports(item, read) {
 	);
 }
 
+// Only recognize one explicit import-error handler. Lezer puts the exception
+// type and the temporary "as" binding directly on the try statement.
+function importHandler(node, read) {
+	if (node.name !== 'TryStatement' || node.getChildren('except').length !== 1) return;
+	const type = node.getChild('except').nextSibling;
+	const matches = (part) =>
+		part?.name === 'VariableName' && ['ImportError', 'ModuleNotFoundError'].includes(read(part));
+	if (type?.name === 'TupleExpression') {
+		if (!type.getChild('VariableName')) return;
+		for (let part = type.firstChild.nextSibling; part?.nextSibling; part = part.nextSibling) {
+			if (![',', 'Comment'].includes(part.name) && !matches(part)) return;
+		}
+	} else if (!matches(type)) return;
+	let handler = type.nextSibling;
+	let exception;
+	if (handler?.name === 'as') {
+		exception = handler.nextSibling;
+		if (exception?.name !== 'VariableName') return;
+		handler = exception.nextSibling;
+	}
+	if (handler?.name === 'Body') return { body: node.getChild('Body'), handler, exception };
+}
+
 // Only the primary type-checking or optional import block supplies names.
 // Other branches can still invalidate a claim that an export is unique.
 function guardedImports(item, read, owner, object) {
 	const condition = item.firstChild.nextSibling;
-	const primary =
-		(item.name === 'IfStatement' &&
-			condition &&
-			['TYPE_CHECKING', 'typing.TYPE_CHECKING'].includes(read(condition))) ||
-		(item.name === 'TryStatement' &&
-			item.getChild('VariableName') &&
-			read(item.getChild('VariableName')) === 'ImportError');
-	const body = primary && item.getChild('Body');
+	const typeOnly =
+		item.name === 'IfStatement' &&
+		condition &&
+		['TYPE_CHECKING', 'typing.TYPE_CHECKING'].includes(read(condition));
+	const body = typeOnly ? item.getChild('Body') : importHandler(item, read)?.body;
 	item.cursor().iterate((child) => {
 		if (child.name === 'FunctionDefinition' || child.name === 'ClassDefinition') return false;
 		if (child.name === 'ImportStatement') {
@@ -414,6 +434,12 @@ function knownTargets(item, read, object) {
 
 function knownStatement(node, read, object) {
 	switch (node.name) {
+		case 'TryStatement': {
+			const guard = importHandler(node, read);
+			// The visitor checks assignments and imports in every arm, including
+			// else and finally. Python also binds and then deletes the exception.
+			return !!guard && (!guard.exception || reserveTarget(guard.exception, read, object));
+		}
 		case 'AssignStatement':
 		case 'DeleteStatement':
 		case 'UpdateStatement':

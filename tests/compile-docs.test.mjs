@@ -5779,6 +5779,84 @@ test('wildcards distinguish assignment targets from names used in expressions', 
 	assert.match(result.html.get('/content/selected'), /id="lib.Token"/);
 });
 
+test('optional import handlers reserve their targets without hiding unrelated wildcard exports', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n[Read][lib.read] [Origin][lib.core.read]',
+		'api.md': '# ::: lib',
+		'lib/__init__.py': 'from .core import *\nfrom .backends import *',
+		'lib/core.py': [
+			'def read(): """Read data."""',
+			'class Client: pass',
+			'class Problem: pass',
+			'class Alias: pass',
+			'class Extra: pass',
+			'class Disabled: pass',
+			'class Final: pass'
+		].join('\n'),
+		'lib/backends.py': [
+			'try:',
+			'    from .missing import Driver as Client',
+			'except ImportError as Problem:',
+			'    Client = Alias = placeholder(Problem)',
+			'try:',
+			'    import external as Extra',
+			'except (ImportError, ModuleNotFoundError):',
+			'    pass',
+			'else:',
+			'    Disabled = True',
+			'finally:',
+			'    Final = None',
+			'try: import another',
+			'except ModuleNotFoundError: pass'
+		].join('\n')
+	});
+	const compile = createDocsCompiler(options);
+	const result = await compile();
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	assert.equal(result.html.get('/').split('href="/manual/content/api#lib.read"').length, 3);
+	assert.match(result.html.get('/content/api'), /id="lib.read"/);
+	assert.doesNotMatch(result.html.get('/content/api'), /Client|Problem|Alias|Extra|Disabled|Final/);
+	const file = path.join(options.rootDir, 'docs/lib/backends.py');
+	await fs.appendFile(file, '\ntry: import plugin\nexcept ImportError as read: pass');
+	const changed = await compile([file]);
+	assert.doesNotMatch(changed.html.get('/content/api'), /lib.read/);
+	assert.equal(changed.contentIssues.filter((i) => i.kind === 'api-cross-reference').length, 2);
+	assert.deepEqual(changed.html, (await compileDocs(options)).html);
+});
+
+test('unknown or unsafe exception handlers cannot prove a competing name absent', async (t) => {
+	const vetoes = {
+		broad: 'except Exception: pass',
+		bare: 'except: pass',
+		mixed: 'except (ImportError, Exception): pass',
+		partial: 'except ImportError: pass\nexcept OtherError: pass',
+		star: 'except ImportError: from .unseen import *',
+		nested: 'except ImportError:\n    if condition: Thing = None',
+		dynamic: 'except ImportError: globals().update(values)',
+		malformed: 'except ImportError as: pass',
+		alias: 'except ModuleNotFoundError as Thing: pass',
+		target: 'except ImportError as err: Thing, other = helpers(err)'
+	};
+	const files = {
+		'index.md':
+			'# API\n\n' +
+			Object.keys(vetoes)
+				.map((k) => '## ::: ' + k + '.Thing')
+				.join('\n\n')
+	};
+	for (const [k, v] of Object.entries(vetoes)) {
+		files[k + '/__init__.py'] = 'from .core import *\nfrom .plugins import *';
+		files[k + '/core.py'] = 'class Thing: pass';
+		files[k + '/plugins.py'] = 'try: import plugin\n' + v;
+	}
+	const result = await compileDocs(await fixture(t, files));
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		Object.keys(vetoes).map((k) => k + '.Thing')
+	);
+	assert.doesNotMatch(result.html.get('/'), /class Thing/);
+});
+
 test('wildcard lookups refuse competing, incomplete and unsafe sources', async (t) => {
 	const inputs = {
 		duplicate: '__all__ = ["Thing"]\nclass Thing: pass',
