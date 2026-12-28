@@ -89,7 +89,7 @@ function description(node, read) {
 }
 
 // No Python imports run, and the resolver never follows an external package.
-function imports(node, read, owner, object, { conditional = false, guard } = {}) {
+function imports(node, read, owner, object, { conditional = false, guard, topLevel = false } = {}) {
 	const keyword = node.getChild('import');
 	if (!keyword || invalidDeclaration(node)) {
 		object.unknownStars = true;
@@ -154,7 +154,7 @@ function imports(node, read, owner, object, { conditional = false, guard } = {})
 				(object.shadowed ??= new Set()).add(binding);
 			// Guarded names can be documented, but cannot prove the value
 			// of a computed export list like an unconditional import can.
-			const direct = node.parent.name === 'Script' && (!existing || (existing.direct && same));
+			const direct = topLevel && (!existing || (existing.direct && same));
 			guard?.names.add(binding);
 			if (!existing && base[0] !== owner[0]) guard?.external?.add(binding);
 			object.members.set(binding, { alias, direct, guarded: !!guard || !!existing?.guarded });
@@ -210,9 +210,47 @@ function unwrapped(node) {
 	return node;
 }
 
-function typeChecking(node, read) {
+function typeChecking(node, read, object) {
 	const test = unwrapped(node);
-	return !!test && ['TYPE_CHECKING', 'typing.TYPE_CHECKING'].includes(read(test));
+	if (!test) return false;
+	if (read(test) === 'typing.TYPE_CHECKING') {
+		return (
+			!object.members.has('typing') &&
+			(!object.shadowed?.has('typing') || object.imports?.get('typing')?.join('.') === 'typing')
+		);
+	}
+	if (read(test) !== 'TYPE_CHECKING' || object.shadowed?.has('TYPE_CHECKING')) return false;
+	const flag = object.members.get('TYPE_CHECKING');
+	return (
+		!flag ||
+		(flag.direct &&
+			['typing.TYPE_CHECKING', 'typing_extensions.TYPE_CHECKING'].includes(flag.alias.join('.')))
+	);
+}
+
+// TYPE_CHECKING is false at runtime, even in a version-gated type stub.
+// Retain the existing explicit import paths for type-only re-exports.
+function runtimeBranch(item, read, object) {
+	const test = unwrapped(item.firstChild.nextSibling);
+	const body = item.getChild('Body');
+	if (!test || !body || item.getChild('elif') || invalidDeclaration(item)) return;
+	if (
+		test.name === 'UnaryExpression' &&
+		test.firstChild.name === 'not' &&
+		typeChecking(test.lastChild, read, object)
+	)
+		return body;
+	if (body.nextSibling?.name !== 'else' || body.getChild('ImportStatement')) return;
+	if (typeChecking(test, read, object)) return body.nextSibling.nextSibling;
+	if (
+		test.name === 'BinaryExpression' &&
+		test.firstChild.nextSibling?.name === 'and' &&
+		typeChecking(test.lastChild, read, object) &&
+		/^sys\.version_info\s*(?:[<>]=?|==|!=)\s*\(\s*\d+\s*,\s*\d+\s*\)$/.test(
+			read(unwrapped(test.firstChild))
+		)
+	)
+		return body.nextSibling.nextSibling;
 }
 
 // Some packages build a lazy namespace from the imports in this block.
@@ -222,7 +260,7 @@ function lazyImportGuard(condition, read, object) {
 	if (
 		test?.name !== 'BinaryExpression' ||
 		test.firstChild.nextSibling?.name !== 'or' ||
-		!typeChecking(test.firstChild, read)
+		!typeChecking(test.firstChild, read, object)
 	)
 		return false;
 	const negative = unwrapped(test.lastChild);
@@ -244,7 +282,7 @@ function guardedImports(item, read, owner, object) {
 	const branch = item.name === 'IfStatement' && item.getChild('Body');
 	const lazy = branch && !branch.nextSibling && lazyImportGuard(condition, read, object);
 	const attempt = importHandler(item, read);
-	const body = branch && (lazy || typeChecking(condition, read)) ? branch : attempt?.body;
+	const body = branch && (lazy || typeChecking(condition, read, object)) ? branch : attempt?.body;
 	let guard;
 	if (lazy) {
 		guard = { names: new Set() };
@@ -431,11 +469,29 @@ function instanceAttributes(init, object, read) {
 	}
 }
 
+// Reuse the same selected branches when analyzing a computed __all__.
+function* moduleStatements(node, read, object, branches) {
+	for (let item = node; item; item = item.nextSibling) {
+		const body =
+			item.name === 'IfStatement' &&
+			(object ? runtimeBranch(item, read, object) : branches.get(item.from));
+		if (body?.name === 'Body' && body.firstChild?.name === ':') {
+			if (object) branches.set(item.from, body);
+			for (let child = body.firstChild.nextSibling; child; child = child.nextSibling) yield child;
+		} else yield item;
+	}
+}
+
 // A class may document a hook purely for type checkers. Only read direct
 // declarations under an exact guard with no competing elif or else branch.
-function* statements(node, read, module) {
+function* statements(node, read, object, branches) {
+	if (branches) {
+		for (const item of moduleStatements(node, read, object, branches))
+			yield { item, typeOnly: false };
+		return;
+	}
 	for (let item = node; item; item = item.nextSibling) {
-		if (!module && item.name === 'IfStatement') {
+		if (item.name === 'IfStatement') {
 			const condition = item.firstChild.nextSibling;
 			const body = condition?.nextSibling;
 			if (
@@ -459,6 +515,7 @@ function reserveTarget(target, read, object, depth = 0) {
 	switch (target.name) {
 		case 'VariableName': {
 			const name = read(target);
+			object.imports?.delete(name);
 			(object.shadowed ??= new Set()).add(name);
 			if (name === '__all__') object.dynamicExports = true;
 			return name !== '__getattr__';
@@ -512,11 +569,10 @@ function placeholder(item, read, guard) {
 	);
 }
 
-function knownTargets(item, read, object, guard) {
+function knownTargets(item, read, object, guard, direct) {
 	// Direct single assignments are recorded by declarations, even when
 	// undocumented. Deletions and possible assignments only veto a name.
-	if (item.parent.name === 'Script' && singleAssignment(item))
-		return read(item.firstChild) !== '__getattr__';
+	if (direct && singleAssignment(item)) return read(item.firstChild) !== '__getattr__';
 	const end = item.getChildren('AssignOp').at(-1) ?? item.getChild('UpdateOp');
 	const fallback = placeholder(item, read, guard);
 	for (
@@ -537,7 +593,7 @@ function knownTargets(item, read, object, guard) {
 	return true;
 }
 
-function knownStatement(node, read, object, guarded) {
+function knownStatement(node, read, object, guarded, item) {
 	switch (node.name) {
 		case 'TryStatement': {
 			const guard = importHandler(node, read);
@@ -548,7 +604,13 @@ function knownStatement(node, read, object, guarded) {
 		case 'AssignStatement':
 		case 'DeleteStatement':
 		case 'UpdateStatement':
-			return knownTargets(node, read, object, guarded);
+			return knownTargets(
+				node,
+				read,
+				object,
+				guarded,
+				node.name === item.name && node.from === item.from
+			);
 		case 'FunctionDefinition':
 		case 'ClassDefinition': {
 			const id = node.getChild('VariableName');
@@ -558,8 +620,8 @@ function knownStatement(node, read, object, guarded) {
 				guarded.definition = node;
 				return true;
 			}
-			const parent = node.parent.name === 'DecoratedStatement' ? node.parent.parent : node.parent;
-			return parent.name === 'Script' || reserveTarget(id, read, object);
+			const statement = node.parent.name === 'DecoratedStatement' ? node.parent : node;
+			return statement.from === item.from || reserveTarget(id, read, object);
 		}
 		case 'DecoratedStatement':
 		case 'ExpressionStatement':
@@ -616,21 +678,21 @@ function knownBindings(item, read, object, guarded) {
 		if (
 			child.from >= classEnd &&
 			child.type.is('Statement') &&
-			!knownStatement(child.node, read, object, guarded)
+			!knownStatement(child.node, read, object, guarded, item)
 		)
 			known = false;
 	});
 	return known;
 }
 
-function declarations(node, read, depth, owner) {
+function declarations(node, read, depth, owner, branches) {
 	const module = !!owner;
 	const object = { members: new Map(), doc: docstring(node, read) };
 	// Bound class descent by the same dotted-name limit as direct lookups.
 	if (depth >= maxSymbolParts) return object;
 	if (module) object.completeBindings = true;
 	let init, fallbacks, backports;
-	for (const { item, typeOnly } of statements(node, read, module)) {
+	for (const { item, typeOnly } of statements(node, read, object, branches)) {
 		const members = typeOnly ? (fallbacks ??= new Map()) : object.members;
 		let guarded;
 		if (
@@ -639,7 +701,7 @@ function declarations(node, read, depth, owner) {
 		)
 			guarded = guardedImports(item, read, owner, object);
 		if (module && item.name === 'ImportStatement') {
-			imports(item, read, owner, object);
+			imports(item, read, owner, object, { topLevel: true });
 			continue;
 		}
 		if (module && !knownBindings(item, read, object, guarded)) {
@@ -652,6 +714,7 @@ function declarations(node, read, depth, owner) {
 				: item.name === 'AssignStatement' && item.firstChild.name === 'VariableName'
 		) {
 			const name = read(item.firstChild);
+			object.imports?.delete(name);
 			if (typeOnly && !specialName.test(name)) continue;
 			if (name === '__all__' && module) {
 				readExports(item, read, object);
@@ -730,7 +793,9 @@ function parseModule(text, parts, isPackage) {
 	const read = (node) => text.slice(node.from, node.to);
 	const tree = parser.parse(text);
 	const owner = isPackage ? parts : parts.slice(0, -1);
-	const result = declarations(tree.topNode.firstChild, read, parts.length, owner);
+	const branches = new Map();
+	const first = tree.topNode.firstChild;
+	const result = declarations(first, read, parts.length, owner, branches);
 	result.module = parts;
 	// Bare tuples constrain both ends of a wildcard import. Preserve the
 	// existing declaration listing for modules without wildcard imports.
@@ -769,7 +834,7 @@ function parseModule(text, parts, isPackage) {
 	if (result.dynamicExports) {
 		// An unknown spread or mutation can invalidate an earlier literal list.
 		if (result.exports) result.exports = new Set();
-		result.exportPlan = exportPlan(tree.topNode, read, result);
+		result.exportPlan = exportPlan(moduleStatements(first, read, null, branches), read, result);
 	}
 	return result;
 }

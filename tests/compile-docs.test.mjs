@@ -5867,6 +5867,95 @@ test('wildcards distinguish assignment targets from names used in expressions', 
 	assert.match(result.html.get('/content/selected'), /id="lib.Token"/);
 });
 
+test('Python conditional exports select runtime classes, functions and imports over type stubs', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Guide\n\n[Open][pkg.Client.open] [Request][pkg.impl.request] [Parse][pkg._parser.parse]',
+		'api.md': '# ::: pkg',
+		'pkg/__init__.py': [
+			'from .impl import Client, request',
+			'if not typing.TYPE_CHECKING:',
+			'    from ._parser import parse as read'
+		].join('\n'),
+		'pkg/impl.py': [
+			'from typing import TYPE_CHECKING',
+			'if TYPE_CHECKING:',
+			'    Client = Annotated[Any, ...]',
+			'    """Only for static typing."""',
+			'else:',
+			'    @dataclass(slots=True)',
+			'    class Client:',
+			'        """Runtime client."""',
+			'        def open(self): pass',
+			'if sys.version_info >= (3, 11) and TYPE_CHECKING:',
+			'    def request(url: SpecialUrl): ...',
+			'else:',
+			'    def request(url: str): """Fetch a URL."""'
+		].join('\n'),
+		'pkg/_parser.py': 'def parse(): """Parse the result."""'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	const api = result.html.get('/content/api');
+	assert.match(api, /Runtime client/);
+	assert.match(api, /def request\(url: str\)/);
+	assert.match(api, /id="pkg.read"/);
+	assert.doesNotMatch(api, /Only for static typing|SpecialUrl|Annotated/);
+	assert.match(result.html.get('/'), /href="\/manual\/content\/api#pkg.Client.open"/);
+	assert.match(JSON.stringify(result.manifest.searchIndex), /Fetch a URL/);
+});
+
+test('Python conditional exports honor runtime export lists and explicit selection', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# ::: lib',
+		'detail.md': '# ::: lib.read',
+		'lib/__init__.py': 'from .impl import *',
+		'lib/impl.py': [
+			'if typing.TYPE_CHECKING:',
+			'    __all__ = ["fake"]',
+			'else:',
+			'    __all__ = []',
+			'    __all__.append("read")',
+			'    def read(): """Read data."""',
+			'    def extra(): pass'
+		].join('\n')
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	assert.match(result.html.get('/'), /Read data/);
+	assert.doesNotMatch(result.html.get('/'), /fake|extra/);
+	assert.match(result.html.get('/content/detail'), /id="lib.read"/);
+});
+
+test('Python conditional discovery does not assume a platform, version or shadowed type flag', async (t) => {
+	const cases = {
+		platform: 'if sys.platform == "win32": pass\nelse:\n    class Thing: pass',
+		other: 'if TYPE_CHECKING or debug: pass\nelse:\n    class Thing: pass',
+		extra: 'if TYPE_CHECKING: pass\nelif enabled: pass\nelse:\n    class Thing: pass',
+		negated: 'if not TYPE_CHECKING and debug:\n    class Thing: pass',
+		typeonly: 'if TYPE_CHECKING:\n    class Thing: pass',
+		assigned: 'TYPE_CHECKING = True\nif TYPE_CHECKING: pass\nelse:\n    class Thing: pass',
+		rebound: 'import typing\ntyping = fake\nif not typing.TYPE_CHECKING:\n    class Thing: pass',
+		foreign:
+			'from config import TYPE_CHECKING\nif TYPE_CHECKING: pass\nelse:\n    class Thing: pass',
+		unknown: 'if feature(): pass\nelse:\n    class Thing: pass'
+	};
+	const files = {
+		'index.md':
+			'# API\n\n' +
+			Object.keys(cases)
+				.map((k) => '## ::: ' + k + '.Thing')
+				.join('\n\n')
+	};
+	for (const [k, s] of Object.entries(cases)) files[k + '/__init__.py'] = s;
+	const result = await compileDocs(await fixture(t, files));
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		Object.keys(cases).map((k) => k + '.Thing')
+	);
+	assert.doesNotMatch(result.html.get('/'), /class Thing/);
+});
+
 test('Python lazy import guards supply package names, source links and refreshed declarations', async (t) => {
 	const options = await fixture(t, {
 		'index.md':

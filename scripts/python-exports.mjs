@@ -121,7 +121,7 @@ function addition(item, read, sequence) {
 	if (method === '__all__.append' && string(arg, read)) return [string(arg, read)];
 }
 
-export function exportPlan(script, read, module) {
+export function exportPlan(statements, read, module) {
 	// Track helper bindings locally. A use outside a recognized expression
 	// may mutate a saved list or replace an imported module.
 	const source = { ...module, imports: new Map(module.imports) };
@@ -196,7 +196,7 @@ export function exportPlan(script, read, module) {
 		}
 	}
 
-	for (let item = script.firstChild; item; item = item.nextSibling) {
+	for (const item of statements) {
 		const target = item.firstChild;
 		if (!target) continue;
 		if (item.name === 'ImportStatement') continue;
