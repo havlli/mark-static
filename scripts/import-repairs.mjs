@@ -18,6 +18,8 @@ const actions = {
 		'Check for stripped components or missing generated content. Add visible Markdown.',
 	'api-reference':
 		'Provide matching Python source with --repository or pythonPackages, or use --generated-docs with rendered Markdown.',
+	'api-cross-reference':
+		'Check the qualified name, publish a unique declaration in this edition or use an explicit Markdown link in the guide.',
 	'api-option':
 		'Use a boolean for show_submodules and a boolean or list of names for inherited_members. Check local base classes or import rendered Markdown with --generated-docs.',
 	'api-directive': 'Move the directive to a Markdown block or put literal examples in code.',

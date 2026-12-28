@@ -445,6 +445,7 @@ function printContentIssues(issues) {
 		'unavailable-include': 'unavailable include',
 		'empty-article': 'empty article',
 		'api-reference': 'unavailable API reference',
+		'api-cross-reference': 'unresolved API cross-reference',
 		'api-option': 'unsupported API option',
 		'api-directive': 'unexpanded API directive',
 		'api-fence': 'potentially hidden API directive',

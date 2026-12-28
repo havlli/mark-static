@@ -124,6 +124,7 @@ function reference(src, prefix, tokenize, refs) {
 class DocsTokenizer extends MarkdownTokenizer {
 	refs = new Map();
 	guideSymbols = new Map();
+	unpublishedSymbols = new Map();
 
 	reflink(src, links) {
 		const token = super.reflink(src, links);
@@ -132,6 +133,10 @@ class DocsTokenizer extends MarkdownTokenizer {
 			symbolicReference(src, links, this.lexer, (symbol) => {
 				const known = this.apiSymbols.get(symbol) === true;
 				this.guideSymbols.set(symbol, known);
+				// Unknown names stay ordinary Markdown, including in heading IDs.
+				// Validate them later against this edition's API namespaces.
+				if (!known && symbol.includes('.'))
+					this.unpublishedSymbols.set(symbol, (this.unpublishedSymbols.get(symbol) ?? 0) + 1);
 				return known;
 			}) ?? token
 		);
@@ -276,7 +281,10 @@ function createParser(includeExtension, refs, api, literalTitles, escapedApis, i
 			},
 			link(token) {
 				if (token.symbol)
-					return api.link(token.symbol, this.parser.parseInline(token.tokens), token.suffix);
+					return api.link(token.symbol, this.parser.parseInline(token.tokens), {
+						suffix: token.suffix,
+						explicit: true
+					});
 				if (!refs.has(token.href)) return renderIpLiteral(this, token);
 				const href = refs.get(token.href);
 				return Renderer.prototype.link
@@ -630,6 +638,7 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 		apiReferences,
 		fencedApis,
 		guideSymbols: tokenizer.guideSymbols,
+		unpublishedSymbols: tokenizer.unpublishedSymbols,
 		apiTargets,
 		apiLinks,
 		headings,

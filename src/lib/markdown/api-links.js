@@ -23,13 +23,13 @@ export function symbolicReference(src, links, lexer, allowGuideSymbol) {
 	const symbol = key || label.replace(/^`([^`]+)`$/, '$1');
 	if (
 		!/^[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*$/.test(symbol) ||
-		Object.hasOwn(links, (key || label).toLowerCase()) ||
-		(allowGuideSymbol && !allowGuideSymbol(symbol))
+		Object.hasOwn(links, (key || label).toLowerCase())
 	)
 		return;
 	// Consume the opening bracket too. Marked otherwise advances past just
 	// the '!' of an undefined image and retries the remaining text as a link.
 	if (image) return { type: 'text', raw: '![', text: '![' };
+	if (allowGuideSymbol && !allowGuideSymbol(symbol)) return;
 	lexer.state.inLink = true;
 	const tokens = lexer.inlineTokens(label);
 	lexer.state.inLink = false;
@@ -60,8 +60,8 @@ export function apiMarkup() {
 		target(symbol, qualified, origin, via) {
 			return marker({ symbol, qualified, origin, via, target: true });
 		},
-		link(symbol, label, suffix) {
-			return '<span' + marker({ symbol, suffix }) + '>' + label + '</span>';
+		link(symbol, label, { suffix, explicit = false } = {}) {
+			return '<span' + marker({ symbol, suffix, explicit }) + '>' + label + '</span>';
 		},
 		collect(elements) {
 			const apiTargets = [];
@@ -83,7 +83,7 @@ export function apiMarkup() {
 							id: node.attribs.id
 						});
 				} else {
-					apiLinks.push(entry.symbol);
+					apiLinks.push(entry);
 					nodes.push({ node, suffix: entry.suffix });
 				}
 			}

@@ -6,6 +6,7 @@
 		'empty-article': 'Empty article after rendering',
 		'unavailable-include': 'Unavailable include',
 		'api-reference': 'Unavailable API reference',
+		'api-cross-reference': 'Unresolved API cross-reference',
 		'api-option': 'Unsupported API option',
 		'api-directive': 'Unexpanded API directive',
 		'api-fence': 'API directive inside an unclosed code fence',

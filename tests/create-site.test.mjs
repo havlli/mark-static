@@ -2826,6 +2826,33 @@ test('unavailable API references appear in guided import and block strict public
 	await assert.rejects(run('build', '--strict'), /unavailable API reference: package.Client/);
 });
 
+test('when wildcards conflict, import and strict builds flag unpublished guide references', async (t) => {
+	const { cwd, run, inspect } = await importFixture(t, {
+		'docs/index.md': '# Guide\n\n[Read][kit.read] [Again][kit.read]',
+		'docs/api.md': '# ::: kit',
+		'pyproject.toml': '[project]',
+		'src/kit/__init__.py': '"""Toolkit."""\nfrom .reader import *\nfrom .other import *',
+		'src/kit/reader.py': 'def read(): pass',
+		'src/kit/other.py': 'def read(): pass'
+	});
+	const plan = await inspect();
+	assert.deepEqual(plan.errors, []);
+	assert.deepEqual(plan.contentIssues, [
+		{ source: 'index.md', kind: 'api-cross-reference', target: 'kit.read', occurrences: 2 }
+	]);
+	assert.match(plan.issueGroups[0].action, /declaration/);
+	assert.match((await run('import', '--guide')).stdout, /2 unresolved API cross-references/);
+	await assert.rejects(run('check'), /unresolved API cross-reference: kit.read/);
+	await assert.rejects(run('build', '--strict'), /unresolved API cross-reference: kit.read/);
+	await fs.writeFile(
+		path.join(cwd, 'src/kit/other.py'),
+		'from .reader import read\nformats = {"text": read}'
+	);
+	const repaired = await inspect();
+	assert.deepEqual([...repaired.warnings, ...repaired.contentIssues], []);
+	await run('check');
+});
+
 test('heading import reports unsupported API member options and omitted exports as partial', async (t) => {
 	const { cwd, inspect, run } = await importFixture(t, {
 		'docs/index.md':

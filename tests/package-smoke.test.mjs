@@ -166,7 +166,10 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		await fs.writeFile(impl, 'def open_handler(): """Connect to a handler."""');
 		await fs.writeFile(path.join(pkg, '_other.py'), 'from ._extra import *');
 		const other = path.join(pkg, '_extra.py');
-		await fs.writeFile(other, 'class Adapter: """Adapter configuration."""');
+		await fs.writeFile(
+			other,
+			'from ._impl import open_handler as connect\nregistry = {"open": connect}\nclass Adapter: """Adapter configuration."""'
+		);
 		await fs.writeFile(path.join(pkg, '_secret.py'), 'class Secret: pass');
 		const base = path.join(pkg, '_base.py');
 		await fs.writeFile(base, 'class Base:\n    def close(self): """Close the connection."""');
@@ -241,7 +244,15 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			await waitFor('/', 'Open a new handler');
 			await fs.writeFile(base, 'class Base:\n    def reset(self): """Reset the connection."""');
 			await waitFor('/', 'Reset the connection');
-			await waitFor('/content/guide', '[Close][handlers.python.client.Client.close]');
+			const missing = await waitFor(
+				'/content/guide',
+				'[Close][handlers.python.client.Client.close]'
+			);
+			assert.match(missing, /Unresolved API cross-reference/);
+			assert.match(missing, /1 on this page · 1 in total/);
+			await fs.writeFile(base, 'class Base:\n    def close(self): pass');
+			const restored = await waitFor('/content/guide', close);
+			assert.doesNotMatch(restored, /Unresolved API cross-reference/);
 			await fs.writeFile(other, 'def connect(): pass');
 			await waitFor('/content/guide', '[Connect][handlers.python.connect]');
 			await waitFor('/content/guide', '[Bridge][handlers.python._api.connect]');

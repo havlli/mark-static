@@ -58,11 +58,17 @@ function apiDestinations(pages, prepared, basePath) {
 	const editions = new Map();
 	for (const page of pages) {
 		const { edition, route } = page;
-		const { apiTargets } = prepared.get(sourceOf(page));
-		if (!apiTargets.length) continue;
+		const { apiTargets, apiReferences } = prepared.get(sourceOf(page));
+		if (!apiReferences.length && !apiTargets.length) continue;
 		if (!editions.has(edition))
-			editions.set(edition, { direct: new Map(), aliases: new Map(), inherited: new Map() });
-		const { direct, aliases, inherited } = editions.get(edition);
+			editions.set(edition, {
+				packages: new Set(),
+				direct: new Map(),
+				aliases: new Map(),
+				inherited: new Map()
+			});
+		const { packages, direct, aliases, inherited } = editions.get(edition);
+		for (const { target } of apiReferences) packages.add(target.split('.', 1)[0]);
 		function add(index, symbol, id) {
 			if (!index.has(symbol)) index.set(symbol, new Map());
 			const routes = index.get(symbol);
@@ -82,11 +88,16 @@ function apiDestinations(pages, prepared, basePath) {
 		const index = editions.get(edition);
 		const routes =
 			index?.direct.get(symbol) ?? index?.aliases.get(symbol) ?? index?.inherited.get(symbol);
-		if (!routes) return;
+		// null is a missing or ambiguous local reference. An unrelated name
+		// may be ordinary Markdown or an external type and stays optional.
+		if (!routes)
+			return symbol.includes('.') && index?.packages.has(symbol.split('.', 1)[0])
+				? null
+				: undefined;
 		if (routes.has(route)) return routes.get(route);
-		if (routes.size !== 1) return;
+		if (routes.size !== 1) return null;
 		const [[target, fragment]] = routes;
-		if (fragment) return basePath + target + fragment;
+		return fragment ? basePath + target + fragment : null;
 	};
 }
 
@@ -1355,7 +1366,26 @@ export async function compileDocs(options, cache) {
 				? previous
 				: { ...resolved, id };
 		});
-		const apiUrls = result.apiLinks.map((symbol) => apiDestination(page, symbol));
+		const missingLinks = new Set();
+		function resolveReference(symbol, explicit, occurrences = 1) {
+			const url = apiDestination(page, symbol);
+			if (explicit && url === null) {
+				record(source, 'api-cross-reference', symbol, occurrences);
+				missingLinks.add(symbol);
+			}
+			return url;
+		}
+		const apiUrls = result.apiLinks.map(({ symbol, explicit }) =>
+			resolveReference(symbol, explicit)
+		);
+		for (const [symbol, occurrences] of result.unpublishedSymbols)
+			resolveReference(symbol, true, occurrences);
+		apiWarning(
+			'api-cross-reference',
+			missingLinks,
+			'unresolved API cross-reference',
+			'Publish a unique declaration in this edition or use an explicit Markdown link.'
+		);
 		if (
 			!result.urls ||
 			urls.some((url, i) => url !== result.urls[i]) ||

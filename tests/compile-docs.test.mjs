@@ -5076,10 +5076,10 @@ test('multi-level re-exports refresh when indirect origins or competing modules 
 	assert.deepEqual(changed.html, (await compileDocs(options)).html);
 	await fs.writeFile(extra, '__all__ = ["run"]\ndef run(): pass');
 	const ambiguous = await compile([extra]);
-	assert.deepEqual(
-		ambiguous.contentIssues.map((i) => i.target),
-		['pkg.run']
-	);
+	assert.deepEqual(ambiguous.contentIssues, [
+		{ source: 'index.md', kind: 'api-cross-reference', target: 'pkg.run', occurrences: 1 },
+		{ source: 'api.md', kind: 'api-reference', target: 'pkg.run', occurrences: 1 }
+	]);
 	assert.doesNotMatch(ambiguous.html.get('/'), /href=/);
 	await fs.unlink(extra);
 	assert.deepEqual((await compile([extra])).contentIssues, ambiguous.contentIssues);
@@ -5194,7 +5194,11 @@ test('module directives list verified wildcard exports with summaries, filters a
 	]) {
 		await fs.writeFile(file, '# ::: kit\n    options:\n        ' + setting);
 		const result = await compile([file]);
-		assert.deepEqual(result.warnings, []);
+		assert.equal(result.warnings.length, 1);
+		assert.match(
+			result.warnings[0],
+			/unresolved API cross-reference: kit.read, kit.streams.read, kit.impl.load/
+		);
 		const html = result.html.get('/content/api');
 		assert.equal(html.includes('id="kit.Stream"'), setting.includes('Stream'));
 		assert.doesNotMatch(html, /kit\.(NewEvent|write|local)/);
@@ -5254,7 +5258,7 @@ test('inferred wildcard bindings refresh when an unrelated declaration becomes a
 		const changed = await compile([file]);
 		assert.deepEqual(
 			changed.contentIssues.map((i) => i.target),
-			['lib.Reader']
+			['lib.Reader.read', 'lib.Reader']
 		);
 		assert.doesNotMatch(changed.html.get('/'), /href=/);
 		assert.doesNotMatch(JSON.stringify(changed.manifest.searchIndex), /Read data/);
@@ -5416,7 +5420,7 @@ test('edits to any wildcard source update API pages, warnings and links', async 
 	const ambiguous = await compile([file]);
 	assert.deepEqual(
 		ambiguous.contentIssues.map((i) => i.target),
-		['pkg.Client', 'pkg.Client.stop']
+		['pkg.Client.run', 'pkg.Client', 'pkg.Client.stop']
 	);
 	assert.doesNotMatch(ambiguous.html.get('/'), /href=/);
 	assert.deepEqual(ambiguous.html, (await compileDocs(options)).html);
@@ -5522,7 +5526,8 @@ test('Python API filters exclude private and prefixed members and render symboli
 		].join('\n')
 	});
 	const { html, warnings } = await compileDocs(options);
-	assert.deepEqual(warnings, []);
+	assert.equal(warnings.length, 1);
+	assert.match(warnings[0], /unresolved API cross-reference: cli.open, cli.close/);
 	assert.match(
 		html.get('/'),
 		/See <code>cli.open<\/code> or close\. Keep <code>\[a\]\[cli.b\]<\/code> literal/
@@ -5555,7 +5560,11 @@ test('Python cross-references link formatted docstring and parameter labels to f
 		].join('\n')
 	});
 	const result = await compileDocs({ ...options, preview: true });
-	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	assert.deepEqual(result.errors, []);
+	assert.equal(result.warnings.length, 1);
+	assert.deepEqual(result.contentIssues, [
+		{ source: 'index.md', kind: 'api-cross-reference', target: 'lib.Missing', occurrences: 1 }
+	]);
 	assert.equal(result.unresolved.size, 0);
 	assert.equal(result.assets.size, 0);
 	const home = result.html.get('/');
@@ -5599,7 +5608,13 @@ test('Python cross-references stay within the edition and never guess between pu
 	});
 	options.config = { versions: ['current', 'old'] };
 	const { html, errors, warnings } = await compileDocs(options);
-	assert.deepEqual([...errors, ...warnings], []);
+	assert.deepEqual(errors, []);
+	assert.equal(warnings.length, 2);
+	assert.match(
+		warnings[0],
+		/^index.md: unresolved API cross-reference: lib.A, lib.Draft, lib.fake and 1 more/
+	);
+	assert.match(warnings[1], /^old\/index.md: unresolved API cross-reference: lib.fake, lib.fake2/);
 	assert.match(html.get('/'), /A draft fake other/);
 	assert.doesNotMatch(html.get('/'), /data-ms-api|href=/);
 	assert.match(html.get('/content/one'), /href="#lib.A">self/);
@@ -5632,7 +5647,82 @@ test('incremental compilation refreshes incoming API links after target changes'
 	}
 });
 
-test('Markdown guide cross-references respect definitions and leave unmatched references and examples alone', async (t) => {
+test('explicit API references validate per edition and refresh without editing the guide', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Guide',
+			'[Read][kit.read] [**Read**][kit.read] [`kit.read`][]',
+			'[wrapped]\n[kit.read]',
+			'[other][external.read] [ordinary][] [version][v1.0]',
+			'[defined][kit.link] [inline][kit.read](#guide) ![image][kit.read]',
+			'\\[escaped][kit.read] `[sample][kit.read]` <code>[raw][kit.read]</code>',
+			'~~~md\n[sample][kit.read]\n~~~',
+			'[kit.link]: https://example.com'
+		].join('\n\n'),
+		'old/index.md': '# Old\n\n[Read][kit.read]',
+		'old/api.md': '# ::: kit',
+		'draft.md': '---\ndraft: true\n---\n# ::: kit.read',
+		'kit.py': '"""Toolkit."""\ndef read(): pass'
+	});
+	options.config = { versions: ['current', 'old'] };
+	const compile = createDocsCompiler(options);
+	const initial = await compile();
+	assert.deepEqual(initial.contentIssues, []);
+	assert.match(initial.html.get('/content/old'), /href="\/manual\/content\/old\/api#kit.read"/);
+	const file = path.join(options.rootDir, 'docs/api.md');
+	await fs.writeFile(file, '# ::: kit\n    options:\n        members: false');
+	const missing = await compile([file]);
+	const expected = [
+		{ source: 'index.md', kind: 'api-cross-reference', target: 'kit.read', occurrences: 4 }
+	];
+	assert.deepEqual(missing.contentIssues, expected);
+	assert.deepEqual(missing.errors, []);
+	assert.deepEqual(missing.linkWarnings, missing.warnings);
+	assert.equal(missing.warnings.length, 1);
+	assert.match(missing.warnings[0], /index.md: unresolved API cross-reference: kit.read/);
+	assert.equal(missing.html.get('/'), initial.html.get('/'));
+	const preview = await compileDocs({ ...options, preview: true });
+	assert.deepEqual(preview.contentIssues, expected);
+	assert.deepEqual(preview.html, missing.html);
+	await fs.writeFile(file, '# ::: kit');
+	const fixed = await compile([file]);
+	assert.deepEqual([...fixed.contentIssues, ...fixed.warnings], []);
+	assert.equal(fixed.html.get('/').match(/href="\/manual\/content\/api#kit.read"/g)?.length, 4);
+	const duplicate = path.join(options.rootDir, 'docs/second.md');
+	await fs.writeFile(duplicate, '# ::: kit.read');
+	const ambiguous = await compile([duplicate]);
+	assert.deepEqual(ambiguous.contentIssues, expected);
+	assert.deepEqual(ambiguous.html, (await compileDocs(options)).html);
+	await fs.unlink(duplicate);
+	assert.deepEqual((await compile([duplicate])).contentIssues, []);
+	await fs.unlink(file);
+	assert.deepEqual((await compile([file])).contentIssues, []);
+});
+
+test('API validation distinguishes authored docstring references from suggested type links', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# ::: lib.run',
+		'lib.py': [
+			'from .other import Model',
+			'def run(a: Annotated[Model, Doc("See [details][lib.Missing].")]) -> Model:',
+			'    """[Missing][lib.Missing] [external][third.party] [read][lib.read]',
+			'',
+			'    Args:',
+			'        a (lib.Unknown): `[sample][lib.ignore]`',
+			'    """'
+		].join('\n')
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual(result.contentIssues, [
+		{ source: 'index.md', kind: 'api-cross-reference', target: 'lib.Missing', occurrences: 2 },
+		{ source: 'index.md', kind: 'api-cross-reference', target: 'lib.read', occurrences: 1 }
+	]);
+	assert.equal(result.warnings.length, 1);
+	assert.match(result.html.get('/'), /Missing external read/);
+	assert.doesNotMatch(result.html.get('/'), /href=|data-ms-api/);
+});
+
+test('Markdown guide cross-references respect definitions and preserve unresolved syntax and examples', async (t) => {
 	const options = await fixture(t, {
 		'index.md': [
 			'# Guide',
@@ -5647,7 +5737,9 @@ test('Markdown guide cross-references respect definitions and leave unmatched re
 		'pkg.py': 'class Client:\n    def run(self): pass\ndef open(): pass'
 	});
 	const { html, errors, warnings, assets } = await compileDocs(options);
-	assert.deepEqual([...errors, ...warnings], []);
+	assert.deepEqual(errors, []);
+	assert.equal(warnings.length, 1);
+	assert.match(warnings[0], /unresolved API cross-reference: pkg.Hidden, pkg.No\./);
 	assert.equal(assets.size, 0);
 	const guide = html.get('/');
 	assert.match(guide, /href="\/manual\/content\/api#pkg.Client"><strong>Client<\/strong><\/a>/);
@@ -6204,18 +6296,23 @@ test('inherited nested classes stop at the public path limit and keep the rest o
 
 test('base source edits update inherited members, missing imports and incoming guide links', async (t) => {
 	const options = await fixture(t, {
-		'index.md': '# Guide\n\n[Run][api.Child.run]',
+		'index.md': '# Guide\n\n[Run][api.Child.run] [Origin][api.base.Base.run]',
 		'child.md': '::: api.Child\n    options:\n        inherited_members: true',
 		'api/__init__.py': 'from .base import Base\nclass Child(Base): pass'
 	});
 	const file = path.join(options.rootDir, 'docs/api/base.py');
 	const compile = createDocsCompiler(options);
 	const before = await compile();
-	assert.equal(before.contentIssues[0].option, 'inherited_members');
+	assert.deepEqual(
+		before.contentIssues.map((i) => i.target),
+		['api.Child.run', 'api.base.Base.run', 'api.Child']
+	);
+	assert.equal(before.contentIssues[2].option, 'inherited_members');
 	await fs.writeFile(file, 'class Base:\n    def run(self): """Inherited operation."""');
 	const added = await compile([file]);
 	assert.deepEqual(added.contentIssues, []);
 	assert.match(added.html.get('/'), /href="\/manual\/content\/child#api.Child.run"/);
+	assert.match(added.html.get('/'), /href="\/manual\/content\/child#api.Child.run">Origin/);
 	assert.match(added.html.get('/content/child'), /Inherited operation/);
 	await fs.writeFile(file, 'class Base:\n    def stop(self): pass');
 	const updated = await compile([file]);

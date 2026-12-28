@@ -135,7 +135,9 @@ const prose = new Marked({
 		link({ tokens, symbol }) {
 			const label = this.parser.parseInline(tokens);
 			const { api, value } = this.options;
-			return symbol && api ? api.link(value.qualify(symbol) ?? symbol, label) : label;
+			return symbol && api
+				? api.link(value.qualify(symbol) ?? symbol, label, { explicit: true })
+				: label;
 		},
 		image({ text }) {
 			return escapeHtml(text);

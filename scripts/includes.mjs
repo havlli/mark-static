@@ -187,6 +187,7 @@ export function fileIncludes(context, source, body) {
 			target(symbol, qualified, origin, via = []) {
 				apiSymbols.add(symbol);
 				if (qualified) apiSymbols.add(qualified);
+				if (origin) apiSymbols.add(origin);
 				for (const name of via) apiSymbols.add(name);
 				return '';
 			},
