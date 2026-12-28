@@ -178,8 +178,13 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		await fs.mkdir(utilities);
 		await fs.writeFile(
 			path.join(utilities, '__init__.py'),
-			'from ._names import load as fetch\ntry: from ._backend import save as store\nexcept ImportError as error: store = get_placeholder_class(error)\nif TYPE_CHECKING or not install_lazy_importer():\n    from ._loader import read as load'
+			'from ._names import load as fetch\nfrom _storage import archive\ntry: from ._backend import save as store\nexcept ImportError as error: store = get_placeholder_class(error)\nif TYPE_CHECKING or not install_lazy_importer():\n    from ._loader import read as load'
 		);
+		const storage = path.join(cwd, 'src/_storage');
+		await fs.mkdir(storage);
+		await fs.writeFile(path.join(storage, '__init__.py'), 'from .records import save as archive');
+		const records = path.join(storage, 'records.py');
+		await fs.writeFile(records, 'def save(): """Archive a record."""');
 		await fs.writeFile(path.join(utilities, '_names.py'), 'def load(): """Fetch a record."""');
 		const loader = path.join(utilities, '_loader.py');
 		const lazySource =
@@ -215,10 +220,13 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		await fs.writeFile(client, source);
 		await fs.writeFile(
 			path.join(cwd, 'docs/guide.md'),
-			'# Guide\n\n[Connect][handlers.python.connect] [Bridge][handlers.python._api.connect] [Region][handlers.python.client.Client.region] [Wait][handlers.python.client.Client.Options.timeout] [Describe][handlers.python.client.Client.Options.__repr__] [Close][handlers.python.client.Client.close] [Store][handlers.python.utilities._backend.save] [Load][handlers.python.utilities._loader.read]'
+			'# Guide\n\n[Connect][handlers.python.connect] [Bridge][handlers.python._api.connect] [Region][handlers.python.client.Client.region] [Wait][handlers.python.client.Client.Options.timeout] [Describe][handlers.python.client.Client.Options.__repr__] [Close][handlers.python.client.Client.close] [Store][handlers.python.utilities._backend.save] [Load][handlers.python.utilities._loader.read] [Archive][_storage.archive] [Source][_storage.records.save]'
 		);
 		const plan = JSON.parse((await runNode([cli, 'import', '--write', '--json'], { cwd })).stdout);
-		assert.deepEqual(plan.config.pythonPackages, { handlers: '../src/handlers' });
+		assert.deepEqual(plan.config.pythonPackages, {
+			handlers: '../src/handlers',
+			_storage: '../src/_storage'
+		});
 		assert.deepEqual([...plan.errors, ...plan.warnings], []);
 		await runNode([cli, 'build', '--strict'], { cwd });
 		const home = await fs.readFile(path.join(cwd, 'build/index.html'), 'utf8');
@@ -227,6 +235,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		assert.match(home, /id="handlers\.python\.utilities\.fetch"/);
 		assert.match(home, /id="handlers\.python\.utilities\.store"/);
 		assert.match(home, /id="handlers\.python\.utilities\.load"/);
+		assert.match(home, /id="handlers\.python\.utilities\.archive"/);
 		assert.match(home, /id="handlers\.python\.bundle\.read"/);
 		assert.match(home, /id="handlers\.python\.bundle\.local"/);
 		assert.match(home, /id="handlers\.python\.client\.Client"/);
@@ -248,6 +257,8 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		assert.ok(guide.includes(special));
 		assert.ok(guide.includes('href="/#handlers.python.utilities.store"'));
 		assert.ok(guide.includes('href="/#handlers.python.utilities.load"'));
+		const archive = 'href="/#handlers.python.utilities.archive"';
+		assert.equal(guide.split(archive).length - 1, 2);
 		const index = (await fs.readdir(path.join(cwd, 'build'))).find((f) =>
 			f.startsWith('mark-static-search')
 		);
@@ -257,6 +268,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		assert.match(search, /Fetch a record/);
 		assert.match(search, /Store a record/);
 		assert.match(search, /Load a record/);
+		assert.match(search, /Archive a record/);
 		assert.match(search, /Read a record/);
 		assert.match(search, /Close the connection/);
 		assert.match(search, /Preferred service region/);
@@ -275,6 +287,10 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			await waitFor('/content/guide', special);
 			await waitFor('/content/guide', connect);
 			await waitFor('/content/guide', close);
+			await waitFor('/content/guide', archive);
+			await fs.writeFile(records, 'def save(): """Archive records offline."""');
+			const updatedRecords = await waitFor('/', 'Archive records offline');
+			assert.doesNotMatch(updatedRecords, /Archive a record\./);
 			await fs.writeFile(backend, 'def save(): """Store records offline."""');
 			const updatedBackend = await waitFor('/', 'Store records offline');
 			assert.doesNotMatch(updatedBackend, /Store a record\./);
