@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
+import { findPackageJSON } from 'node:module';
 import path from 'node:path';
 import { clearTimeout, setTimeout } from 'node:timers';
 import {
@@ -22,6 +23,17 @@ function inside(root, file) {
 	return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep);
 }
 
+// Serve the already minified icon sheet directly. Keep relative font URLs
+// intact and avoid processing thousands of icon selectors in Tailwind.
+async function stageIcons(target) {
+	const root = path.dirname(findPackageJSON('@fortawesome/fontawesome-free', import.meta.url));
+	const icons = path.join(target, 'mark-static-icons');
+	await fs.mkdir(icons);
+	await fs.mkdir(path.join(icons, 'css'));
+	await fs.copyFile(path.join(root, 'css/all.min.css'), path.join(icons, 'css/all.min.css'));
+	await fs.cp(path.join(root, 'webfonts'), path.join(icons, 'webfonts'), { recursive: true });
+}
+
 async function stageAssets(rootDir, contentRoot, assets, previous, changed) {
 	const target = path.join(rootDir, publicDir);
 	const reset = !previous || changed.some((file) => !inside(contentRoot, file));
@@ -34,6 +46,7 @@ async function stageAssets(rootDir, contentRoot, assets, previous, changed) {
 				!/\.(md|markdown|mdx)$/i.test(file) &&
 				!(await fs.lstat(file)).isSymbolicLink()
 		});
+		await stageIcons(target);
 	} else {
 		for (const file of previous.keys()) {
 			if (!assets.has(file)) await fs.rm(path.join(target, 'content', file), { force: true });

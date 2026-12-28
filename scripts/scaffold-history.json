@@ -60,7 +60,8 @@
 		"src/routes/content/[...slug]/+page.svelte": [
 			"b4c5ffa10a0096f0b754",
 			"443a21848cb1336d765b",
-			"b154b9012796c23f63a9"
+			"b154b9012796c23f63a9",
+			"2280a52b343dafd2a9fa"
 		],
 		"src/routes/content/[...slug]/ImageModal.svelte": [
 			"1647867a355d990d6259",

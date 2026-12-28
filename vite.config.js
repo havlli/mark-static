@@ -50,6 +50,7 @@ export default defineConfig(({ command, isPreview }) => {
 			})
 		],
 		server: {
+			warmup: { ssrFiles: ['./src/app.css', './src/routes/+layout.svelte'] },
 			fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/*.{md,MD,markdown,mdx}'] }
 		}
 	};

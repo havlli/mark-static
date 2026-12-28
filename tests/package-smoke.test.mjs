@@ -797,6 +797,11 @@ async function exerciseManagedSite(cli, fixture) {
 	const read = (file) => fs.readFile(path.join(output, file), 'utf8');
 	const home = await read('index.html');
 	assert.match(home, /<h1 id="manual">Manual<\/h1>/);
+	assert.match(home, /href="\/manual\/mark-static-icons\/css\/all\.min\.css"/);
+	const icons = await read('mark-static-icons/css/all.min.css');
+	assert.match(icons, /fa-solid/);
+	for (const [, font] of icons.matchAll(/url\(\.\.\/webfonts\/([\w.-]+)\)/g))
+		assert.ok(await exists(path.join(output, 'mark-static-icons/webfonts', font)), font);
 	assert.match(home, /src="\/manual\/content\/logo.png"/);
 	assert.equal(await read('content/logo.png'), 'logo');
 	assert.match(home, /href="\/manual\/content\/guides\/getting-started#setup"/);
@@ -990,6 +995,13 @@ async function exerciseDevServer(cli, cwd, reference, header) {
 			assert.match(home, /<h1 id="manual">Manual/);
 			assert.match(home, /Portal for Our Manual/);
 			assert.match(home, /data-ms-theme="mono"/);
+			assert.match(home, /href="\/mark-static-icons\/css\/all\.min\.css"/);
+			assert.match(home, /\.page-content h2/);
+			const icons = await (await request('/mark-static-icons/css/all.min.css')).text();
+			assert.match(icons, /\.fa-solid/);
+			const font = icons.match(/url\(\.\.\/webfonts\/(fa-solid-[\w.-]+)\)/)?.[1];
+			assert.ok(font);
+			assert.equal((await request('/mark-static-icons/webfonts/' + font)).status, 200);
 			assert.match(await (await request('/old-home/?query=1')).text(), /rel="canonical" href="\/"/);
 			assert.equal((await request('/content/draft.md')).status, 404);
 			assert.equal((await request('/content/reference.md')).status, 404);
