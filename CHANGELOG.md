@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Discover optional Python imports and local backports in API pages. Keep public links and search entries for declarations with placeholder fallbacks, and preserve unrelated wildcard exports when an import fails.
 - Discover public named re-exports in Python packages and resolve `__all__` lists assembled from local modules. Keep public links and search entries when an imported declaration shares its name with a file. Refresh the reference when an export list changes.
 - Support generated Python modules up to 2 MiB each. Give API markup a separate rendering allowance from snippets and report exceeded limits in preview, import and strict checks.
 - Resolve Python wildcard exports across modules with computed assignments and unpacking. Merge paths to the same declaration and keep intermediate names linkable.

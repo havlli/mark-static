@@ -181,6 +181,8 @@ Generated Python modules up to 2 MiB each work automatically. Each article can r
 
 Use `::: acme` to list a package's public API. If `acme/__init__.py` has no `__all__` or wildcard imports, Mark Static discovers local named re-exports such as `from .client import Session as Client`. The reference keeps the public anchor `acme.Client`. You can also use `members: [Client]` to select individual names.
 
+You can document optional Python features without installing their dependencies. Mark Static follows local imports guarded by `ImportError` or `ModuleNotFoundError`, preserves declarations behind simple placeholders and recognizes a single local backport of an external name. See [Optional imports](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#optional-imports).
+
 Mark Static follows local wildcard imports and reads `__all__` lists assembled from literals or other modules' exports, including `__all__ = [*client.__all__, "connect"]`. It never runs the package. When different declarations compete for a name, use the defining path such as `::: acme.client.Session`. See [Package exports](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#package-exports) and [Wildcard re-exports](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#wildcard-re-exports).
 
 Public nested classes expand automatically. If `Client` defines an `Options` class, `::: acme.Client` includes its fields and methods. Use `::: acme.Client.Options` to document just the nested class or `::: acme.Client.Options.timeout` for one field.
