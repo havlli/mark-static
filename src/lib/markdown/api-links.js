@@ -47,8 +47,7 @@ const bracket = parseDocument('[').children[0];
 
 // Carry compiler-owned markers through sanitization and ID deduplication.
 // Authored HTML cannot register symbols, even if it copies a marker attribute.
-export function apiMarkup() {
-	const markers = new Map();
+export function apiMarkup(markers = new Map()) {
 	let prefix;
 	function marker(entry) {
 		prefix ??= globalThis.crypto.randomUUID();
@@ -57,6 +56,9 @@ export function apiMarkup() {
 		return ' data-ms-api="' + key + '"';
 	}
 	return {
+		register(entries) {
+			for (const [key, entry] of entries) markers.set(key, entry);
+		},
 		target(symbol, qualified, origin, via) {
 			return marker({ symbol, qualified, origin, via, target: true });
 		},

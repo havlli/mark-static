@@ -4527,6 +4527,51 @@ test('Python source bytes are charged once per article and rejected files leave 
 	);
 });
 
+test('large API expansions have a separate page budget from Markdown includes', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n[First][kit.First] [Last][kit.Last] [Overflow][kit.Extra]',
+		'api.md': [
+			'# API',
+			'::: kit\n    options:\n        members: [First, Second, Third, Last]',
+			'::: kit.Extra',
+			'{{#include sample.txt}}',
+			'## More'
+		].join('\n\n'),
+		'kit/__init__.py': ['First', 'Second', 'Third', 'Last', 'Extra']
+			.map((name) => 'from .schema import Payload as ' + name)
+			.join('\n'),
+		'kit/schema.py': 'class Payload:\n    """Schema ' + 'x'.repeat(1300000) + '"""',
+		'sample.txt': 'Included after the API.'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual(result.errors, []);
+	const api = result.html.get('/content/api');
+	assert.ok(api.includes('id="kit.First"') && api.includes('id="kit.Last"'));
+	assert.ok(!api.includes('id="kit.Extra"'));
+	assert.ok(api.includes('Included after the API.') && api.includes('id="more"'));
+	const guide = result.html.get('/');
+	assert.match(guide, /href="\/manual\/content\/api#kit.Last"/);
+	assert.match(guide, /\[Overflow\]\[kit.Extra\]/);
+	const { sections } = result.manifest.searchIndex.find((page) => page.route === '/content/api');
+	assert.ok(sections.some((item) => item.id === 'kit.Last' && item.code.includes('Payload')));
+	assert.ok(!sections.some((item) => item.id === 'kit.Extra'));
+	assert.ok(
+		result.contentIssues.some((i) => i.kind === 'api-reference' && i.target === 'kit.Extra')
+	);
+});
+
+test('exhausting the existing 4 MiB snippet limit leaves the API allowance intact', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n' + '{{#include sample.txt:1}}\n\n'.repeat(5) + '::: kit.read',
+		'sample.txt': 'Sample\n'.padEnd(1024 * 1024, 'x'),
+		'kit.py': 'def read(): pass'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual(result.errors, ['index.md: include size limit exceeded: sample.txt:1']);
+	assert.equal(result.html.get('/').match(/Sample/g).length, 4);
+	assert.match(result.html.get('/'), /id="kit.read"/);
+});
+
 test('Python API references track missing and changed modules and report individual missing members', async (t) => {
 	const options = await fixture(t, {
 		'index.md':

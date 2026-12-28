@@ -2,10 +2,16 @@ import { isUtf8 } from 'node:buffer';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { blocks } from '../src/lib/markdown/blocks.js';
+import { apiMarkup } from '../src/lib/markdown/api-links.js';
 import { parseMarkdown } from '../src/lib/markdown/metadata.js';
 import { hasApiContent } from '../src/lib/markdown/render-content.js';
 import { pythonResolver } from './python-api.mjs';
-import { fencedApiReferences, readApiReference, renderApiReference } from './api-references.mjs';
+import {
+	fencedApiReferences,
+	maxApiCharacters,
+	readApiReference,
+	renderApiReference
+} from './api-references.mjs';
 import { absent, isPublicPath, publicEntry, resolveDirectory } from './content-paths.mjs';
 import { expandFigures, readSnippets, selectSnippet, snippetImage } from './pymdown-snippets.mjs';
 
@@ -181,23 +187,11 @@ export function fileIncludes(context, source, body) {
 		return { file: candidates[0] ?? slug, root: true, raw: match[0], problem };
 	}
 	function extension(onUnavailable, onReference, api, onFencedApi) {
-		// Metadata runs before any articles are prepared. Limit guide syntax
-		// to names supplied by this edition, then verify the final DOM IDs.
-		api ??= {
-			target(symbol, qualified, origin, via = []) {
-				apiSymbols.add(symbol);
-				if (qualified) apiSymbols.add(qualified);
-				if (origin) apiSymbols.add(origin);
-				for (const name of via) apiSymbols.add(name);
-				return '';
-			},
-			link(symbol, label) {
-				return label;
-			}
-		};
 		const stack = [source];
 		const snapshots = context.generatedDocs?.[source]?.apiReferences;
 		let inSnapshot = false;
+		// Count expanded API markup separately from bytes read for snippets.
+		const apiBudget = { remaining: maxApiCharacters };
 		let remaining = 4 * 1024 * 1024;
 		let count = 0;
 		function expand(spec, lexer, raw) {
@@ -338,13 +332,25 @@ export function fileIncludes(context, source, body) {
 							onReference?.({ ...ref, via: 'generated' });
 							return { type: 'docsBlock', kind: 'plain', raw: ref.raw, tokens };
 						}
+						// Both passes must pay for exactly the same markup, including
+						// internal markers. Publish only a complete directive's symbols.
+						const markers = new Map();
 						const token = renderApiReference(ref, onReference, python, {
-							api,
+							api: apiMarkup(markers),
 							wholePage: body.trim() === ref.raw,
 							heading: this.lexer.tokens.findLast((t) => t.type === 'heading')?.text,
-							budget: remaining
+							budget: apiBudget
 						});
-						remaining -= token.text.length;
+						if (ref.via && api) api.register(markers);
+						else if (ref.via) {
+							for (const { target, symbol, qualified, origin, via } of markers.values()) {
+								if (!target) continue;
+								apiSymbols.add(symbol);
+								if (qualified) apiSymbols.add(qualified);
+								if (origin) apiSymbols.add(origin);
+								for (const name of via ?? []) apiSymbols.add(name);
+							}
+						}
 						// Metadata needs the original heading even when its reference
 						// is unavailable or the rendered root is intentionally hidden.
 						if (ref.depth && !onReference)

@@ -4,6 +4,9 @@ import { blocks, escapeHtml } from '../src/lib/markdown/blocks.js';
 import { apiDirective, symbolicReference } from '../src/lib/markdown/api-links.js';
 import { isDocumentedSpecial, validPythonSymbol } from './python-api.mjs';
 
+export const maxApiCharacters = 6 * 1024 * 1024;
+const maxDeclarations = 2048;
+
 // mkdocstrings directives occupy a Markdown block. A single word can also
 // start a custom container, so require evidence before consuming one.
 const settingsStart =
@@ -242,7 +245,13 @@ function pythonHtml(
 ) {
 	const { target, raw } = ref;
 	const options = settings(raw);
-	if (!options || budget <= 0) return;
+	if (!options) return;
+	function fits(length) {
+		if (length <= budget.remaining) return true;
+		ref.limit = maxApiCharacters.toLocaleString('en-US') + ' characters of API markup per article';
+		return false;
+	}
+	if (!fits(1)) return;
 	const reexports = [];
 	const object = resolve(target.split('.'), reexports);
 	if (!object) return;
@@ -268,7 +277,10 @@ function pythonHtml(
 	let text = '';
 	let count = 0;
 	function append(value, path, depth, via, qualified = value.inheritedAs ?? value.qualified) {
-		if (++count > 2048 || text.length > budget) return false;
+		if (++count > maxDeclarations) {
+			ref.limit = maxDeclarations.toLocaleString('en-US') + ' declarations per directive';
+			return false;
+		}
 		let inherited;
 		if ((inherit === true || explicit?.size) && value.sourceModule) {
 			const available = inheritedMembers(value);
@@ -306,6 +318,7 @@ function pythonHtml(
 				'</code></strong></p>' +
 				prose.parse(doc, { api, value });
 		}
+		if (!fits(text.length)) return false;
 		const start = text.length;
 		const summary = [];
 		const selection = depth === level ? options : value.module ? { filters: options.filters } : {};
@@ -374,9 +387,13 @@ function pythonHtml(
 		ancestors.delete(value);
 		if (summary.length)
 			text = text.slice(0, start) + '<p>' + summary.join(' · ') + '</p>\n' + text.slice(start);
-		return text.length <= budget;
+		return fits(text.length);
 	}
-	if (!append(object, target, level, reexports)) return;
+	const complete = append(object, target, level, reexports);
+	// Charge the work even if a large directive is discarded. Repeating an
+	// over-budget block must not regenerate megabytes of markup each time.
+	budget.remaining -= text.length;
+	if (!complete) return;
 	if (!object.doc && !object.signature && count === 1 && !missing.length) return;
 	ref.via = 'python';
 	if (missing.length) ref.missing = [...new Set(missing)];
