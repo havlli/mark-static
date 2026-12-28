@@ -140,7 +140,16 @@ function imports(node, read, owner, object, conditional = false) {
 		if (binding === '__all__') object.dynamicExports = true;
 		if (binding === '__getattr__') object.completeBindings = false;
 		if (conditional) (object.shadowed ??= new Set()).add(binding);
-		else object.members.set(binding, { alias: [...base, original] });
+		else {
+			const alias = [...base, original];
+			const existing = object.members.get(binding);
+			// A guarded import can support an explicit lookup, but isn't
+			// enough evidence to add a name to a package's public listing.
+			const direct =
+				node.parent.name === 'Script' &&
+				(!existing || (existing.direct && existing.alias.join('.') === alias.join('.')));
+			object.members.set(binding, { alias, direct });
+		}
 	}
 }
 
@@ -746,8 +755,22 @@ export function pythonResolver(context, files) {
 	// Gather candidates only. A module listing still resolves each selected
 	// name individually, so it cannot bypass ambiguity or visibility checks.
 	// Visit shared sources at their shortest distance from the directive.
-	function wildcardNames(parent) {
+	function inferredNames(parent) {
 		const names = new Set();
+		// In an initializer without an export list, direct local imports
+		// form the package API. Ordinary modules also import implementation
+		// dependencies, and wildcard listings have their own candidate set.
+		if (!parent.stars && parent.directory && !parent.unknownStars && !parent.wildcardExports) {
+			for (const [name, member] of parent.members) {
+				if (!member.direct || name.startsWith('_') || member.alias[0] !== parent.module[0])
+					continue;
+				if (!validPythonSymbol([...parent.module, name]) || parent.shadowed?.has(name)) continue;
+				if (member.alias.join('.') === parent.qualified + '.' + name) continue;
+				names.add(name);
+				if (names.size > 2048) return;
+			}
+			return names;
+		}
 		const pending = new Map([[parent, 0]]);
 		for (const [module, depth] of pending) {
 			if (!module.stars || module.wildcardExports || module.unknownStars || depth >= maxReexports)
@@ -928,5 +951,12 @@ export function pythonResolver(context, files) {
 			return inheritedAs ? { ...value, inheritedAs } : value;
 		}
 	}
-	return { resolve, submodules, wildcardNames, wildcardMember, inheritedMembers, limits };
+	function inferredMember(parent, name) {
+		if (!parent.members.get(name)?.alias) return wildcardMember(parent, name);
+		const binding = exportedBinding(parent, name, 0);
+		// The renderer already records the public name itself.
+		if (binding) return { member: binding.member, via: binding.via.slice(1) };
+	}
+
+	return { resolve, submodules, inferredNames, inferredMember, inheritedMembers, limits };
 }

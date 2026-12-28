@@ -5168,6 +5168,98 @@ test('multi-level exports decline conditional overrides and unresolved local bas
 	assert.doesNotMatch(result.html.get('/'), /def open|def run/);
 });
 
+test('package listings discover local named re-exports, aliases and source links', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Guide\n\n[Public][kit.Client.run] [Bridge][kit.api.Reader.run] [Original][kit._core.Session.run]',
+		'api.md': '# ::: kit\n    options:\n        summary: true',
+		'kit/__init__.py': [
+			'from .api import Reader as Client',
+			'from kit._core import (start, stop as stop, secret as _private)',
+			'from . import util',
+			'from typing import Optional',
+			'def local(): pass'
+		].join('\n'),
+		'kit/api.py': 'from ._core import Session as Reader',
+		'kit/_core.py': [
+			'class Session:\n    def run(self): """Read data."""',
+			'def start(): pass',
+			'def stop(): pass',
+			'def secret(): pass'
+		].join('\n'),
+		'kit/util.py': 'def internal(): pass',
+		'typing.py': 'class Optional: pass'
+	});
+	const compile = createDocsCompiler(options);
+	const result = await compile();
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	const api = result.html.get('/content/api');
+	for (const symbol of ['Client', 'Client.run', 'start', 'stop', 'local'])
+		assert.equal(api.split('id="kit.' + symbol + '"').length, 2, symbol);
+	assert.doesNotMatch(api, /Optional|secret|_private|internal|kit\.util/);
+	assert.match(api, /href="#kit.Client"><code>Client/);
+	assert.equal(result.html.get('/').split('href="/manual/content/api#kit.Client.run"').length, 4);
+	assert.match(JSON.stringify(result.manifest.searchIndex), /Read data/);
+	const origin = path.join(options.rootDir, 'docs/kit/_core.py');
+	await fs.writeFile(origin, 'class Session:\n    def write(self): pass');
+	const changed = await compile([origin]);
+	assert.match(changed.html.get('/content/api'), /id="kit.Client.write"/);
+	assert.doesNotMatch(changed.html.get('/content/api'), /kit\.(start|stop|Client.run)/);
+	assert.doesNotMatch(changed.html.get('/'), /href=/);
+	assert.equal(changed.contentIssues.filter((i) => i.kind === 'api-cross-reference').length, 3);
+	assert.deepEqual(changed.html, (await compileDocs(options)).html);
+});
+
+test('named re-export discovery respects visibility, guard conditions and selection', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# ::: lib\n\n## ::: lib.core\n\n## ::: lib.empty\n\n## ::: lib.dynamic',
+		'filtered.md': '# ::: lib\n    options:\n        filters: ["^Read$"]',
+		'hidden.md': '# ::: lib\n    options:\n        members: false',
+		'chosen.md': '# ::: lib\n    options:\n        members: [Write]',
+		'lib/__init__.py': [
+			'"""Library."""',
+			'from .core import Read, Write, Gone, Shadow, Missing, Uncertain, _Private',
+			'from .loop import Cycle',
+			'if enabled:\n    from .core import Guarded',
+			'if TYPE_CHECKING:\n    from .core import TypeOnly',
+			'if enabled:\n    Uncertain = None',
+			'Shadow = factory()',
+			'del Gone'
+		].join('\n'),
+		'lib/core.py':
+			'from .impl import Read, Write, Gone, Shadow, Uncertain, _Private, Guarded, TypeOnly\ndef local(): pass',
+		'lib/impl.py': [
+			'Read',
+			'Write',
+			'Gone',
+			'Shadow',
+			'Uncertain',
+			'_Private',
+			'Guarded',
+			'TypeOnly'
+		]
+			.map((n) => 'class ' + n + ': pass')
+			.join('\n'),
+		'lib/loop.py': 'from . import Cycle',
+		'lib/empty/__init__.py': '"""Empty."""\nfrom ..core import Read\n__all__ = []',
+		'lib/dynamic/__init__.py': '"""Dynamic."""\nfrom ..core import Read\n__all__ = unknown()'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	const home = result.html.get('/');
+	assert.match(home, /id="lib.Read"/);
+	assert.match(home, /id="lib.Write"/);
+	assert.doesNotMatch(
+		home,
+		/Gone|Shadow|Uncertain|Missing|Private|Guarded|Cycle|TypeOnly|lib\.(core|empty|dynamic)\.Read/
+	);
+	assert.match(result.html.get('/content/filtered'), /id="lib.Read"/);
+	assert.doesNotMatch(result.html.get('/content/filtered'), /lib.Write/);
+	assert.doesNotMatch(result.html.get('/content/hidden'), /lib.Read|lib.Write/);
+	assert.match(result.html.get('/content/chosen'), /id="lib.Write"/);
+	assert.doesNotMatch(result.html.get('/content/chosen'), /lib.Read/);
+});
+
 test('named imports behind a wildcard require the exact module and an unshadowed declaration', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '# ::: lib.Real\n\n## ::: lib.Missing\n\n## ::: lib.Replaced',

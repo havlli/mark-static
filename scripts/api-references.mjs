@@ -240,7 +240,7 @@ function signatureHtml(value, api) {
 
 function pythonHtml(
 	ref,
-	{ resolve, submodules, wildcardNames, wildcardMember, inheritedMembers },
+	{ resolve, submodules, inferredNames, inferredMember, inheritedMembers },
 	{ wholePage, heading, budget, api }
 ) {
 	const { target, raw } = ref;
@@ -324,8 +324,8 @@ function pythonHtml(
 		const selection = depth === level ? options : value.module ? { filters: options.filters } : {};
 		let modules, inferred;
 		const automatic = selection.members === undefined || selection.members === true;
-		if (automatic && value.stars && !value.exports && !value.dynamicExports) {
-			inferred = wildcardNames(value);
+		if (automatic && (value.stars || value.directory) && !value.exports && !value.dynamicExports) {
+			inferred = inferredNames(value);
 			if (!inferred) return false;
 		}
 		if (
@@ -346,7 +346,7 @@ function pythonHtml(
 			// Inferred exports are bindings in this module. Probing a sibling
 			// file per name could hide the binding and exhaust the file budget.
 			if (inferred?.has(child) && !modules?.has(child)) {
-				const binding = wildcardMember(value, child);
+				const binding = inferredMember(value, child);
 				if (!binding) continue;
 				member = binding.member;
 				if (binding.via) aliases.push(...binding.via);
