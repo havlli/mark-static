@@ -1,8 +1,13 @@
 import { contentManifest, pagesByRoute } from 'virtual:mark-static/content';
 import { articleData } from '#lib/server/article.js';
 
-export function load() {
+const loaders = import.meta.glob('/website/home.server.js', { eager: true, import: 'load' });
+
+export async function load() {
 	const { firstPageRoute, useFirstPage } = contentManifest.editions[0];
 	const page = pagesByRoute['/'] ?? (useFirstPage && pagesByRoute[firstPageRoute]);
-	return articleData(page);
+	const data = articleData(page);
+	const loadHome = loaders['/website/home.server.js'];
+	if (!page && !contentManifest.editions[0].overview && loadHome) data.home = await loadHome();
+	return data;
 }

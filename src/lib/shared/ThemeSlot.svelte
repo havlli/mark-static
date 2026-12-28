@@ -2,12 +2,18 @@
 	import { resolve } from '$app/paths';
 	import { site } from '#lib/site-config.js';
 
-	const overrides = import.meta.glob('../theme/components/*.svelte', {
-		eager: true,
-		import: 'default'
-	});
+	const overrides = import.meta.glob(
+		['/src/lib/theme/components/*.svelte', '/website/components/Header.svelte'],
+		{
+			eager: true,
+			import: 'default'
+		}
+	);
 	let { name, children, ...props } = $props();
-	const Component = $derived(overrides[`../theme/components/${name}.svelte`]);
+	const Component = $derived(
+		overrides[`/src/lib/theme/components/${name}.svelte`] ??
+			overrides[`/website/components/${name}.svelte`]
+	);
 	const href = (route) => resolve(route === '/' ? '/' : route.slice(1));
 </script>
 

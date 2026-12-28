@@ -29,7 +29,11 @@
 			"756964ebc132271ca3f3",
 			"321af4fa3f81b0917863"
 		],
-		"src/routes/+page.svelte": ["2b280de3ccfcdbe26812", "5c44db96d57aef4dbb32"],
+		"src/routes/+page.svelte": [
+			"2b280de3ccfcdbe26812",
+			"5c44db96d57aef4dbb32",
+			"4aed09bf7d53250d90b1"
+		],
 		"src/routes/404/+page.svelte": ["f7ebd8c68a8f64d27c57"],
 		"src/routes/DarkModeResolver.svelte": ["e37c9ca90c6f2064d010", "557dfa65e5b1eb0181d4"],
 		"src/routes/Header.svelte": ["3b41172f917855b547d8", "15db5c0da8ab7acb1446"],
@@ -62,6 +66,10 @@
 		"svelte.config.js": ["f9479ce305501306fb80"],
 		"vite-plugin-generate-data.js": ["84ad6213b1733f35693e", "d6f435dfa0a78c3c1525"],
 		"vite.config.js": ["0524f6a285f43b70908a", "4eb37a7ca1bc92f82e32"]
+	},
+	"optionalFiles": {
+		"src/routes/+page.server.js": ["55a7bf3d179ef411b7d7"],
+		"src/lib/shared/ThemeSlot.svelte": ["defd4562ec58aeb0411f"]
 	},
 	"dependencies": {
 		"dom-serializer": "^3.1.1",

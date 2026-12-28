@@ -36,7 +36,7 @@ async function readFile(file) {
 }
 
 async function appChanges(root) {
-	// These fingerprints cover the npm 0.1.x through 0.3.0 standalone templates.
+	// These fingerprints cover the npm 0.1.x through 0.4.0 standalone templates.
 	// Current scaffolds can also be compared directly to the installed package.
 	const files = new Set(['vite.config.js', 'vite-plugin-generate-data.js', 'svelte.config.js']);
 	// All supported standalone templates include these application files.
@@ -63,7 +63,9 @@ async function appChanges(root) {
 			continue;
 		}
 		const normalized = source.replaceAll('\r\n', '\n');
-		if (history.files[file]?.includes(digest(normalized).slice(0, 20))) continue;
+		// Some renderer files were introduced after the earliest supported templates.
+		const hashes = history.files[file] ?? history.optionalFiles[file];
+		if (hashes?.includes(digest(normalized).slice(0, 20))) continue;
 		const current = await readFile(path.join(packageRoot, file));
 		if (current?.replaceAll('\r\n', '\n') !== normalized) changes.push(file);
 	}
