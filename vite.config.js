@@ -1,10 +1,21 @@
-import tailwindcss from '@tailwindcss/vite';
+import { isMainThread } from 'node:worker_threads';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vite';
 import siteConfig from './markstatic.config.js';
-import dataGenerator, { publicDir } from './vite-plugin-generate-data.js';
+import { publicDir } from './scripts/content-paths.mjs';
+
+async function sitePlugins(options) {
+	// Kit resolves this config again in its analysis and prerender workers.
+	// Both read the built modules and staged files from the original build.
+	if (options.build && !isMainThread && process.env.SVELTEKIT_FORK === 'true') return [];
+	const [{ default: dataGenerator }, { default: tailwindcss }] = await Promise.all([
+		import('./vite-plugin-generate-data.js'),
+		import('@tailwindcss/vite')
+	]);
+	return [dataGenerator(options), tailwindcss()];
+}
 
 export default defineConfig(({ command, isPreview }) => {
 	const base =
@@ -13,7 +24,7 @@ export default defineConfig(({ command, isPreview }) => {
 			: (process.env.BASE_PATH ?? siteConfig.site?.basePath ?? '');
 	return {
 		plugins: [
-			dataGenerator({
+			sitePlugins({
 				rootDir: import.meta.dirname,
 				config: siteConfig,
 				pluginRoot: process.env.MARK_STATIC_PROJECT,
@@ -23,7 +34,6 @@ export default defineConfig(({ command, isPreview }) => {
 				preview: command === 'serve' && !isPreview,
 				build: command === 'build'
 			}),
-			tailwindcss(),
 			sveltekit({
 				adapter: adapter(),
 				preprocess: vitePreprocess(),

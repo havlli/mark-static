@@ -1,6 +1,8 @@
 import { lstatSync } from 'node:fs';
 import path from 'node:path';
 
+export const publicDir = '.svelte-kit/mark-static/public';
+
 export function isLicense(name) {
 	return /^(?:licen[cs]e|copying|notice)(?:\.txt)?$/i.test(name);
 }

@@ -9,13 +9,13 @@ import {
 	sourceOf
 } from './scripts/compile-docs.mjs';
 import { manifestModule } from './scripts/generate-content.mjs';
+import { publicDir } from './scripts/content-paths.mjs';
 import { resolvePythonPackages } from './scripts/python-api.mjs';
 import { resolveIncludeRoots, resolveRepositoryIncludes } from './scripts/includes.mjs';
 import { redirectHtml } from './scripts/redirects.mjs';
 
 const contentId = 'virtual:mark-static/content';
 const pagesId = 'virtual:mark-static/pages';
-export const publicDir = '.svelte-kit/mark-static/public';
 
 function inside(root, file) {
 	const relative = path.relative(root, file);
@@ -177,8 +177,13 @@ export const unresolved = new Map(${JSON.stringify([...unresolved])});`
 
 	return {
 		name: 'mark-static-content',
-		async config() {
-			await refresh();
+		// Stage assets before Kit inventories the public directory for its manifest.
+		enforce: 'pre',
+		config: {
+			order: 'pre',
+			async handler() {
+				await refresh();
+			}
 		},
 		buildStart() {
 			// SvelteKit loads the config for several builds. Report each warning once.

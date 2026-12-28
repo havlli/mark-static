@@ -190,13 +190,16 @@ export async function runSite(command, args) {
 		if (values['include-drafts']) process.env.INCLUDE_DRAFTS = 'true';
 		process.chdir(workspace);
 		const vite = await import('vite');
+		// Managed workspaces have a private, fixed ESM config. Node can load it
+		// directly without first bundling the compiler and its dependencies.
 		if (build) {
-			const builder = await vite.createBuilder({ logLevel: 'warn' });
+			const builder = await vite.createBuilder({ configLoader: 'native', logLevel: 'warn' });
 			await builder.buildApp();
 			await publishBuild(path.join(workspace, 'build'), output, content);
 			console.log(`Built documentation in ${output}`);
 		} else {
 			server = await vite.createServer({
+				configLoader: 'native',
 				server: { port, host: values.host, strictPort: values.port !== undefined }
 			});
 			watchTheme(server);

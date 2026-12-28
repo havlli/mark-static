@@ -562,7 +562,8 @@ async function exerciseEditions(cli, fixture) {
 			'export const format = (label, locale, version) => [label, locale, version].join(" ");',
 		'plugins/mark.mjs': [
 			'import { format } from "./label.mjs";',
-			'export default { transformMarkdown(md, {locale, version, options}) {',
+			'export default { transformMarkdown(md, {file, locale, version, options}) {',
+			' if (file === "v1/en/index.md") console.log("Transforming edition homepage");',
 			' return md.replace("EDITION", format(options.label, locale, version));',
 			'} };'
 		].join('\n'),
@@ -586,7 +587,8 @@ async function exerciseEditions(cli, fixture) {
 	assert.match(await fs.readFile(generated, 'utf8'), /Edition en v1/);
 	await run('generate', '--no-config');
 	assert.doesNotMatch(await fs.readFile(generated, 'utf8'), /Edition en v1/);
-	await run('build', '--out-dir', 'site');
+	const { stdout } = await run('build', '--out-dir', 'site');
+	assert.equal(stdout.match(/Transforming edition homepage/g)?.length, 1, stdout);
 	await verifyEditions(path.join(cwd, 'site'));
 }
 
@@ -658,7 +660,8 @@ async function exerciseExport(cli, fixture) {
 	await runPnpm(['install', '--frozen-lockfile', '--ignore-scripts'], { cwd });
 	await runPnpm(['check:generated'], { cwd });
 	await runPnpm(['docs:check'], { cwd });
-	await runPnpm(['build'], { cwd });
+	const { stdout } = await runPnpm(['build'], { cwd });
+	assert.equal(stdout.match(/Transforming edition homepage/g)?.length, 1, stdout);
 	await verifyEditions(path.join(cwd, 'build'));
 	assert.equal(await exists(path.join(cwd, 'plugins/.env')), false);
 	const home = await read('build/index.html');

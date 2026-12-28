@@ -68,8 +68,12 @@
 		],
 		"src/theme.css": ["48ee63584ed5551e75a4"],
 		"svelte.config.js": ["f9479ce305501306fb80"],
-		"vite-plugin-generate-data.js": ["84ad6213b1733f35693e", "d6f435dfa0a78c3c1525"],
-		"vite.config.js": ["0524f6a285f43b70908a", "4eb37a7ca1bc92f82e32"]
+		"vite-plugin-generate-data.js": [
+			"84ad6213b1733f35693e",
+			"d6f435dfa0a78c3c1525",
+			"287fd7282debbe4c4364"
+		],
+		"vite.config.js": ["0524f6a285f43b70908a", "4eb37a7ca1bc92f82e32", "2fa177cfb2eff8c5e571"]
 	},
 	"optionalFiles": {
 		"scripts/plugins.mjs": ["0d56b85b20f281aac57e"],
