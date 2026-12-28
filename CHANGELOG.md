@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Discover Python re-exports across local packages. Keep public, intermediate and defining names linkable, track companion source edits in preview and preserve the required roots in saved imports and standalone exports.
 - Discover lazy Python re-exports and runtime implementations behind type-checking guards. Keep unrelated names when platform-specific wildcard imports have complete export lists. Validate generated API headings with case-sensitive IDs.
 
 - Discover optional Python imports and local backports in API pages. Keep public links and search entries for declarations with placeholder fallbacks, and preserve unrelated wildcard exports when an import fails.

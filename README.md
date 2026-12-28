@@ -175,11 +175,13 @@ For mkdocstrings blocks such as `::: acme.Client` or `## ::: acme.Client`, run `
 
 Use one to six leading hashes to set the API heading level. For example, `## ::: acme` renders the package at level two and its public declarations at level three. The hashes take precedence over `heading_level`. Indent the options by four spaces as usual.
 
-The compiler reads local Python declarations without running Python or installing the documented package. It extracts signatures, docstrings, declared members and named re-exports within a package. Qualified names such as `#acme.Client.connect` work as fragment targets. See [Python API directives](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#python-api-directives) for member selection and limits.
+The compiler reads local Python declarations without running Python or installing the documented package. It extracts signatures, docstrings, declared members and named re-exports across local packages. Qualified names such as `#acme.Client.connect` work as fragment targets. See [Python API directives](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#python-api-directives) for member selection and limits.
 
 Generated Python modules up to 2 MiB each work automatically. Each article can read up to 8 MiB of Python source. API markup and ordinary file includes have separate limits. If import reports `api-limit`, see [Large Python references](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#large-python-references).
 
 Use `::: acme` to list a package's public API. If `acme/__init__.py` has no `__all__` or wildcard imports, Mark Static discovers local named re-exports such as `from .client import Session as Client`. The reference keeps the public anchor `acme.Client`. You can also use `members: [Client]` to select individual names.
+
+If `acme` imports `from _acme.client import Session as Client`, import can discover both packages and save their paths in `pythonPackages`. Links to `acme.Client` and `_acme.client.Session` reach the public declaration. Mark Static follows other packages only when their source roots are detected or explicitly configured. It never searches the Python environment.
 
 You can document optional Python features without installing their dependencies. Mark Static follows local imports guarded by `ImportError` or `ModuleNotFoundError`, preserves declarations behind simple placeholders and recognizes a single local backport of an external name. See [Optional imports](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#optional-imports).
 
@@ -189,7 +191,7 @@ Mark Static follows local wildcard imports and reads `__all__` lists assembled f
 
 Public nested classes expand automatically. If `Client` defines an `Options` class, `::: acme.Client` includes its fields and methods. Use `::: acme.Client.Options` to document just the nested class or `::: acme.Client.Options.timeout` for one field.
 
-To include members from base classes in the same Python package, set `inherited_members: true` on a class or module directive. A list such as `inherited_members: [connect, close]` adds only those inherited members. You can also document an inherited method directly with `::: acme.Client.connect`. See [Document inherited members](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#document-inherited-members) for overrides, visibility and limits.
+To include members from local Python base classes, set `inherited_members: true` on a class or module directive. A list such as `inherited_members: [connect, close]` adds only those inherited members. You can also document an inherited method directly with `::: acme.Client.connect`. See [Document inherited members](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#document-inherited-members) for overrides, visibility and limits.
 
 Class references include special methods and attributes such as `__iter__` and `__match_args__` when they have their own docstrings. Link to them with `[Iterate][acme.Client.__iter__]`. The compiler keeps `__init__` and `__call__` visible even without docstrings. Use `members` or `filters` on the class directive to control the selection.
 

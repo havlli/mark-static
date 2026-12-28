@@ -146,7 +146,7 @@ Run `npx mark-static import ./docs --json` to review `pythonPackages` and `apiRe
 
 ### Package exports
 
-Use `::: acme` to document a package without naming every class or function. When `acme/__init__.py` has no `__all__` or wildcard imports, the page includes public declarations and direct imports from the same package. For example, `from .client import Session as Client` gives the class the public anchor `acme.Client`. A guide can link to it through `[Client][acme.Client]` or `[Session][acme.client.Session]`.
+Use `::: acme` to document a package without naming every class or function. When `acme/__init__.py` has no `__all__` or wildcard imports, the page includes public declarations and direct imports from local packages. For example, `from .client import Session as Client` gives the class the public anchor `acme.Client`. A guide can link to it through `[Client][acme.Client]` or `[Session][acme.client.Session]`.
 
 Automatic discovery skips private, external and ambiguous imports. It recognizes the optional and lazy imports described below. Ordinary Python modules keep their own declarations. For a package that mixes named and wildcard imports, use `__all__` or `members: [Client]` to include specific named imports.
 
@@ -165,6 +165,23 @@ __all__.append("close")
 The compiler can combine literal lists and tuples, local sequences of names and imported export lists such as `from .client import __all__ as client_names`. It understands `+`, unpacking, `list()`, `tuple()`, `+=`, `append()` and `extend()`. It also recognizes simple comprehensions such as `[name for mod in (client, helpers) for name in mod.__all__]`. Preview tracks the files that supply these names.
 
 Mark Static never calls Python helpers. For a package that uses `lcat` to combine `sys.modules` export lists, it can check names from a literal sequence of local wildcard imports. Each name still needs a unique declaration. Another wildcard import cannot rely on that helper's result. For other runtime expressions, use `members` or point a directive at the defining module.
+
+### Re-exports across packages
+
+A public package can expose a class from a companion package in the same checkout. For example, suppose `src/_acme/client.py` defines `Session` and the public package imports it under a different name.
+
+```python
+# src/acme/__init__.py
+from _acme.client import Session as Client
+
+__all__ = ["Client"]
+```
+
+Both `::: acme` and `::: acme.Client` use the signature and docstring from `Session`. Guides can link to the public anchor through `[Client][acme.Client]` or `[Session][_acme.client.Session]`. Intermediate names in a chain of re-exports also work when they lead to a unique destination.
+
+Run `npx mark-static import ./docs --write` to save the detected roots. For a custom layout, set `pythonPackages: { acme: '../src/acme', _acme: '../src/_acme' }` in your config. Each path is relative to the Markdown folder. Only mapped packages can supply a cross-package import. The compiler never searches installed dependencies or runs Python.
+
+Mark Static can also preserve a class declaration through assignments such as `Client = decorate(Client)` when the local helper returns its unchanged first parameter. It does not infer methods added at runtime. If several local implementations compete for a name, document the defining path directly.
 
 ### Optional imports
 
@@ -241,7 +258,7 @@ To document just the client, use `::: acme.Client`. The compiler follows the wil
 
 The page keeps the public anchor `acme.Client.connect`. Guides can use `[Connect][acme.Client.connect]`, `[Connect][acme.api.Client.connect]` or `[Connect][acme.client.Session.connect]`. A page documenting the exact name takes precedence. If multiple pages re-export the same name, link to the public name you want.
 
-The compiler follows up to 12 named and wildcard imports within the same package. It reads imports in a simple `TYPE_CHECKING` block and never executes Python.
+The compiler follows up to 12 named and wildcard imports in a chain, including hops between local packages. It reads imports in a simple `TYPE_CHECKING` block and never executes Python.
 
 - Each wildcard import respects the source's resolved `__all__` list or tuple. A tuple without parentheses, such as `__all__ = "Client",`, controls wildcard exports while preserving the source module's own declaration listing.
 - A platform-dependent wildcard import can block a conflicting name. If every possible source has a complete local `__all__` list that excludes `Client`, Mark Static can still document `Client` from another import. The platform-specific names stay out of automatic listings.
@@ -253,7 +270,7 @@ The compiler follows up to 12 named and wildcard imports within the same package
 
 ### Document inherited members
 
-By default a class directive shows the class's own declarations. Add `inherited_members: true` to include methods, properties, attributes and nested classes from base classes in the same Python package. On a module directive, this applies to each class the page renders.
+By default a class directive shows the class's own declarations. Add `inherited_members: true` to include methods, properties, attributes and nested classes from local base classes. On a module directive, this applies to each class the page renders.
 
 ```python
 # acme/__init__.py
