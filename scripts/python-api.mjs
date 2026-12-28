@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parser } from '@lezer/python';
 import { publicEntry, resolveDirectory } from './content-paths.mjs';
+import { exportPlan } from './python-exports.mjs';
 
 const identifier = /^[a-zA-Z_]\w*$/;
 const maxSymbolParts = 24;
@@ -53,8 +54,7 @@ function readExports(item, read, object) {
 		object.dynamicExports = true;
 		return;
 	}
-	// Keep literal names for member selection, but a partial list cannot
-	// establish what a wildcard import excludes.
+	// A mixed sequence needs expansion before any of its names are trusted.
 	const names = new Set();
 	object.wildcardExports = names;
 	object.exports = list ? names : undefined;
@@ -118,7 +118,7 @@ function imports(node, read, owner, object, conditional = false) {
 	}
 	const source = read(node)
 		.slice(4, keyword.from - node.from)
-		.trim();
+		.replace(/[ \t]+/g, '');
 	const [, dots, rest] = /^(\.*)([\w.]*)$/.exec(source) ?? [];
 	if ((!dots && !rest) || dots.length > owner.length) {
 		object.unknownStars = true;
@@ -617,6 +617,11 @@ function parseModule(text, parts, isPackage) {
 			if (!child.alias) bind(child, qualified + '.' + name, value.qualify);
 	}
 	bind(result, parts.join('.'));
+	if (result.dynamicExports) {
+		// An unknown spread or mutation can invalidate an earlier literal list.
+		if (result.exports) result.exports = new Set();
+		result.exportPlan = exportPlan(tree.topNode, read, result);
+	}
 	return result;
 }
 
@@ -677,6 +682,7 @@ export function pythonResolver(context, files) {
 	}
 	const seen = new Set();
 	const limits = new Map();
+	const plans = new Map();
 	let bytes = 0;
 	function load(parts) {
 		const [name, ...rest] = parts;
@@ -730,13 +736,44 @@ export function pythonResolver(context, files) {
 		return pythonModules.get(key);
 	}
 
+	// Only read dependent export lists for member discovery or wildcard
+	// lookup. Naming one declaration must not load unrelated modules.
+	function listing(value, depth = 0) {
+		if (!value?.exportPlan || depth >= maxReexports) return value;
+		// Resolved lists depend on this article's files and available bytes.
+		// Never write them to the shared declaration cache.
+		const planKey = value.qualified + ':' + depth;
+		if (!plans.has(planKey)) plans.set(planKey, expandExports(value, depth) ?? value);
+		return plans.get(planKey);
+	}
+
+	function expandExports(value, depth) {
+		const names = new Set();
+		let remaining = 2048;
+		for (const item of value.exportPlan.list) {
+			if (typeof item === 'string') {
+				if (--remaining < 0) return;
+				names.add(item);
+			} else {
+				if (item[0] !== value.module[0] || !validPythonSymbol(item)) return;
+				const source = listing(load(item), depth + 1);
+				if (!source?.wildcardExports || source.dynamicExports) return;
+				remaining -= source.wildcardExports.size;
+				if (remaining < 0) return;
+				for (const name of source.wildcardExports) names.add(name);
+			}
+		}
+		if (value.exportPlan.inferred) return { ...value, candidates: names };
+		return { ...value, exports: names, wildcardExports: names, dynamicExports: false };
+	}
+
 	// Only follow explicit module paths within this package. Record every
 	// source, even one that currently excludes the requested name.
 	function wildcardSources(parent) {
 		const sources = [];
 		for (const parts of parent.stars.values()) {
 			if (parts.length < 2 || parts[0] !== parent.module[0] || !validPythonSymbol(parts)) return;
-			const source = load(parts);
+			const source = listing(load(parts));
 			if (!source || source === parent || source.dynamicExports) return;
 			sources.push(source);
 		}
@@ -757,6 +794,13 @@ export function pythonResolver(context, files) {
 	// Visit shared sources at their shortest distance from the directive.
 	function inferredNames(parent) {
 		const names = new Set();
+		if (parent.candidates) {
+			for (const name of parent.candidates) {
+				if (name.startsWith('_') || parent.members.has(name)) continue;
+				if (validPythonSymbol([...parent.module, name])) names.add(name);
+			}
+			return names;
+		}
 		// In an initializer without an export list, direct local imports
 		// form the package API. Ordinary modules also import implementation
 		// dependencies, and wildcard listings have their own candidate set.
@@ -793,7 +837,10 @@ export function pythonResolver(context, files) {
 		if (depth >= maxReexports || parent.unknownStars || parent.shadowed?.has(name)) return;
 		// The importing module's __all__ controls public re-exports, not
 		// which names are in scope for its own class definitions.
-		if (!local && (parent.exports ? !parent.exports.has(name) : name.startsWith('_'))) return;
+		if (!local) {
+			const names = listing(parent).exports;
+			if (names ? !names.has(name) : name.startsWith('_')) return;
+		}
 		const key = parent.qualified + '.' + name + ':' + depth;
 		if (!bindings.has(key)) bindings.set(key, selectWildcard(parent, name, depth + 1));
 		return bindings.get(key);
@@ -958,5 +1005,5 @@ export function pythonResolver(context, files) {
 		if (binding) return { member: binding.member, via: binding.via.slice(1) };
 	}
 
-	return { resolve, submodules, inferredNames, listedMember, inheritedMembers, limits };
+	return { resolve, submodules, listing, inferredNames, listedMember, inheritedMembers, limits };
 }

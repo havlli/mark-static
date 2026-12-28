@@ -4860,6 +4860,186 @@ test('bare export tuples constrain wildcards without hiding existing direct modu
 	assert.doesNotMatch(page, /def omitted|tools.extra|solo.Carrier/);
 });
 
+test('assembled Python export lists control package pages and downstream wildcard bindings', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Guide\n\n[Read][book.read] [Origin][book._core.read] [Source][book._extra.write]',
+		'api.md': '# ::: book\n    options:\n        summary: true',
+		'book/__init__.py': 'from .api import *',
+		'book/api.py': [
+			'from . import _core as core',
+			'from ._core import *',
+			'from ._extra import __all__ as extra_names',
+			'from ._extra import *',
+			'__all__ = list(core.__all__) + [*extra_names, "open"]',
+			'__all__.extend(["more"])',
+			'__all__ += ["close"]',
+			'__all__.append("last")',
+			'def open(): pass',
+			'def more(): pass',
+			'def close(): pass',
+			'def last(): pass',
+			'def omitted(): pass'
+		].join('\n'),
+		'book/_core.py': '__all__ = ("read",)\ndef read(): """Read data."""\ndef internal(): pass',
+		'book/_extra.py': '__all__ = ["write"]\ndef write(): pass'
+	});
+	const compile = createDocsCompiler(options);
+	const result = await compile();
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	const api = result.html.get('/content/api');
+	for (const symbol of ['read', 'write', 'open', 'more', 'close', 'last'])
+		assert.equal(api.split('id="book.' + symbol + '"').length, 2, symbol);
+	assert.doesNotMatch(api, /internal|omitted|extra_names/);
+	assert.match(api, /href="#book.write"/);
+	assert.equal(result.html.get('/').match(/href=/g).length, 3);
+	const file = path.join(options.rootDir, 'docs/book/_core.py');
+	await fs.writeFile(file, '__all__ = ["replace"]\ndef replace(): pass');
+	const changed = await compile([file]);
+	assert.match(changed.html.get('/content/api'), /id="book.replace"/);
+	assert.doesNotMatch(changed.html.get('/content/api'), /book.read/);
+	assert.equal(changed.contentIssues.filter((i) => i.kind === 'api-cross-reference').length, 2);
+	assert.deepEqual(changed.html, (await compileDocs(options)).html);
+});
+
+test('assembled exports select named imports, apply filters and report missing declared names', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# ::: lib',
+		'filtered.md': '# ::: lib\n    options:\n        filters: ["^Read$"]',
+		'lib/__init__.py': [
+			'from .core import Read, Hidden',
+			'from .other import Write',
+			'__all__ = ("Write",) + ("Read", "Missing", "Read")'
+		].join('\n'),
+		'lib/core.py': 'class Read: pass\nclass Hidden: pass',
+		'lib/other.py': 'class Write: pass'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		['lib.Missing']
+	);
+	assert.match(result.html.get('/'), /id="lib.Write"[\s\S]*id="lib.Read"/);
+	assert.equal(result.html.get('/').split('id="lib.Read"').length, 2);
+	assert.doesNotMatch(result.html.get('/'), /Hidden/);
+	assert.match(result.html.get('/content/filtered'), /lib.Read/);
+	assert.doesNotMatch(result.html.get('/content/filtered'), /lib.Write|Missing/);
+});
+
+test('local export lists can be imported, flattened or extended without running Python', async (t) => {
+	const forms = {
+		array: '__all__ = [name for mod in (a, b) for name in mod.__all__]',
+		gen: '__all__ = tuple(key for mod in [a, b] for key in mod.__all__)',
+		spread: '__all__ = (*a.__all__, *b.__all__)',
+		extended: '__all__ = list()\n__all__.extend(a.__all__)\n__all__ += b.__all__',
+		local: 'names = ["open"]\n__all__ = names + ["close"]',
+		imported: 'from .a import __all__\n__all__ = __all__ + b.__all__'
+	};
+	const files = {
+		'index.md':
+			'# Reference\n\n' +
+			Object.keys(forms)
+				.map((name) => '## ::: ' + name)
+				.join('\n\n')
+	};
+	for (const [name, expression] of Object.entries(forms)) {
+		files[name + '/__init__.py'] =
+			'from . import a, b\nfrom .a import open\nfrom .b import close\n' +
+			expression +
+			'\ndef hidden(): pass';
+		files[name + '/a.py'] = '__all__ = ["open"]\ndef open(): pass';
+		files[name + '/b.py'] = '__all__ = ["close"]\ndef close(): pass';
+	}
+	const result = await compileDocs(await fixture(t, files));
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	for (const name of Object.keys(forms))
+		for (const key of ['open', 'close'])
+			assert.ok(result.html.get('/').includes('id="' + name + '.' + key + '"'), name + '.' + key);
+	assert.doesNotMatch(result.html.get('/'), /hidden/);
+});
+
+test('export list dependencies are read only when a directive needs the listing', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# ::: kit.local\n\n## ::: kit\n    options:\n        members: false',
+		'all.md': '# ::: kit',
+		'kit/__init__.py': 'from . import big\n__all__ = list(big.__all__)\ndef local(): pass',
+		'kit/big.py': generatedModule('__all__ = []', 2 * 1024 * 1024 + 1)
+	});
+	const result = await compileDocs(options);
+	assert.match(result.html.get('/'), /id="kit.local"/);
+	assert.deepEqual(
+		result.contentIssues.filter((i) => i.kind === 'api-limit').map((i) => [i.source, i.target]),
+		[['all.md', 'kit.big']]
+	);
+});
+
+test('computed package listings only infer names from the listed local wildcard sources', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n[Via][kit.load] [Origin][kit.reader.load]',
+		'api.md': '# ::: kit',
+		'kit/__init__.py': [
+			'import sys',
+			'from .reader import *',
+			'from .tools import *',
+			'from .spare import *',
+			'modules = ("reader", "tools")',
+			'__all__ = lcat(sys.modules["kit." + m].__all__ for m in modules)',
+			'raise RuntimeError("never run")'
+		].join('\n'),
+		'kit/reader.py':
+			'from . helpers import util\n__all__ = ["load", "conflict", "util"]\ndef load(): pass\ndef conflict(): pass',
+		'kit/helpers.py': 'def util(): pass',
+		'kit/tools.py':
+			'__all__ = ["save", "conflict", "unresolved"]\ndef save(): pass\ndef conflict(): pass',
+		'kit/spare.py': '__all__ = ["spare"]\ndef spare(): pass'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	const api = result.html.get('/content/api');
+	assert.match(api, /id="kit.load"/);
+	assert.match(api, /id="kit.save"/);
+	assert.match(api, /id="kit.util"/);
+	assert.doesNotMatch(api, /unresolved|conflict|spare|never run/);
+	assert.equal(result.html.get('/').split('href="/manual/content/api#kit.load"').length, 3);
+});
+
+test('computed exports reject arbitrary code, incomplete lists, mutations and cycles', async (t) => {
+	const cases = {
+		unknown: '__all__ = collect(core.__all__)',
+		missing: '__all__ = list(absent.__all__)',
+		external: 'import outside\n__all__ = list(outside.__all__)',
+		conditional: 'if enabled:\n    __all__ = list(core.__all__)',
+		filtered: '__all__ = lcat(sys.modules["filtered." + m].__all__ for m in names if enabled)',
+		mismatch: '__all__ = lcat(sys.modules["different." + m].__all__ for m in names)',
+		partial: '__all__ = ["read", *core.__all__, *unknown]',
+		stale: '__all__ = ["read"]\n__all__.clear()',
+		staleUpdate: '__all__ = ["read"]\n__all__ += missing',
+		staleAlias: 'exports = ["read"]\n__all__ = exports\nexports.clear()',
+		staleImported: 'from .core import __all__ as exports\nexports.clear()\n__all__ = list(exports)',
+		reassigned: 'import reassigned.core as lib\nlib = None\n__all__ = list(lib.__all__)',
+		multiple: '__all__ = ["read"]\n__all__ += missing, ["read"]',
+		shadow: 'core = None\n__all__ = list(core.__all__)',
+		selected: '__all__ = [x for m in (core,) for x in m.__all__ if keep(x)]',
+		changed: '__all__ = [*core.__all__]\n__all__.clear()',
+		loop: 'from . import tail\n__all__ = list(tail.__all__)'
+	};
+	const files = {
+		'index.md': Object.keys(cases)
+			.map((k) => '## ::: ' + k)
+			.join('\n\n'),
+		'outside.py': '__all__ = ["read"]'
+	};
+	for (const [k, expression] of Object.entries(cases)) {
+		files[k + '/__init__.py'] =
+			'"""API."""\nimport sys\nfrom .core import *\nfrom . import core\nnames = ("core",)\n' +
+			expression;
+		files[k + '/core.py'] = '__all__ = ["read"]\ndef read(): """Unverified."""';
+		files[k + '/tail.py'] = 'import loop\n__all__ = list(loop.__all__)';
+	}
+	const result = await compileDocs(await fixture(t, files));
+	assert.doesNotMatch(result.html.get('/'), /Unverified|def read/);
+});
+
 test('computed, mixed and mutated export lists cannot prove a wildcard binding', async (t) => {
 	const inputs = {
 		computed: '__all__ = build_names()',

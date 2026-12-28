@@ -240,7 +240,7 @@ function signatureHtml(value, api) {
 
 function pythonHtml(
 	ref,
-	{ resolve, submodules, inferredNames, listedMember, inheritedMembers },
+	{ resolve, submodules, listing, inferredNames, listedMember, inheritedMembers },
 	{ wholePage, heading, budget, api }
 ) {
 	const { target, raw } = ref;
@@ -324,7 +324,13 @@ function pythonHtml(
 		const selection = depth === level ? options : value.module ? { filters: options.filters } : {};
 		let modules, inferred;
 		const automatic = selection.members === undefined || selection.members === true;
-		if (automatic && (value.stars || value.directory) && !value.exports && !value.dynamicExports) {
+		if (automatic && value.module) value = listing(value);
+		if (
+			automatic &&
+			(value.stars || value.directory) &&
+			!value.exports &&
+			(!value.dynamicExports || value.candidates)
+		) {
 			inferred = inferredNames(value);
 			if (!inferred) return false;
 		}

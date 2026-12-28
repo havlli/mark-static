@@ -174,6 +174,18 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			'from ._impl import open_handler as connect\nregistry = {"open": connect}\nclass Adapter: """Adapter configuration."""'
 		);
 		await fs.writeFile(path.join(pkg, '_secret.py'), 'class Secret: pass');
+		const utilities = path.join(pkg, 'utilities');
+		await fs.mkdir(utilities);
+		await fs.writeFile(path.join(utilities, '__init__.py'), 'from ._names import load as fetch');
+		await fs.writeFile(path.join(utilities, '_names.py'), 'def load(): """Fetch a record."""');
+		const bundle = path.join(pkg, 'bundle');
+		await fs.mkdir(bundle);
+		await fs.writeFile(
+			path.join(bundle, '__init__.py'),
+			'from ._impl import *\n__all__ = list(_impl.__all__) + ["local"]\ndef local(): pass'
+		);
+		const exportsFile = path.join(bundle, '_impl.py');
+		await fs.writeFile(exportsFile, '__all__ = ["read"]\ndef read(): """Read a record."""');
 		const base = path.join(pkg, '_base.py');
 		await fs.writeFile(base, 'class Base:\n    def close(self): """Close the connection."""');
 		const client = path.join(pkg, 'client.py');
@@ -203,6 +215,9 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		const home = await fs.readFile(path.join(cwd, 'build/index.html'), 'utf8');
 		assert.match(home, /id="handlers\.python\.connect"/);
 		assert.match(home, /id="handlers\.python\.Adapter"/);
+		assert.match(home, /id="handlers\.python\.utilities\.fetch"/);
+		assert.match(home, /id="handlers\.python\.bundle\.read"/);
+		assert.match(home, /id="handlers\.python\.bundle\.local"/);
 		assert.match(home, /id="handlers\.python\.client\.Client"/);
 		assert.match(home, /id="handlers\.python\.client\.Client\.close"/);
 		assert.match(home, /id="handlers\.python\.client\.Client\.region"/);
@@ -226,6 +241,8 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		const search = await fs.readFile(path.join(cwd, 'build', index), 'utf8');
 		assert.match(search, /Connect to a handler/);
 		assert.match(search, /Adapter configuration/);
+		assert.match(search, /Fetch a record/);
+		assert.match(search, /Read a record/);
 		assert.match(search, /Close the connection/);
 		assert.match(search, /Preferred service region/);
 		assert.match(search, /Maximum wait in seconds/);
@@ -243,6 +260,9 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			await waitFor('/content/guide', special);
 			await waitFor('/content/guide', connect);
 			await waitFor('/content/guide', close);
+			await fs.writeFile(exportsFile, '__all__ = ["write"]\ndef write(): pass');
+			const updatedBundle = await waitFor('/', 'handlers.python.bundle.write');
+			assert.doesNotMatch(updatedBundle, /handlers\.python\.bundle\.read/);
 			await fs.writeFile(impl, '#' + 'x'.repeat(2 * 1024 * 1024));
 			const oversized = await waitFor('/', 'Python API limit exceeded');
 			assert.match(oversized, /handlers\.python\._impl/);
