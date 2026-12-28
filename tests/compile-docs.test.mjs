@@ -12,6 +12,7 @@ import { findAll, findOne, innerText } from 'domutils';
 import { collectContentFiles, compileDocs, createDocsCompiler } from '../scripts/compile-docs.mjs';
 import { redirectHtml } from '../scripts/redirects.mjs';
 import { createSearch } from '../src/lib/search.js';
+import { load as loadExample } from '../website/home.server.js';
 import prettierConfig from '../examples/prettier/markstatic.config.mjs';
 
 async function fixture(t, files) {
@@ -24,6 +25,33 @@ async function fixture(t, files) {
 	}
 	return { rootDir, contentDir: 'docs', basePath: '/manual', includeDrafts: false };
 }
+
+test('public homepage pairs the example files with compiled articles and searchable pages', async () => {
+	const { files, searchIndex } = await loadExample();
+	const pages = new Map(files.map((file) => [file.route, file]));
+	assert.equal(pages.size, 3);
+	const home = pages.get('/');
+	assert.equal(home.sourcePath, 'index.md');
+	assert.match(home.article, /src="\/content\/alpine.svg"/);
+	for (const { sourcePath, source, article } of files) {
+		const markdown = await fs.readFile(path.join('website/example/docs', sourcePath), 'utf8');
+		assert.equal(innerText(parseDocument(source)), markdown.trimEnd());
+		assert.doesNotMatch(article, /<h1\b/);
+		const links = findAll((node) => node.name === 'a', parseDocument(article).children);
+		assert.ok(links.length);
+		for (const link of links) {
+			assert.ok(
+				files.some((file) => link.attribs.href === '#' + file.id),
+				link.attribs.href
+			);
+		}
+	}
+	const [match] = createSearch(searchIndex)('jacket');
+	const gear = pages.get(match.entry.route);
+	assert.equal(gear.sourcePath, 'gear.md');
+	assert.ok(home.article.includes('href="#' + gear.id + '"'));
+	assert.match(gear.article, /Waterproof jacket/);
+});
 
 test('resolves source files, folder landings, custom slugs, anchors and assets together', async (t) => {
 	const options = await fixture(t, {
