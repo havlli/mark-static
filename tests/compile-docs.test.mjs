@@ -9,7 +9,7 @@ import { URL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { parseDocument } from 'htmlparser2';
 import { findAll, findOne, innerText } from 'domutils';
-import { compileDocs, createDocsCompiler } from '../scripts/compile-docs.mjs';
+import { collectContentFiles, compileDocs, createDocsCompiler } from '../scripts/compile-docs.mjs';
 import { redirectHtml } from '../scripts/redirects.mjs';
 import { createSearch } from '../src/lib/search.js';
 import prettierConfig from '../examples/prettier/markstatic.config.mjs';
@@ -50,6 +50,72 @@ test('resolves source files, folder landings, custom slugs, anchors and assets t
 	assert.match(topic, /src="\/manual\/content\/img\/flow%20chart.png\?size=1"/);
 	assert.match(topic, /href="\/manual\/content\/file.pdf"/);
 	assert.deepEqual([...assets.keys()].sort(), ['file.pdf', 'img/flow chart.png']);
+});
+
+test('assets use the casing of shared route directories and retain source paths for export', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Manual\n\n[Install](Handbook/Guides/Install.md)\n\n![Repaired](missing.png)',
+		'Handbook/Guides/Install.md':
+			'# Install\n\n![Diagram](./Images/Flow%20Chart.svg?v=2#light)\n\n[PDF](../PDFs/Manual.PDF)',
+		'Handbook/Guides/Images/Flow Chart.svg': 'diagram',
+		'Handbook/Guides/Deploy/content.md': '# Deploy\n\n![Diagram](Demo.png)',
+		'Handbook/Guides/Deploy/Demo.png': 'demo',
+		'Handbook/PDFs/Manual.PDF': 'manual'
+	});
+	options.config = {
+		linkRepairs: [
+			{
+				source: 'index.md',
+				kind: 'image',
+				from: 'missing.png',
+				to: 'Handbook/Guides/Deploy/Demo.png'
+			}
+		]
+	};
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	const home = result.html.get('/');
+	assert.match(home, /href="\/manual\/content\/handbook\/guides\/install"/);
+	assert.match(home, /src="\/manual\/content\/handbook\/guides\/deploy\/Demo.png"/);
+	const install = result.html.get('/content/handbook/guides/install');
+	assert.match(
+		install,
+		/src="\/manual\/content\/handbook\/guides\/Images\/Flow%20Chart.svg\?v=2#light"/
+	);
+	assert.match(install, /href="\/manual\/content\/handbook\/PDFs\/Manual.PDF"/);
+	const page = result.manifest.pages.find((p) => p.route === '/content/handbook/guides/deploy');
+	assert.equal(page.assetsBase, '/content/handbook/guides/deploy');
+	assert.equal(page.contentFile, '/content/Handbook/Guides/Deploy/content.md');
+	const docs = path.join(options.rootDir, 'docs');
+	const exported = await collectContentFiles(options.rootDir, docs, options.config);
+	for (const [published, source] of [
+		['handbook/guides/Images/Flow Chart.svg', 'Handbook/Guides/Images/Flow Chart.svg'],
+		['handbook/guides/deploy/Demo.png', 'Handbook/Guides/Deploy/Demo.png'],
+		['handbook/PDFs/Manual.PDF', 'Handbook/PDFs/Manual.PDF']
+	]) {
+		assert.equal(result.assets.get(published), path.join(docs, source));
+		assert.equal(exported.get(source), path.join(docs, source));
+		assert.ok(!exported.has(published));
+	}
+});
+
+test('asset paths follow route additions and removals during live preview', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Manual\n\n![Logo](Guides/Logo.png)',
+		'Guides/Logo.png': 'logo'
+	});
+	const compile = createDocsCompiler({ ...options, preview: true });
+	const initial = await compile();
+	assert.deepEqual([...initial.assets.keys()], ['Guides/Logo.png']);
+	const file = path.join(options.rootDir, 'docs/Guides/Intro.md');
+	await fs.writeFile(file, '# Intro');
+	const added = await compile([file]);
+	assert.deepEqual([...added.assets.keys()], ['guides/Logo.png']);
+	assert.match(added.html.get('/'), /src="\/manual\/content\/guides\/Logo.png"/);
+	await fs.unlink(file);
+	const removed = await compile([file]);
+	assert.deepEqual(removed.assets, initial.assets);
+	assert.equal(removed.html.get('/'), initial.html.get('/'));
 });
 
 test('validates rendered URLs after sanitization and reference resolution in both modes', async (t) => {

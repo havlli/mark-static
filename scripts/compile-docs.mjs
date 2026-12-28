@@ -7,7 +7,13 @@ import { isExternalUrl, prepareMarkdown } from '../src/lib/markdown/render-conte
 import { createContentManifest, isLandingFile, stripOrderPrefix } from './generate-content.mjs';
 import { planRedirects } from './redirects.mjs';
 import { mappedPage, prefixCandidates, prefixPath, urlPrefixes } from './url-prefixes.mjs';
-import { absent, isPublicPath, publicEntry, resolveDirectory } from './content-paths.mjs';
+import {
+	absent,
+	assetDirectory,
+	isPublicPath,
+	publicEntry,
+	resolveDirectory
+} from './content-paths.mjs';
 
 export { isPublicPath, publicEntry };
 
@@ -652,6 +658,18 @@ function linkRepairs(entries = []) {
 	return repairs;
 }
 
+// Stage the file and write its URL from the same public path. Ejected
+// sources still need the original spelling used by the Markdown.
+function publishAsset(context, output, file) {
+	const dir = path.posix.dirname(output);
+	const name =
+		dir === '.' ? output : assetDirectory(dir, context.routeDirectories) + output.slice(dir.length);
+	if (context.assets.has(name) && context.assets.get(name) !== file) return;
+	context.assets.set(name, file);
+	context.sourceAssets?.set(output, file);
+	return context.basePath + '/content/' + name.split('/').map(encodeURIComponent).join('/');
+}
+
 // Resolve directly against published content. Never chain repairs, follow
 // redirects, or forward the old query to a replacement on another site.
 function repairDestination(context, kind, target, to, suffix) {
@@ -663,8 +681,7 @@ function repairDestination(context, kind, target, to, suffix) {
 	const { basePath, contentRoot } = context;
 	if (kind === 'image') {
 		if (!imageExtension.test(to) || !isPublicFile(contentRoot, to)) return;
-		context.assets.set(to, path.join(contentRoot, to));
-		return basePath + '/content/' + to.split('/').map(encodeURIComponent).join('/');
+		return publishAsset(context, to, path.join(contentRoot, to));
 	}
 	const [name, fragment] = to.split(/#(.*)/s);
 	const page = name.startsWith('/')
@@ -705,7 +722,7 @@ function resolveLocalResource(
 	page,
 	{ url, key, label, shortcode, repositoryImage: fromRepository }
 ) {
-	const { basePath, sources, routes, assets, contentRoot, staticRoot } = context;
+	const { basePath, sources, routes, contentRoot, staticRoot } = context;
 	const source = sourceOf(page);
 	const resource = resourcePath(source, url, contentRoot, key, context.linkRepairs);
 	const { raw, suffix, pathname, absolute, file, asset } = resource;
@@ -865,11 +882,10 @@ function resolveLocalResource(
 	if (resolved?.data) return resolved.data;
 	if (resolved?.static) return basePath + url;
 	if (resolved) {
-		const { output } = resolved;
-		if (assets.has(output) && assets.get(output) !== resolved.file)
-			return issue('image', 'different image files share an output path', output, url);
-		assets.set(output, resolved.file);
-		return basePath + '/content/' + output.split('/').map(encodeURIComponent).join('/') + suffix;
+		const href = publishAsset(context, resolved.output, resolved.file);
+		if (!href)
+			return issue('image', 'different image files share an output path', resolved.output, url);
+		return href + suffix;
 	}
 
 	if (key === 'href') {
@@ -989,8 +1005,9 @@ export async function collectContentFiles(
 	externalIncludes
 ) {
 	const cache = createCache();
-	const { assets, repositoryImages, apiPackages, errors } = await compileDocs(
-		{ rootDir, contentDir, config, pluginRoot, includeDrafts: false },
+	const assets = new Map();
+	const { repositoryImages, apiPackages, errors } = await compileDocs(
+		{ rootDir, contentDir, config, pluginRoot, includeDrafts: false, sourceAssets: assets },
 		cache
 	);
 	assertValid(errors);
@@ -1075,11 +1092,13 @@ export function createDocsCompiler(options) {
 
 export async function compileDocs(options, cache) {
 	const stats = { parsed: 0, rendered: 0 };
+	const routeDirectories = new Map();
 	const documentsByRoute = new Map();
 	const prepared = new Map();
 	const draftPaths = new Set();
 	const manifest = await createContentManifest({
 		...options,
+		routeDirectories,
 		draftPaths,
 		documentsByRoute,
 		prepared,
@@ -1144,6 +1163,8 @@ export async function compileDocs(options, cache) {
 		prepared,
 		documentsByRoute,
 		assets: new Map(),
+		routeDirectories,
+		sourceAssets: options.sourceAssets,
 		repositoryImages: new Map(),
 		record,
 		report

@@ -17,6 +17,25 @@ async function fixture(t, files, config) {
 	return { rootDir, contentDir: 'docs', basePath: '/guide', includeDrafts: false, config };
 }
 
+test('shared asset paths use the configured edition prefix casing', async (t) => {
+	const options = await fixture(
+		t,
+		{
+			'docs/index.md': '# Home',
+			'docs/v1/Guides/Install.md': '# Install\n\n![Diagram](Logo.png)',
+			'docs/v1/Guides/Logo.png': 'image'
+		},
+		{ versions: ['current', { id: 'V1', dir: 'v1' }] }
+	);
+	const { html, assets, errors, warnings } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	assert.deepEqual([...assets.keys()], ['V1/guides/Logo.png']);
+	assert.match(
+		html.get('/content/V1/guides/install'),
+		/src="\/guide\/content\/V1\/guides\/Logo.png"/
+	);
+});
+
 test('versions and locales scope search, navigation, relative links and assets', async (t) => {
 	const options = await fixture(
 		t,

@@ -11,6 +11,7 @@ import { prepareMarkdown } from '../src/lib/markdown/render-content.js';
 import { planHomepage } from '../src/lib/markdown/homepage.js';
 import { createSearchEntry, searchBody } from '../src/lib/search.js';
 import { planEditions } from './editions.mjs';
+import { assetDirectory } from './content-paths.mjs';
 import { resolvePythonPackages } from './python-api.mjs';
 import { fileIncludes, resolveIncludeRoots, resolveRepositoryIncludes } from './includes.mjs';
 import { loadPlugins, runPlugins } from './plugins.mjs';
@@ -391,12 +392,6 @@ async function readNavigationNode(descriptor, context, parent) {
 	const encodedContentPath = sourceContentPath
 		? sourceContentPath.split('/').map(encodePathSegment).join('/')
 		: null;
-	const encodedAssetPath = sourceAssetPath
-		.split('/')
-		.filter(Boolean)
-		.map(encodePathSegment)
-		.join('/');
-	const assetsBase = encodedAssetPath ? `/content/${encodedAssetPath}` : '/content';
 	const route = !slugPath ? '/' : `/content/${slugPath}`;
 	const isPageIncluded = descriptor.hasContent;
 	const breadcrumb = [
@@ -477,7 +472,8 @@ async function readNavigationNode(descriptor, context, parent) {
 			route,
 			slugPath,
 			sourcePath,
-			assetsBase,
+			// Finalize the public URL once all published routes are known.
+			assetsBase: sourceAssetPath,
 			contentFile: `/content/${encodedContentPath}`,
 			order: descriptor.order,
 			breadcrumb,
@@ -617,6 +613,7 @@ export async function createContentManifest(options = {}) {
 
 	const seenSlugPaths = new Set();
 	const seenRoutes = new Set();
+	const routeDirectories = options.routeDirectories ?? new Map();
 	for (const page of context.pages) {
 		if (seenSlugPaths.has(page.slugPath)) {
 			throw new Error(`Duplicate page slug path: ${page.slugPath}`);
@@ -626,6 +623,19 @@ export async function createContentManifest(options = {}) {
 		}
 		seenSlugPaths.add(page.slugPath);
 		seenRoutes.add(page.route);
+		// SvelteKit emits <slug>.html and <slug>/__data.json. The leaf
+		// directory must therefore have the same casing as the route too.
+		for (let dir = page.slugPath; dir && dir !== '.'; dir = path.posix.dirname(dir)) {
+			const key = dir.normalize('NFC').toLowerCase();
+			if (routeDirectories.has(key)) break;
+			routeDirectories.set(key, dir);
+		}
+	}
+	for (const page of context.pages) {
+		const dir = assetDirectory(page.assetsBase, routeDirectories);
+		page.assetsBase = dir
+			? '/content/' + dir.split('/').map(encodePathSegment).join('/')
+			: '/content';
 	}
 
 	return {

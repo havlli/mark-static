@@ -1,6 +1,16 @@
 import { lstatSync } from 'node:fs';
 import path from 'node:path';
 
+// On a case-insensitive disk the first writer sets a directory's spelling.
+// Match the longest shared route prefix and leave asset-only folders intact.
+export function assetDirectory(directory, routeDirectories) {
+	for (let prefix = directory; prefix && prefix !== '.'; prefix = path.posix.dirname(prefix)) {
+		const route = routeDirectories.get(prefix.normalize('NFC').toLowerCase());
+		if (route) return route + directory.slice(prefix.length);
+	}
+	return directory;
+}
+
 export function isPublicPath(file) {
 	return (
 		typeof file === 'string' &&
