@@ -183,6 +183,8 @@ Use `::: acme` to list a package's public API. If `acme/__init__.py` has no `__a
 
 You can document optional Python features without installing their dependencies. Mark Static follows local imports guarded by `ImportError` or `ModuleNotFoundError`, preserves declarations behind simple placeholders and recognizes a single local backport of an external name. See [Optional imports](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#optional-imports).
 
+Package pages can also discover lazy imports behind `if TYPE_CHECKING or not install_lazy_importer():` and simple module-level `__getattr__` lookups. When a package supplies separate type stubs and runtime declarations, Mark Static can use the runtime signatures and docstrings. See [Lazy imports and conditional exports](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#lazy-imports-and-conditional-exports).
+
 Mark Static follows local wildcard imports and reads `__all__` lists assembled from literals or other modules' exports, including `__all__ = [*client.__all__, "connect"]`. It never runs the package. When different declarations compete for a name, use the defining path such as `::: acme.client.Session`. See [Package exports](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#package-exports) and [Wildcard re-exports](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#wildcard-re-exports).
 
 Public nested classes expand automatically. If `Client` defines an `Options` class, `::: acme.Client` includes its fields and methods. Use `::: acme.Client.Options` to document just the nested class or `::: acme.Client.Options.timeout` for one field.

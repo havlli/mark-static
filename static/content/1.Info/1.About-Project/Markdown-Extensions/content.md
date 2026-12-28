@@ -148,7 +148,7 @@ Run `npx mark-static import ./docs --json` to review `pythonPackages` and `apiRe
 
 Use `::: acme` to document a package without naming every class or function. When `acme/__init__.py` has no `__all__` or wildcard imports, the page includes public declarations and direct imports from the same package. For example, `from .client import Session as Client` gives the class the public anchor `acme.Client`. A guide can link to it through `[Client][acme.Client]` or `[Session][acme.client.Session]`.
 
-Automatic discovery skips private, external and ambiguous imports. It recognizes the optional imports described below and skips other conditional imports in automatic named listings. Ordinary Python modules keep their own declarations. For a package that mixes named and wildcard imports, use `__all__` or `members: [Client]` to include specific named imports.
+Automatic discovery skips private, external and ambiguous imports. It recognizes the optional and lazy imports described below. Ordinary Python modules keep their own declarations. For a package that mixes named and wildcard imports, use `__all__` or `members: [Client]` to include specific named imports.
 
 An export list controls which names appear and in what order. This example includes the exports from `acme.client` followed by `connect` and `close`.
 
@@ -186,6 +186,35 @@ Use a top-level `try` containing only imports and one `except` for `ImportError`
 - For an external import, a handler with one matching local class, function or named import can supply the backport’s documentation. For example, a local `class nullcontext` in the handler for `from contextlib import nullcontext` supplies the class reference.
 - The reference describes the available local source. It cannot tell which dependencies a reader has installed. When two local implementations compete, use the defining path to select one explicitly.
 
+### Lazy imports and conditional exports
+
+If a package loads its API on demand, Mark Static can read the imports it would use for eager loading. In this example, `::: acme` publishes `acme.Client` with the signature and docstring of `Session`. Guides can link to either name. Preview tracks changes in `acme/client.py`.
+
+```python
+# acme/__init__.py
+from typing import TYPE_CHECKING
+from ._lazy import install_lazy_importer
+
+if TYPE_CHECKING or not install_lazy_importer():
+    from .client import Session as Client
+```
+
+The compiler reads direct named imports under this guard without calling the installer. Use a no-argument helper and a single branch. A plain `if TYPE_CHECKING:` import can supply an explicit reference but does not add a name to automatic package listings on its own.
+
+Mark Static also recognizes a module-level `__getattr__` that tests the requested name against a string and returns one local import. Each `if` or `elif` arm must follow this form.
+
+```python
+def __getattr__(name):
+    if name == "Client":
+        from .client import Session
+        return Session
+    raise AttributeError(name)
+```
+
+For separate type stubs and runtime implementations, Mark Static reads declarations and export lists under `if not TYPE_CHECKING:` or in the `else` branch after type stubs. It also recognizes `typing.TYPE_CHECKING`, a version check such as `sys.version_info >= (3, 11) and TYPE_CHECKING` and a runtime alias such as `run = _run` for an earlier local function. A type-checking branch with direct imports retains its explicit import paths.
+
+The compiler never chooses a platform or runs a loader. For a computed lookup or competing implementations, document the defining path such as `::: acme.client.Session`. A published declaration describes the source and does not guarantee availability in every Python environment.
+
 ### Wildcard re-exports
 
 Use `::: acme` to list the package's public declarations and wildcard exports. In this example the compiler finds both `Client` and `ConnectionError` without an `__all__` list in any file.
@@ -215,6 +244,7 @@ The page keeps the public anchor `acme.Client.connect`. Guides can use `[Connect
 The compiler follows up to 12 named and wildcard imports within the same package. It reads imports in a simple `TYPE_CHECKING` block and never executes Python.
 
 - Each wildcard import respects the source's resolved `__all__` list or tuple. A tuple without parentheses, such as `__all__ = "Client",`, controls wildcard exports while preserving the source module's own declaration listing.
+- A platform-dependent wildcard import can block a conflicting name. If every possible source has a complete local `__all__` list that excludes `Client`, Mark Static can still document `Client` from another import. The platform-specific names stay out of automatic listings.
 - Without `__all__`, wildcard imports can supply names that start with a letter. The compiler tracks the names bound by imports, definitions, assignments and import exception handlers. For example, `reader, writer = make_pair()` reserves both names and leaves `Client` available from another module. Mark Static never evaluates the expression.
 - If two modules re-export the same declaration, both paths can link to the public anchor. Two separate classes named `Client` remain ambiguous even when they have identical signatures. A conditional assignment to `Client` can also prevent a match. Dynamic namespace writes such as `globals().update(values)` can prevent the compiler from ruling out a competing source.
 - Automatic listings skip ambiguous names. Use `members: [Client]` to limit the page and report a missing or ambiguous member during validation. This also lets you request specific names when the package computes its own export list.
