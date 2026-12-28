@@ -19,6 +19,8 @@ The preview uses a temporary application directory. The source files stay where 
 
 The dev server reuses parsed Markdown and rendered pages between edits. It updates navigation and search, checks links and refreshes the preview. Use `npx mark-static check` to validate your content before building.
 
+Without a config, preview, checks and builds [repair common issues automatically](../Configuration-and-Theming/content.md#automatic-repairs). Run `npx mark-static import ./docs --json` to inspect the proposed settings and remaining issues.
+
 ## Preview with unresolved links
 
 Run `npx mark-static preview ./docs` or `npx mark-static dev ./docs` to browse the source while you repair links. Missing pages, headings and files have a warning marker. Missing images show their alt text or file path.

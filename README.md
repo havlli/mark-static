@@ -14,6 +14,8 @@ npx mark-static dev ./docs
 
 Open the local URL printed by the CLI. Edit a Markdown file to reload the preview. The CLI runs SvelteKit in a temporary directory and leaves your project files untouched. Stop the preview with Ctrl+C.
 
+With no config, preview and build [repair common issues automatically](#automatic-repairs). You can start with the original Markdown and review any remaining issues as you go.
+
 ## Build a static site
 
 ```bash
@@ -46,7 +48,21 @@ Run `npx mark-static check ./docs` to catch errors and warnings before building.
 
 Run `npx mark-static dev` from the project root. With no configuration file, the managed CLI prefers `docs/`. If it's missing, the CLI looks for a single `documentation/`, `website/docs/`, `src/content/docs/`, `packages/docs/` or `static/content/` directory. Pass a folder explicitly to resolve a tie or select another location.
 
-The CLI recognizes common documentation frameworks by their files and package metadata. It looks for a GitHub origin or a package repository, derives the repository path for nested docs, and uses a single `public/` or `static/` directory inside the Markdown folder for root-relative images. This works in memory for preview, checks, builds and export. An existing mark-static configuration takes precedence over detection. Use `--no-config` to skip detection, configuration, plugins and theme overrides.
+The CLI recognizes common documentation frameworks by their files and package metadata. It looks for a GitHub origin or a package repository and derives the repository path for nested docs. An existing mark-static configuration takes precedence over detection. Use `--no-config` to skip detection, automatic repairs, configuration, plugins and theme overrides.
+
+### Automatic repairs
+
+Without a config, `dev`, `preview ./docs`, `check` and `build` apply the same repairs in memory. The CLI prints an **Automatic repairs** summary when it uses any of these settings.
+
+- Use the filename or folder name when a page has no title.
+- Match old heading links against published sections and API signatures. A link labelled `client.send()` can reach `client.send(body: string)` when the match is unique.
+- Recover supported `redirect_from` paths and referenced permalinks.
+- Find root-relative images in common locations such as `public/`, `static/` and `../website/static/`. Only referenced images are copied. Image folders outside the Markdown tree can supply raster images only.
+- Link to confirmed example files and directories on GitHub when the checkout identifies a repository.
+
+The preview rechecks matches as you edit. A new exact heading takes priority over an inferred match. Ambiguous links stay visible for review with `import --guide`. Suggested HTTPS mappings and URL prefixes still need your approval. Neither the Markdown nor your config is rewritten. A standalone export saves the resolved settings in the exported project.
+
+### Review and save settings
 
 To see proposed settings and outstanding issues before changing anything, run the import command from the directory where you want the config.
 

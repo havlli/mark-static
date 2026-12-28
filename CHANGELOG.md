@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- Apply automatic repairs in live preview, checks and production builds without a config. The CLI reports inferred titles, heading and API links, redirects, image directories and repository links. Live preview rechecks matches as files change.
+- Preserve inferred settings and referenced images in standalone exports.
+
 ## 0.4.1 - 2026-12-28
 
 - Start live previews faster by loading syntax highlighting on demand and preparing the layout and styles before the first page request.

@@ -187,7 +187,9 @@ Commands:
                      Both support --name, --include-drafts, --theme, --background,
                      --config <file> and --no-config. Without a config, detect
                      common docs folders, GitHub links, images and example directories.
-                     Use --no-config to skip detection and project code.
+                     Preview, check and build repair missing titles, heading links,
+                     images, repository examples and redirects in memory.
+                     Use --no-config to skip detection, repairs and project code.
   check              Validate content, assets and links.
   import             Inspect Markdown and suggest a config without running project code.
                      Review missing or unexpanded content in contentIssues with --json.

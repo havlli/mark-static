@@ -10,7 +10,15 @@ Site-level settings live in `markstatic.config.js`. Managed sites can use the sa
 
 ## Import an existing project
 
-Without a config, the managed CLI looks for `docs/` first. It can also find a single `documentation/`, `website/docs/`, `src/content/docs/`, `packages/docs/` or `static/content/` directory. Pass the Markdown folder explicitly to choose between multiple candidates. The CLI detects GitHub repository links from local Git or package metadata and looks for a single `public/` or `static/` image folder inside the docs. Use `--no-config` to disable detection.
+Without a config, the managed CLI looks for `docs/` first. It can also find a single `documentation/`, `website/docs/`, `src/content/docs/`, `packages/docs/` or `static/content/` directory. Pass the Markdown folder explicitly to choose between multiple candidates. The CLI detects GitHub repository links from local Git or package metadata.
+
+### Automatic repairs
+
+When there is no config, `dev`, `preview ./docs`, `check` and `build` infer missing titles, match old heading and API links, and recover supported `redirect_from` paths and referenced permalinks. They also look for referenced images in common locations such as `public/`, `static/` and `../website/static/`, and can link to confirmed examples on GitHub.
+
+The CLI prints a summary and leaves your files unchanged. Live preview checks the current headings and files again after edits. Use `--no-config` to disable detection and automatic repairs. A saved config replaces detection. Standalone export saves the inferred settings in the copy.
+
+### Review import settings
 
 Run `npx mark-static import ./docs` for a read-only report. It checks proposed settings against published pages without running project configuration or plugins. Review the suggested titles, heading aliases, repository examples, image locations and redirects from `redirect_from` frontmatter. Add `--json` for the full list of errors and warnings. Use `--static-mdx` to include MDX as Markdown.
 
