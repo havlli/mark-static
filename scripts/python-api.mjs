@@ -8,6 +8,8 @@ const identifier = /^[a-zA-Z_]\w*$/;
 const maxSymbolParts = 24;
 const maxReexports = 12;
 const maxHierarchy = 64;
+const maxModuleBytes = 2 * 1024 * 1024;
+const maxArticleBytes = 8 * 1024 * 1024;
 
 export function validPythonSymbol(parts) {
 	return (
@@ -687,12 +689,20 @@ export function pythonResolver(context, files) {
 		if (found.length > 1) return;
 		const { file, absolute, size } = found[0];
 		const input = files.get(absolute);
-		if (!input.included) bytes += size;
-		if (size > 1024 * 1024 || bytes > 8 * 1024 * 1024) return;
+		// Metadata and rendering share a reader. Charge each file once per
+		// article, even on a shared parse cache hit. A denied read costs nothing.
+		if (input.invalid || size > maxModuleBytes) return;
+		if (!input.included) {
+			if (bytes + size > maxArticleBytes) return;
+			bytes += size;
+		}
 		const key = absolute + '\0' + parts.join('.');
 		if (!pythonModules.has(key)) {
 			const data = readFileSync(absolute);
-			if (!isUtf8(data) || data.includes(0)) return;
+			if (!isUtf8(data) || data.includes(0)) {
+				input.invalid = true;
+				return;
+			}
 			const isPackage = path.basename(file) === '__init__.py';
 			const value = parseModule(data.toString(), parts, isPackage);
 			if (isPackage) value.directory = path.dirname(absolute);

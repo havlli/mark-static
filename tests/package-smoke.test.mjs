@@ -163,7 +163,10 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		);
 		await fs.writeFile(path.join(pkg, '_api.py'), 'from ._impl import open_handler as connect');
 		const impl = path.join(pkg, '_impl.py');
-		await fs.writeFile(impl, 'def open_handler(): """Connect to a handler."""');
+		await fs.writeFile(
+			impl,
+			'#' + 'x'.repeat(1024 * 1024) + '\ndef open_handler(): """Connect to a handler."""'
+		);
 		await fs.writeFile(path.join(pkg, '_other.py'), 'from ._extra import *');
 		const other = path.join(pkg, '_extra.py');
 		await fs.writeFile(

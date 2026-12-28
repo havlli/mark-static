@@ -4455,6 +4455,78 @@ test('Python API references render exported declarations, searchable methods and
 	assert.equal(result.assets.size, 0);
 });
 
+function generatedModule(source, bytes) {
+	const prefix = source + '\n# generated π ';
+	return prefix + 'x'.repeat(bytes - Buffer.byteLength(prefix));
+}
+
+test('large Python wildcard sources stay searchable and refresh across the file limit', async (t) => {
+	const limit = 2 * 1024 * 1024;
+	const content = generatedModule('class Chart:\n    """Generated chart."""', limit);
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n[Chart][viz.Chart] [Original][viz.schema.Chart]',
+		'api.md': '# ::: viz',
+		'../src/viz/__init__.py': 'from .schema import *\n__all__ = ["Chart"]',
+		'../src/viz/schema.py': content
+	});
+	options.config = { pythonPackages: { viz: '../src/viz' } };
+	const compile = createDocsCompiler(options);
+	const first = await compile();
+	assert.deepEqual([...first.warnings, ...first.errors], []);
+	assert.equal(first.html.get('/').split('href="/manual/content/api#viz.Chart"').length, 3);
+	assert.match(first.html.get('/content/api'), /id="viz.Chart"/);
+	assert.match(JSON.stringify(first.manifest.searchIndex), /Generated chart/);
+	assert.doesNotMatch(first.html.get('/content/api'), /generated π/);
+	const file = path.join(options.rootDir, 'src/viz/schema.py');
+	await fs.writeFile(file, content + 'x');
+	const large = await compile([file]);
+	assert.doesNotMatch(large.html.get('/content/api'), /id="viz.Chart"|Generated chart/);
+	assert.doesNotMatch(large.html.get('/'), /href=/);
+	assert.doesNotMatch(JSON.stringify(large.manifest.searchIndex), /Generated chart/);
+	assert.ok(
+		large.contentIssues.some((i) => i.kind === 'api-reference' && i.target === 'viz.Chart')
+	);
+	await fs.writeFile(file, content);
+	const restored = await compile([file]);
+	assert.deepEqual(restored.html, first.html);
+	assert.deepEqual(restored.warnings, []);
+});
+
+test('Python source bytes are charged once per article and rejected files leave room for later references', async (t) => {
+	const size = 2 * 1024 * 1024;
+	const source = generatedModule('class Thing: pass\nclass Other: pass', size);
+	const tiny = 'class T: pass';
+	const order = ['huge', 'huge', 'huge', 'huge', 'a', 'b', 'c', 'd', 'overflow'];
+	const options = await fixture(t, {
+		'index.md':
+			'# Manual\n\n' +
+			order.map((name) => '::: ' + name + '.Thing').join('\n\n') +
+			'\n\n::: tiny.T\n\n::: a.Other',
+		'separate.md': '# ::: overflow.Thing',
+		'huge.py': source + 'x',
+		'a.py': source,
+		'b.py': source,
+		'c.py': source,
+		'd.py': source.slice(0, -tiny.length),
+		'tiny.py': tiny,
+		'overflow.py': 'class Thing: pass'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual(result.errors, []);
+	const home = result.html.get('/');
+	for (const symbol of ['a.Thing', 'b.Thing', 'c.Thing', 'd.Thing', 'tiny.T', 'a.Other'])
+		assert.ok(home.includes('id="' + symbol + '"'), symbol);
+	assert.doesNotMatch(home, /id="(?:overflow|huge).Thing"/);
+	assert.match(result.html.get('/content/separate'), /id="overflow.Thing"/);
+	assert.deepEqual(
+		result.contentIssues.filter((i) => i.kind === 'api-reference'),
+		[
+			{ source: 'index.md', kind: 'api-reference', target: 'huge.Thing', occurrences: 4 },
+			{ source: 'index.md', kind: 'api-reference', target: 'overflow.Thing', occurrences: 1 }
+		]
+	);
+});
+
 test('Python API references track missing and changed modules and report individual missing members', async (t) => {
 	const options = await fixture(t, {
 		'index.md':
