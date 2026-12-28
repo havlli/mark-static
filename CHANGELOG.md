@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.4.1 - 2026-12-28
+
+- Start live previews faster by loading syntax highlighting on demand and preparing the layout and styles before the first page request.
+- Compile and validate Markdown once per production build. SvelteKit's analysis and prerender workers reuse the generated content, so they no longer repeat plugin calls.
+- Compile article styles with the main stylesheet and serve the bundled icon stylesheet and fonts from the site's deployment path.
+- Try the three-page Markdown example on the [public homepage](https://havlli.github.io/mark-static/). The demo stays out of the npm package and generated sites.
+
 ## 0.4.0 - 2026-12-28
 
 ### Import and preview
