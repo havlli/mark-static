@@ -61,6 +61,7 @@ An article can have valid links and still be missing its examples or instruction
 | `page-fallback`       | The link still opens the page but lost its section. Check the original fragment.                                                           |
 | `unavailable-include` | An example or included file could not be expanded. Check the path, selector and trusted `includeRoots`.                                    |
 | `api-reference`       | A symbol, selected member or literal Python export is missing. Check the package version or supply generated Markdown.                     |
+| `api-cross-reference` | A guide or docstring names a local API without a unique published target. Check the name, member selection and edition.                    |
 | `api-directive`       | An API directive is visible in the rendered article. Move it out of raw HTML or put literal examples in code.                              |
 | `api-fence`           | A source example may have swallowed a directive. Check for a missing closing fence.                                                        |
 | `api-option`          | Use a boolean for `show_submodules` and a boolean or list of names for `inherited_members`. Check the local base classes.                  |
@@ -175,7 +176,7 @@ Use one to six leading hashes to set the API heading level. For example, `## :::
 
 The compiler reads local Python declarations without running Python or installing the documented package. It extracts signatures, docstrings, declared members and named re-exports within a package. Qualified names such as `#acme.Client.connect` work as fragment targets. See [Python API directives](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#python-api-directives) for member selection and limits.
 
-Keep public names such as `::: yaml.SafeLoader` even when a package re-exports classes through several modules. Mark Static follows named imports, aliases and `from … import *` within the package. It respects literal `__all__` lists and tuples. When a module omits `__all__`, a directive such as `::: yaml` automatically includes public wildcard exports that resolve to one source. Use `members: [SafeLoader]` to limit the listing. If sources compete for a name, use its defining path such as `::: yaml.loader.SafeLoader`. See [Wildcard re-exports](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#wildcard-re-exports).
+Keep public names such as `::: yaml.SafeLoader` even when a package re-exports classes through several modules. Mark Static follows named imports, aliases and `from … import *` within the package. It respects literal `__all__` lists and tuples. When a module omits `__all__`, a directive such as `::: yaml` automatically includes public wildcard exports that resolve to one declaration. Several paths to that declaration can share an anchor. An unrelated assignment such as `defaults = load_settings()` only reserves `defaults`. Use `members: [SafeLoader]` to limit the listing. If different declarations compete for a name, use its defining path such as `::: yaml.loader.SafeLoader`. See [Wildcard re-exports](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#wildcard-re-exports).
 
 Public nested classes expand automatically. If `Client` defines an `Options` class, `::: acme.Client` includes its fields and methods. Use `::: acme.Client.Options` to document just the nested class or `::: acme.Client.Options.timeout` for one field.
 
@@ -186,6 +187,8 @@ Class references include special methods and attributes such as `__iter__` and `
 For instance attributes, add a type annotation to a direct assignment in `__init__` or put a docstring on the next line. For example, `self.region: str = region` makes `acme.Client.region` searchable and linkable without publishing the assigned value. You can also document the field on its own with `::: acme.Client.region`.
 
 Link to a documented symbol from any guide or docstring with `[connect][acme.Client.connect]` or `[acme.Client.connect][]`. The link follows the published page and anchor in the current version and language. Explicit Markdown definitions take precedence. If the destination is missing or ambiguous, the guide keeps the original markup and the docstring keeps the formatted label.
+
+For packages referenced by API directives in this edition, a missing or ambiguous qualified link produces an `api-cross-reference` warning. Preview lists it on the affected page. Run `npx mark-static import ./docs --json` to see each target and occurrence count. Both `check` and `build --strict` fail on these warnings.
 
 The CLI looks for packages with `__init__.py` beside a recognized `docs/` or `documentation/` tree and under `src/`. It also checks Python workspace projects with their own `pyproject.toml`, including `packages/*/src/`. A namespace directory under `src/` can omit its initializer. For example, `src/handlers/python/__init__.py` supplies `handlers.python`.
 

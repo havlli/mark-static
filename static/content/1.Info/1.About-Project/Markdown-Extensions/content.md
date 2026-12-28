@@ -173,7 +173,8 @@ The page keeps the public anchor `acme.Client.connect`. Guides can use `[Connect
 The compiler follows up to 12 named and wildcard imports within the same package. It reads imports in a simple `TYPE_CHECKING` block and never executes Python.
 
 - Each wildcard import respects the source's literal `__all__` list or tuple. A tuple without parentheses, such as `__all__ = "Client",`, controls wildcard exports while preserving the source module's own declaration listing.
-- Without `__all__`, wildcard imports can supply names that start with a letter. The compiler checks imports, classes, functions and simple constants to rule out competing sources. Conditional definitions, computed assignments and dynamic module attributes can prevent a match.
+- Without `__all__`, wildcard imports can supply names that start with a letter. The compiler tracks the names bound by imports, definitions and assignments. For example, `reader, writer = make_pair()` reserves both names and leaves `Client` available from another module. Mark Static never evaluates the expression.
+- If two modules re-export the same declaration, both paths can link to the public anchor. Two separate classes named `Client` remain ambiguous even when they have identical signatures. A conditional assignment to `Client` can also prevent a match. Dynamic namespace writes such as `globals().update(values)` can prevent the compiler from ruling out a competing source.
 - Automatic listings skip ambiguous names. Use `members: [Client]` to limit the page and report a missing or ambiguous member during validation. This also lets you request specific names when the package computes its own export list.
 - With `show_submodules: true`, a public submodule takes precedence over an inferred export with the same name. Automatic discovery considers up to 2,048 candidate names per module. For larger packages, select members or split the reference across pages.
 - If the chain is cyclic, a source is missing, a wildcard source computes its export list or two sources compete for the same name, use the defining path such as `::: acme.client.Session`.
@@ -301,6 +302,7 @@ This is a static subset of mkdocstrings. External base classes, runtime-generate
 Check `contentIssues` in the import report and review the affected articles in preview.
 
 - `api-reference` identifies an unavailable symbol, selected member or declared export. The `missing` list in `apiRepairs` names missing members of a partially rendered block.
+- `api-cross-reference` identifies a guide or docstring link with no unique published declaration. Check the source article, qualified target and occurrence count. Make sure the destination is included by the directive's `members` and `filters` settings.
 - `api-option` flags settings the compiler could not apply. Use a boolean for `show_submodules` and a boolean or list of names for `inherited_members`. Check that the local base classes are available.
 - `api-directive` identifies unexpanded syntax in the rendered article. Put a directive on its own line outside raw HTML. Wrap literal examples in code.
 - `api-fence` identifies a possible directive inside an unclosed code fence. Close the example before the directive. Code stays literal, and the compiler never loads Python from a fenced directive.
@@ -316,7 +318,9 @@ Create a [`Client`][acme.Client], then [connect to the server][acme.Client.conne
 Call [`acme.Client.close`][] when you are done.
 ```
 
-The compiler looks for the published Python declaration on the current page first, then for a unique destination in the same version and language. Direct declarations take precedence over re-exports. An explicit Markdown link definition still wins. Missing or ambiguous symbols keep their original syntax in a guide and their formatted label in a docstring. These optional links do not trigger missing-page warnings.
+The compiler looks for the published Python declaration on the current page first, then for a unique destination in the same version and language. Direct declarations take precedence over re-exports. An explicit Markdown link definition still wins. Missing or ambiguous symbols keep their original syntax in a guide and their formatted label in a docstring.
+
+If this edition uses a directive such as `::: acme.Client`, the compiler checks qualified references starting with `acme.`. For example, `members: false` can leave `[connect][acme.Client.connect]` without a destination. Include the method, give it its own directive or link directly to the intended page in your guide. A second page documenting the same name can also cause a warning. Code examples, references to unrelated packages and automatic links inferred from types stay optional.
 
 Class bases and simple type annotations link through local declarations and explicit imports. In docstrings, short names can use the defining module's bindings. Google-style `Modules`, `Attributes` and argument sections can also link to published symbols. Public instance fields documented under `Attributes` can serve as targets even when they are assigned inside the constructor. Code examples stay literal.
 

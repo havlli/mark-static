@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Resolve Python wildcard exports across modules with computed assignments and unpacking. Merge paths to the same declaration and keep intermediate names linkable.
+- Report missing and ambiguous local API cross-references in guides and docstrings. Preview and import show the affected page and symbol. Checks and strict builds reject unresolved references.
 - Infer public Python wildcard exports when modules omit `__all__`. Package directives list exports that resolve to one source, and individual references can follow a class or function past unrelated declarations in sibling modules.
 - Discover inherited Python members from local base classes with `inherited_members: true` or a list of names. Resolve overrides in Python's method resolution order and keep subclass anchors in guides, summaries and search.
 - Resolve public Python API names through chains of local wildcard imports and named aliases, including intermediate modules without `__all__`. Link guides through each verified name, recognize unparenthesized export tuples and refresh references when a competing source changes.
