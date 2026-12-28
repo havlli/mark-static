@@ -2,97 +2,51 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
-
-- Discover Python re-exports across local packages. Keep public, intermediate and defining names linkable, track companion source edits in preview and preserve the required roots in saved imports and standalone exports.
-- Discover lazy Python re-exports and runtime implementations behind type-checking guards. Keep unrelated names when platform-specific wildcard imports have complete export lists. Validate generated API headings with case-sensitive IDs.
-
-- Discover optional Python imports and local backports in API pages. Keep public links and search entries for declarations with placeholder fallbacks, and preserve unrelated wildcard exports when an import fails.
-- Discover public named re-exports in Python packages and resolve `__all__` lists assembled from local modules. Keep public links and search entries when an imported declaration shares its name with a file. Refresh the reference when an export list changes.
-- Support generated Python modules up to 2 MiB each. Give API markup a separate rendering allowance from snippets and report exceeded limits in preview, import and strict checks.
-- Resolve Python wildcard exports across modules with computed assignments and unpacking. Merge paths to the same declaration and keep intermediate names linkable.
-- Report missing and ambiguous local API cross-references in guides and docstrings. Preview and import show the affected page and symbol. Checks and strict builds reject unresolved references.
-- Infer public Python wildcard exports when modules omit `__all__`. Package directives list exports that resolve to one source, and individual references can follow a class or function past unrelated declarations in sibling modules.
-- Discover inherited Python members from local base classes with `inherited_members: true` or a list of names. Resolve overrides in Python's method resolution order and keep subclass anchors in guides, summaries and search.
-- Resolve public Python API names through chains of local wildcard imports and named aliases, including intermediate modules without `__all__`. Link guides through each verified name, recognize unparenthesized export tuples and refresh references when a competing source changes.
-- Include documented Python special methods and attributes in class references, summaries, links and search. Recover type-only signatures from simple `TYPE_CHECKING` blocks when a class has no matching runtime declaration.
-- Expand public nested Python classes and their members in API documentation. Target a nested class, method or field directly and link to it through the outer class's public name.
-- Discover annotated or documented instance attributes in Python constructors. Include them in API pages, search, summaries and cross-references while keeping assigned values out of the rendered reference.
-- Discover Python namespace packages under `src/` and projects in `packages/` workspaces. Expand public submodules recursively with `show_submodules: true`, including linked module summaries, callable methods and live updates.
-- Recover project documents such as README, changelog and license files from PyMdown snippets. Keep relative images, track preview edits and export referenced documents with the standalone site.
-- Render heading-level mkdocstrings directives such as `## ::: acme.Client`. Preserve the requested depth in navigation and search.
-- Check API coverage during import, preview and builds. Report missing exports, unsupported member options, visible directives and possible directives inside unclosed code fences. Reject generated replacements that contain only headings or hidden content.
-- Link Python API symbols in Markdown guides, docstrings, signatures and member summaries. Resolve links against published anchors in the current version and language, and refresh them when a target moves or disappears.
-- Detect mkdocstrings API directives and render Python signatures, docstrings and selected members from local source or matching generated Markdown. Review `apiRepairs` during import and catch unresolved symbols in preview, checks and strict builds.
-
-- Expand local PyMdown snippets, file lists, line ranges and named sections in Markdown and fenced examples. Validate missing inputs, track edits in preview and copy referenced files on export. Render indented MkDocs notices, collapsible examples and tabs.
-- Preserve Python-Markdown heading IDs, classes and safe attributes in ATX and Setext headings. Keep attribute syntax out of titles and search, and resolve links to bold option names with attached IDs.
-- Check content fidelity during import, preview and production validation. Review empty articles, unexpanded template calls, visible MDX imports, unavailable includes and degraded links by source and occurrence count in `contentIssues`.
-- Recover missing root-relative images when removing an old site prefix leaves one matching local path. Review automatic matches in the import report's `imageRepairs` list.
-- Keep explicit page slugs available beside folders that contain only assets. When published pages or sections conflict, duplicate slug errors identify the files that set the slug in frontmatter.
-- Resolve missing landing filenames such as `guide/index.md` through the published page in the same folder. Recover local images beside a landing file when a copied path has extra `../` segments.
-- Keep escaped backticks outside bare URLs in prose and tables. Preserve IPv6 hosts in Markdown links and images.
-- Report malformed article URLs and invalid percent escapes in HTML anchors with the source filename during import, checks and builds. Live preview flags malformed links and images without opening them.
-- Detect old URL prefixes in `import --guide` and review matches against published pages. Save a local `urlPrefixes` rule to repair current and future article links while preserving queries and checking headings.
-- Review shared destinations in `import --guide` and repair the entire group or selected entries together. Replay a reviewed group from `linkRepairGroups` with `--repair-group ID=destination`. The importer checks that the same links are still affected before saving.
-- Repair remaining links and images in `import --guide`. Search published pages and headings or enter a destination, then recheck each choice. Replay IDs from `unresolvedLinks` with `--repair-link ID=destination`. Saved repairs apply only to the matching source article, resource kind and URL.
-- Detect missing TypeDoc pages and members from matching published guide URLs during import. Use `--verify-api https://docs.example.org` to check symbols and exact anchors on a trusted origin before accepting mappings. Detection stays offline by default.
-
-## 0.4.0 - 2026-12-25
+## 0.4.0 - 2026-12-28
 
 ### Import and preview
 
-- Preview a Markdown folder with `mark-static preview ./docs` or `dev`. Jump to unresolved links and image placeholders from a live report. Production validation and the built-site preview stay unchanged.
-- Generate an overview for missing or empty documentation homepages. Choose an introductory article per edition, respect explicit ordering and support `homepage.startPage` for the default edition.
-- Detect common documentation folders, GitHub source paths and local image roots for unconfigured sites. Review import settings and remaining diagnostics with `mark-static import` and save a new configuration with `--write`.
-- Recover companion examples, images and source links from a local checkout with `import --repository`. Keep edits in a copied Markdown folder and use `--repository-path` to identify nested documentation.
-- Group import issues by cause and destination. Use `--guide` to choose heading aliases, HTTPS mappings and image directories, or repeat `--accept-repair` with reviewed IDs to recheck selected changes before saving.
-- Review suggested external links during import. Use `--accept-external-links` to apply the mappings and recheck the remaining issues before saving.
-- Repair local heading and API references during import. Inspect `headingRepairs` with `--json` and review hosted legacy API mappings before accepting external links.
-- Recover generated CLI options, static indexes and reading lists during import. Use `--generated-docs` to fill template markers from matching Markdown and inspect `generatedRepairs` in the JSON report.
-- Resolve dotted version filenames, declared fragment redirects and local archived headings. Review exact suggestions for release guides, API pages, changelogs and dated posts before accepting external links.
+- Preview an existing Markdown folder with `mark-static dev ./docs` or `mark-static preview ./docs`. Follow the live report to broken links, missing images and incomplete articles while you edit. Run `mark-static preview` without a folder to serve the last production build.
+- Detect common documentation folders, GitHub source paths and image roots. Generate an overview for missing or empty homepages and choose a starting article per edition. Set `homepage.startPage` to override the default choice.
+- Review detected settings with `mark-static import ./docs`. Add `--repository` and `--repository-path` to recover examples, images and source links from a local checkout. Use `--write` to save a new configuration without editing the Markdown.
+- Use `import --guide` to review heading aliases, old URL prefixes, image directories and individual or grouped link repairs. Replay selections with `--accept-repair`, `--repair-link` or `--repair-group`. The importer rechecks each choice before saving.
+- Recover generated CLI options, indexes and reading lists with `--generated-docs`. Inspect `headingRepairs`, `generatedRepairs`, `imageRepairs` and `contentIssues` in the `--json` report. The report identifies missing examples, degraded links, visible template calls and empty articles by source.
+- Review suggested HTTPS destinations for historical references and hosted APIs before applying `--accept-external-links`. Detection works offline. Opt in to checking TypeDoc symbols and exact anchors on a trusted origin with `--verify-api https://docs.example.org`.
 
 ### Links and navigation
 
-- Resolve bare page names across directories within a version and language. Keep local destinations and configured mappings first, and check fragments against the matched page.
-- Recognize Hugo `_index.md` landing pages and resolve trailing slashes, directory indexes and documentation root links to published pages. Preserve queries and validate fragments when rewriting clean URLs.
-- Resolve extensionless Markdown links, repository-root paths, explicit HTML anchors and unambiguous heading variants in imported Markdown. Preserve non-Latin filenames that previously became `untitled`.
-- Pair matching Markdown files and directories in navigation. Preserve both pages when a folder already has a landing page.
-- Add automatic heading aliases for API names, CLI options and punctuation variants. Preserve horizontal rule IDs and use canonical destinations for article links.
-- Add validated static `redirects` for old paths and bookmarks, including a Rollup import example.
-- Eliminate duplicate article IDs and use the rendered heading IDs for navigation, search and link validation.
-- Resolve links ending in `.html` to published Markdown pages. Support referenced SVGs in an explicit `imageRoot` inside the Markdown folder.
-- Recover joined table rows with explicit anchors and resolve named references to changed API signatures. Use `fragmentAliases` to map missing headings and moved Markdown files to published sections, including links from other pages.
-- Use `site.repositoryUrl` to link to GitHub source files outside the documentation folder and to local JavaScript examples. Set `site.repositoryPath` for nested docs.
-- Load referenced root-relative raster images from an optional `imageRoot`. Standalone exports retain the images and local examples needed for link checks.
-- Warn and keep the label as text for missing same-page fragments and repository source links without a GitHub URL. Missing pages, assets and cross-page fragments still fail production builds. Use `build --strict`, `strict: true` or `check` to fail on all warnings.
+- Fix broken deployments when building on a case-insensitive disk and serving on a case-sensitive host. Assets now use the page route's spelling for shared directories. Filenames, asset-only directories and exported source paths keep their original casing.
+- Resolve clean URLs, `.html` links, directory indexes, Hugo `_index.md` pages and unique page names across directories in the same version and language. Preserve queries and validate fragments. Recover missing landing filenames and images behind old site prefixes.
+- Pair matching Markdown files and directories in navigation. Preserve non-Latin filenames and allow explicit page slugs beside asset-only folders. Identify the source files behind slug collisions.
+- Use the same unique heading IDs for navigation, search and validation. Recognize aliases for API names, CLI options and punctuation variants. Map moved sections with `fragmentAliases`, old site prefixes with `urlPrefixes` and legacy bookmarks with checked `redirects`.
+- Link to repository sources with `site.repositoryUrl`, `site.repositoryPath` and `repositoryLinks`. Load referenced raster images and SVGs from `imageRoot`. Standalone exports retain the files needed to rebuild the site.
+- Report malformed URLs and invalid anchor escapes with the source filename. Missing pages, assets and cross-page fragments fail production builds. Missing same-page fragments and repository links without a GitHub URL retain their labels and warn. Use `check`, `build --strict` or `strict: true` to fail on warnings too.
 
 ### Markdown and metadata
 
-- Read unquoted YAML titles and descriptions such as `{#if ...}` and `bind:` without changing the source. Report the file path for invalid frontmatter and distinguish colliding API filenames such as `slots.md` and `$$slots.md`.
-- Render Hugo notices, tabs, steps, glossary terms and references, plus PyMdown slash blocks. Include local Markdown and highlighted source excerpts using Hugo, Typer and mdBook syntax.
-- Detect companion example directories, track changes to included files and preserve referenced sources in standalone exports. Use `includeRoots` to choose trusted source directories.
-- Render code groups and Markdown tabs with keyboard navigation, links into panels and readable static fallbacks. Support VitePress, VuePress and static Docusaurus examples.
-- Render titled admonitions, collapsible details and GitHub alerts. Support custom Markdown heading IDs in titles, navigation, link checks and search.
-- Link to standalone anchors and named admonitions. Synchronize keyed VitePress tabs, check sibling headings within each panel and keep the skip link separate from article bookmarks.
-- Render frontmatter-only Rspress and VitePress homepages, including Zustand's localized actions. Support paired `%{#id}%` heading IDs in translated Markdown.
-- Recognize HTML H1s and single opening H2s as page titles. Check repeated headings within each parent section while preserving page-wide anchor IDs.
-- Supply missing page titles by source path with `fallbackTitles`. Imported Markdown stays unchanged and source titles take priority.
+- Render keyboard-accessible code groups and tabs, linked panels, titled admonitions, collapsible details and GitHub alerts. Support VitePress, VuePress, static Docusaurus and indented MkDocs syntax.
+- Render Hugo notices, steps, glossary terms and references, plus PyMdown slash blocks. Include local Markdown and highlighted source excerpts using Hugo, Typer, mdBook and PyMdown snippets, including file lists, line ranges and named sections.
+- Recover referenced project documents such as README and license files with their relative images. Track edits in preview and copy referenced sources on export. Configure trusted directories with `includeRoots`.
+- Preserve custom heading IDs, classes and safe Python-Markdown attributes in ATX and Setext headings. Keep attribute syntax out of titles and search. Support standalone anchors, named admonitions and translated `%{#id}%` headings.
+- Read unquoted YAML titles such as `{#if ...}` and `bind:`. Recognize HTML H1s and single opening H2s as titles, render frontmatter-only Rspress and VitePress homepages and fill missing metadata with `fallbackTitles` and `fallbackImageAlts`.
+- Preserve IPv6 hosts and escaped backticks around URLs. Recover joined table rows with explicit anchors and check repeated headings within each parent section.
 
 ### Search
 
-- Search inline identifiers, code examples and named API entries. Results rank exact titles and headings first, show excerpts and link to the matching section. The browser loads the current edition's search index on demand.
-- Add local fuzzy search for misspelled words and API names. When a query has no direct results, the search dialog labels the closest matches and links to their sections.
-- Rank titles and headings containing all search keywords in any order above scattered mentions. Correct typos in unfinished words and API names.
-- Search documentation with English questions. Rank sections by keyword rarity, coverage and proximity, and highlight the matching passage.
+- Search titles, headings, identifiers, code examples and API entries. Load the current edition's index on demand and jump directly to a matching section with a highlighted excerpt.
+- Find keywords in any order or ask a question in English. Rank exact headings first, then use keyword coverage, rarity and proximity. Show labeled suggestions for misspellings and unfinished words when exact results are unavailable.
+
+### Python API references
+
+- Render mkdocstrings directives such as `::: acme.Client` and `## ::: acme.Client` from local Python declarations or matching generated Markdown. Extract signatures, docstrings and member summaries without installing or running the documented package.
+- Discover namespace packages, nested `src/` trees and companion packages in workspaces. Follow named and wildcard re-exports, assembled `__all__` lists and common optional, lazy and conditional imports. Save detected source roots in `pythonPackages` and refresh references on edits.
+- Include nested classes, documented special members and annotated or documented instance attributes. Expand submodules with `show_submodules: true` and inherited members with `inherited_members: true` or a list of names.
+- Link public aliases and defining names to published anchors in the current edition. Inspect `apiRepairs` during import. Preview, `check` and strict builds flag missing exports, unsupported options, unexpanded directives and ambiguous or missing local cross-references.
+- Support Python modules up to 2 MiB each and 8 MiB of Python source per article. Report exceeded limits and budget API markup separately from file includes.
 
 ### Migration examples
 
-- Add example configurations for Got and Prettier, including a plugin for Prettier's version placeholders.
-- Map individual example files and directories to GitHub with `repositoryLinks`. Add configurations for yargs and Undici and document the Axios import.
-- Add import examples for Husky, node-fetch, Ajv and npm CLI. Supply localized image descriptions with `fallbackImageAlts` and map missing links to HTTPS destinations with `externalLinks`.
-- Add Vitest, Mongoose and Redux import examples. Support opt-in static MDX, HTTPS companion site prefixes and Markdown plugin transforms that preserve fenced examples.
-- Add import examples for Luxon, Express and Pinia. Build the shared Express pages alone or include versioned guides and API references from the same checkout.
+- Add import examples for Got, Prettier, Axios, yargs, Undici, Husky, node-fetch, Ajv, npm CLI, Vitest, Mongoose, Redux, Zustand, Luxon, Express, Pinia and Rollup. The examples cover static MDX, plugin transforms, versioned guides and `externalLinks` mappings to companion sites.
 
 ## 0.3.0 - 2026-12-24
 
