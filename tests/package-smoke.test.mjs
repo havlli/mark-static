@@ -178,9 +178,13 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		await fs.mkdir(utilities);
 		await fs.writeFile(
 			path.join(utilities, '__init__.py'),
-			'from ._names import load as fetch\ntry: from ._backend import save as store\nexcept ImportError as error: store = get_placeholder_class(error)'
+			'from ._names import load as fetch\ntry: from ._backend import save as store\nexcept ImportError as error: store = get_placeholder_class(error)\nif TYPE_CHECKING or not install_lazy_importer():\n    from ._loader import read as load'
 		);
 		await fs.writeFile(path.join(utilities, '_names.py'), 'def load(): """Fetch a record."""');
+		const loader = path.join(utilities, '_loader.py');
+		const lazySource =
+			'if TYPE_CHECKING:\n    def read(): ...\nelse:\n    def read(): """Load a record."""';
+		await fs.writeFile(loader, lazySource);
 		const backend = path.join(utilities, '_backend.py');
 		await fs.writeFile(backend, 'def save(): """Store a record."""');
 		const bundle = path.join(pkg, 'bundle');
@@ -211,7 +215,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		await fs.writeFile(client, source);
 		await fs.writeFile(
 			path.join(cwd, 'docs/guide.md'),
-			'# Guide\n\n[Connect][handlers.python.connect] [Bridge][handlers.python._api.connect] [Region][handlers.python.client.Client.region] [Wait][handlers.python.client.Client.Options.timeout] [Describe][handlers.python.client.Client.Options.__repr__] [Close][handlers.python.client.Client.close] [Store][handlers.python.utilities._backend.save]'
+			'# Guide\n\n[Connect][handlers.python.connect] [Bridge][handlers.python._api.connect] [Region][handlers.python.client.Client.region] [Wait][handlers.python.client.Client.Options.timeout] [Describe][handlers.python.client.Client.Options.__repr__] [Close][handlers.python.client.Client.close] [Store][handlers.python.utilities._backend.save] [Load][handlers.python.utilities._loader.read]'
 		);
 		const plan = JSON.parse((await runNode([cli, 'import', '--write', '--json'], { cwd })).stdout);
 		assert.deepEqual(plan.config.pythonPackages, { handlers: '../src/handlers' });
@@ -222,6 +226,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		assert.match(home, /id="handlers\.python\.Adapter"/);
 		assert.match(home, /id="handlers\.python\.utilities\.fetch"/);
 		assert.match(home, /id="handlers\.python\.utilities\.store"/);
+		assert.match(home, /id="handlers\.python\.utilities\.load"/);
 		assert.match(home, /id="handlers\.python\.bundle\.read"/);
 		assert.match(home, /id="handlers\.python\.bundle\.local"/);
 		assert.match(home, /id="handlers\.python\.client\.Client"/);
@@ -242,6 +247,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		assert.ok(guide.includes(nested));
 		assert.ok(guide.includes(special));
 		assert.ok(guide.includes('href="/#handlers.python.utilities.store"'));
+		assert.ok(guide.includes('href="/#handlers.python.utilities.load"'));
 		const index = (await fs.readdir(path.join(cwd, 'build'))).find((f) =>
 			f.startsWith('mark-static-search')
 		);
@@ -250,6 +256,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		assert.match(search, /Adapter configuration/);
 		assert.match(search, /Fetch a record/);
 		assert.match(search, /Store a record/);
+		assert.match(search, /Load a record/);
 		assert.match(search, /Read a record/);
 		assert.match(search, /Close the connection/);
 		assert.match(search, /Preferred service region/);
@@ -271,6 +278,9 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			await fs.writeFile(backend, 'def save(): """Store records offline."""');
 			const updatedBackend = await waitFor('/', 'Store records offline');
 			assert.doesNotMatch(updatedBackend, /Store a record\./);
+			await fs.writeFile(loader, lazySource.replace('Load a record', 'Load a cached record'));
+			const updatedLoader = await waitFor('/', 'Load a cached record');
+			assert.doesNotMatch(updatedLoader, /Load a record\./);
 			await fs.writeFile(exportsFile, '__all__ = ["write"]\ndef write(): pass');
 			const updatedBundle = await waitFor('/', 'handlers.python.bundle.write');
 			assert.doesNotMatch(updatedBundle, /handlers\.python\.bundle\.read/);
