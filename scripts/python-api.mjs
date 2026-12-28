@@ -89,7 +89,7 @@ function description(node, read) {
 }
 
 // No Python imports run, and the resolver never follows an external package.
-function imports(node, read, owner, object, conditional = false, optional) {
+function imports(node, read, owner, object, { conditional = false, optional } = {}) {
 	const keyword = node.getChild('import');
 	if (!keyword || invalidDeclaration(node)) {
 		object.unknownStars = true;
@@ -139,8 +139,14 @@ function imports(node, read, owner, object, conditional = false, optional) {
 		const binding = read(part);
 		if (binding === '__all__') object.dynamicExports = true;
 		if (binding === '__getattr__') object.completeBindings = false;
-		if (conditional) (object.shadowed ??= new Set()).add(binding);
-		else {
+		if (conditional) {
+			// A backport can supply the only local implementation. Never
+			// choose between two local modules or follow the external path.
+			if (base[0] === owner[0] && optional?.external.has(binding)) {
+				optional.external.delete(binding);
+				object.members.set(binding, { alias: [...base, original], optional: true });
+			} else (object.shadowed ??= new Set()).add(binding);
+		} else {
 			const alias = [...base, original];
 			const existing = object.members.get(binding);
 			const same = existing?.alias?.join('.') === alias.join('.');
@@ -149,7 +155,8 @@ function imports(node, read, owner, object, conditional = false, optional) {
 			// Optional names can be documented, but cannot prove the value
 			// of a computed export list like an unconditional import can.
 			const direct = node.parent.name === 'Script' && (!existing || (existing.direct && same));
-			optional?.add(binding);
+			optional?.names.add(binding);
+			if (optional && !existing && base[0] !== owner[0]) optional.external.add(binding);
 			object.members.set(binding, { alias, direct, optional: !!optional || !!existing?.optional });
 		}
 	}
@@ -198,7 +205,7 @@ function simpleImportGuard(guard) {
 	return found;
 }
 
-// Only the primary type-checking or optional import block supplies names.
+// Only consider a concrete backport when the entire handler is one statement.
 // Other branches can still invalidate a claim that an export is unique.
 function guardedImports(item, read, owner, object) {
 	const condition = item.firstChild.nextSibling;
@@ -208,16 +215,28 @@ function guardedImports(item, read, owner, object) {
 		['TYPE_CHECKING', 'typing.TYPE_CHECKING'].includes(read(condition));
 	const guard = importHandler(item, read);
 	const body = typeOnly ? item.getChild('Body') : guard?.body;
-	if (simpleImportGuard(guard)) guard.names = new Set();
+	let optional;
+	if (simpleImportGuard(guard)) {
+		const statements = guard.handler.getChildren('Statement');
+		optional = {
+			...guard,
+			names: new Set(),
+			external: new Set(),
+			fallback: statements.length === 1 ? statements[0] : undefined
+		};
+	}
 	item.cursor().iterate((child) => {
 		if (child.name === 'FunctionDefinition' || child.name === 'ClassDefinition') return false;
 		if (child.name === 'ImportStatement') {
 			const statement = child.node;
 			const primary = body && statement.parent.from === body.from;
-			imports(statement, read, owner, object, !primary, primary ? guard?.names : undefined);
+			imports(statement, read, owner, object, {
+				conditional: !primary,
+				optional: primary || optional?.fallback?.from === statement.from ? optional : undefined
+			});
 		} else if (changesExports(child, read)) object.dynamicExports = true;
 	});
-	if (guard?.names) return guard;
+	return optional;
 }
 
 // Only inspect type positions. Never turn arbitrary signature text (such as
@@ -501,6 +520,10 @@ function knownStatement(node, read, object, optional) {
 			const id = node.getChild('VariableName');
 			if (!id || !node.getChild('Body') || ['__getattr__', '__all__'].includes(read(id)))
 				return false;
+			if (optional?.fallback?.from === node.from && optional.external.has(read(id))) {
+				optional.definition = node;
+				return true;
+			}
 			const parent = node.parent.name === 'DecoratedStatement' ? node.parent.parent : node.parent;
 			return parent.name === 'Script' || reserveTarget(id, read, object);
 		}
@@ -516,8 +539,7 @@ function knownStatement(node, read, object, optional) {
 	}
 }
 
-// A conditional declaration can veto a name but cannot supply it. Only use
-// absence as evidence when every statement's possible bindings are known.
+// Only use absence as evidence when every statement's possible bindings are known.
 function knownBindings(item, read, object, optional) {
 	let known = true;
 	let classEnd = 0;
@@ -573,7 +595,7 @@ function declarations(node, read, depth, owner) {
 	// Bound class descent by the same dotted-name limit as direct lookups.
 	if (depth >= maxSymbolParts) return object;
 	if (module) object.completeBindings = true;
-	let init, fallbacks;
+	let init, fallbacks, backports;
 	for (const { item, typeOnly } of statements(node, read, module)) {
 		const members = typeOnly ? (fallbacks ??= new Map()) : object.members;
 		let optional;
@@ -609,7 +631,8 @@ function declarations(node, read, depth, owner) {
 			continue;
 		}
 		if (module && changesExports(item, read)) object.dynamicExports = true;
-		const def = item.name === 'DecoratedStatement' ? item.lastChild : item;
+		const def =
+			optional?.definition ?? (item.name === 'DecoratedStatement' ? item.lastChild : item);
 		if (def?.name !== 'FunctionDefinition' && def?.name !== 'ClassDefinition') continue;
 		if (typeOnly && def.name === 'ClassDefinition') continue;
 		const id = def.getChild('VariableName');
@@ -645,8 +668,19 @@ function declarations(node, read, depth, owner) {
 			})
 		)
 			continue;
-		members.set(name, { ...child, ...header });
+		const member = { ...child, ...header };
+		if (optional?.definition)
+			(backports ??= new Map()).set(name, { imported: members.get(name), member });
+		else members.set(name, member);
 	}
+	// A later assignment or deletion can still invalidate the fallback.
+	for (const [name, { imported, member }] of backports ?? [])
+		if (
+			object.members.get(name) === imported &&
+			!object.shadowed?.has(name) &&
+			!object.unknownStars
+		)
+			object.members.set(name, member);
 	if (init) instanceAttributes(init, object, read);
 	for (const [name, member] of fallbacks ?? []) {
 		if (
@@ -1063,9 +1097,7 @@ export function pythonResolver(context, files) {
 				const name = parts[j];
 				let member = value.members?.get(name);
 				if (member?.optional || (!member && value.stars)) {
-					const binding = member?.optional
-						? exportedBinding(value, name, depth)
-						: wildcardMember(value, name, depth);
+					const binding = listedMember(value, name, depth);
 					if (!binding) return;
 					member = binding.member;
 					if (depth) via?.push(parts.join('.'));
@@ -1087,9 +1119,9 @@ export function pythonResolver(context, files) {
 			return inheritedAs ? { ...value, inheritedAs } : value;
 		}
 	}
-	function listedMember(parent, name) {
-		if (!parent.members.get(name)?.alias) return wildcardMember(parent, name);
-		const binding = exportedBinding(parent, name, 0);
+	function listedMember(parent, name, depth = 0) {
+		if (!parent.members.get(name)?.alias) return wildcardMember(parent, name, depth);
+		const binding = exportedBinding(parent, name, depth);
 		// The renderer already records the public name itself.
 		if (binding) return { member: binding.member, via: binding.via.slice(1) };
 	}

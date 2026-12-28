@@ -5911,6 +5911,83 @@ test('optional import discovery does not bypass competing replacements, exceptio
 	assert.doesNotMatch(result.html.get('/'), /class Thing/);
 });
 
+test('Python import handlers expose unambiguous local backports of external names', async (t) => {
+	const files = {
+		'index.md':
+			'# Guide\n\n[Context][kit.compat.Context.enter] [Read][kit._slow.read] [Load][kit.load]',
+		'api.md': '# ::: kit',
+		'kit/__init__.py': 'from .compat import *',
+		'kit/compat.py': [
+			'__all__ = ["Context", "load", "close"]',
+			'try: from contextlib import nullcontext as Context',
+			'except ImportError:  # Python backport',
+			'    class Context(object):',
+			'        """Empty context."""',
+			'        def enter(self): pass',
+			'try: from accelerator import load',
+			'except ModuleNotFoundError: from ._slow import read as load',
+			'try: from accelerator import close',
+			'except ImportError:',
+			'    def close(handle: Context): """Close a handle."""'
+		].join('\n'),
+		'kit/_slow.py': 'def read(): """Read in Python."""',
+		'accelerator.py': 'def load(): """Outside the package."""'
+	};
+	const options = await fixture(t, files);
+	const compile = createDocsCompiler(options);
+	const result = await compile();
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	const html = result.html.get('/content/api');
+	for (const symbol of ['Context', 'Context.enter', 'load', 'close'])
+		assert.ok(html.includes('id="kit.' + symbol + '"'), symbol);
+	assert.match(html, /Empty context/);
+	assert.match(html, /Close a handle/);
+	assert.match(html, /Read in Python/);
+	assert.doesNotMatch(html, /Outside the package/);
+	assert.equal(result.html.get('/').split('href="/manual/content/api#kit.load"').length, 3);
+	assert.match(JSON.stringify(result.manifest.searchIndex), /Empty context/);
+	const file = path.join(options.rootDir, 'docs/kit/compat.py');
+	await fs.appendFile(file, '\nif enabled: Context = replacement()');
+	const changed = await compile([file]);
+	assert.doesNotMatch(changed.html.get('/content/api'), /Empty context/);
+	assert.deepEqual(changed.html, (await compileDocs(options)).html);
+});
+
+test('Python fallback discovery requires a matching external import and a single local implementation', async (t) => {
+	const cases = {
+		competing: 'try: from .local import Thing\nexcept ImportError:\n    class Thing: pass',
+		unknown:
+			'try: from external import Thing\nexcept ImportError:\n    if condition:\n        class Thing: pass',
+		broad: 'try: from external import Thing\nexcept Exception:\n    class Thing: pass',
+		mismatch: 'try: from external import Other\nexcept ImportError:\n    class Thing: pass',
+		deleted:
+			'try: from external import Thing\nexcept ImportError:\n    class Thing: pass\ndel Thing',
+		alias: 'try: from external import Thing\nexcept ImportError as Thing:\n    class Thing: pass',
+		several:
+			'try: from external import Thing\nexcept ImportError:\n    class Thing: pass\n    class Thing: pass',
+		both: 'try: from external import Thing\nexcept ImportError: from other import Thing',
+		unsafe:
+			'try: from external import Thing\nexcept ImportError:\n    class Thing:\n        globals().update(values)'
+	};
+	const files = {
+		'index.md':
+			'# API\n\n' +
+			Object.keys(cases)
+				.map((k) => '## ::: ' + k + '.Thing')
+				.join('\n\n')
+	};
+	for (const [k, handler] of Object.entries(cases)) {
+		files[k + '/__init__.py'] = handler;
+		files[k + '/local.py'] = 'class Thing: pass';
+	}
+	const result = await compileDocs(await fixture(t, files));
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		Object.keys(cases).map((k) => k + '.Thing')
+	);
+	assert.doesNotMatch(result.html.get('/'), /class Thing/);
+});
+
 test('explicit Python exports and directives reject shadowed optional bindings', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '# ::: kit',
