@@ -4917,10 +4917,47 @@ test('multi-level wildcard exports honor literal lists, selection and nested exc
 	assert.doesNotMatch(page, /def omitted|def hidden|id="sdk.create"/);
 });
 
+test('wildcards merge paths to one declaration and keep all intermediate aliases', async (t) => {
+	const paths = ['lib', 'lib.first', 'lib.second', 'lib.common', 'lib.source'];
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n' + paths.map((name) => '[Read][' + name + '.Thing.read]').join(' '),
+		'api.md': '# ::: lib',
+		'lib/__init__.py': 'from .first import *\nfrom .second import *\nfrom .source import *',
+		'lib/first.py': 'from .common import Thing',
+		'lib/second.py': 'from .common import *',
+		'lib/common.py': 'from .source import Thing\n__all__ = ["Thing"]',
+		'lib/source.py': 'class Thing:\n    def read(self): """Read once."""'
+	});
+	const compile = createDocsCompiler(options);
+	const result = await compile();
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	assert.equal(result.html.get('/content/api').match(/id="lib.Thing.read"/g)?.length, 1);
+	assert.equal(
+		result.html.get('/').match(/href="\/manual\/content\/api#lib.Thing.read"/g)?.length,
+		paths.length
+	);
+
+	const api = path.join(options.rootDir, 'docs/api.md');
+	await fs.writeFile(api, '# ::: lib.Thing');
+	const direct = await compile([api]);
+	assert.equal(direct.html.get('/'), result.html.get('/'));
+	const second = path.join(options.rootDir, 'docs/lib/second.py');
+	await fs.writeFile(second, 'class Thing:\n    def read(self): """Read once."""');
+	const ambiguous = await compile([second]);
+	assert.ok(
+		ambiguous.contentIssues.some((i) => i.kind === 'api-reference' && i.target === 'lib.Thing')
+	);
+	assert.doesNotMatch(ambiguous.html.get('/content/api'), /Read once/);
+	assert.doesNotMatch(ambiguous.html.get('/'), /href=/);
+	assert.deepEqual(ambiguous.html, (await compileDocs(options)).html);
+	await fs.writeFile(second, 'from .common import *');
+	assert.deepEqual((await compile([second])).html, direct.html);
+});
+
 test('multi-level wildcard lookups decline uncertain, conflicting and cyclic branches', async (t) => {
 	const inputs = {
 		duplicate: 'from .rival import *',
-		same: 'from .leaf import Thing',
+		named: 'from .rival import Thing',
 		missing: 'from .absent import *',
 		external: 'from external import *',
 		foreign: 'from external import Thing',
@@ -5295,7 +5332,7 @@ test('wildcard lookups refuse competing, incomplete and unsafe sources', async (
 		oversized: 'def Thing(value="' + 'x'.repeat(16384) + '"): pass',
 		computed: '__all__ = dynamic()',
 		partial: '__all__ = ["Other", *rest]',
-		alias: '__all__ = ["Thing"]\nfrom .a import Thing',
+		alias: '__all__ = ["Thing"]\nfrom .a import Another as Thing',
 		cycle: '__all__ = ["Thing"]\nfrom . import *',
 		missing: null,
 		external: null,
@@ -5314,7 +5351,8 @@ test('wildcard lookups refuse competing, incomplete and unsafe sources', async (
 		const second = pkg === 'external' ? 'other.b' : '.b';
 		files[pkg + '/__init__.py'] =
 			'from .a import *\nfrom ' + second + ' import *\n__all__ = ["Thing"]';
-		files[pkg + '/a.py'] = '__all__ = ["Thing"]\nclass Thing: """Do not render."""';
+		files[pkg + '/a.py'] =
+			'__all__ = ["Thing"]\nclass Thing: """Do not render."""\nclass Another: pass';
 		if (source) files[pkg + '/b.py'] = source;
 	}
 	const options = await fixture(t, files);

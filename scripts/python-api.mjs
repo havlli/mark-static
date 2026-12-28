@@ -786,6 +786,7 @@ export function pythonResolver(context, files) {
 		const sources = sourcesFor(parent);
 		if (!sources) return;
 		let found = null;
+		let aliases;
 		for (const source of sources) {
 			if (source.wildcardExports ? !source.wildcardExports.has(name) : name.startsWith('_'))
 				continue;
@@ -795,10 +796,19 @@ export function pythonResolver(context, files) {
 				if (source.wildcardExports || !source.completeBindings) return;
 				continue;
 			}
-			if (found) return;
-			found = binding;
+			if (!found) {
+				found = binding;
+				continue;
+			}
+			// Parsed declarations are shared within a compilation. Two paths
+			// to the same object agree, even through different public names.
+			// Merge paths locally so other cached lookups keep their own aliases.
+			if (found.member !== binding.member) return;
+			aliases ??= new Set(found.via);
+			for (const alias of binding.via ?? []) aliases.add(alias);
+			if (aliases.size > 2048) return;
 		}
-		return found;
+		return aliases ? { member: found.member, via: [...aliases] } : found;
 	}
 
 	// Use the declaring module's bindings even for a re-exported subclass.
