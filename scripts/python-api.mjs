@@ -127,7 +127,7 @@ function imports(node, read, owner, object, { conditional = false, guard } = {})
 	const base = dots ? owner.slice(0, owner.length - dots.length + 1) : [];
 	if (rest) base.push(...rest.split('.'));
 	if (keyword.nextSibling?.name === '*') {
-		if (conditional) object.unknownStars = true;
+		if (conditional) (object.conditionalStars ??= new Map()).set(base.join('.'), base);
 		else (object.stars ??= new Map()).set(base.join('.'), base);
 		return;
 	}
@@ -919,15 +919,38 @@ export function pythonResolver(context, files) {
 
 	// Only follow explicit module paths within this package. Record every
 	// source, even one that currently excludes the requested name.
-	function wildcardSources(parent) {
+	function wildcardSources(parent, stars = parent.stars) {
 		const sources = [];
-		for (const parts of parent.stars.values()) {
+		for (const parts of stars.values()) {
 			if (parts.length < 2 || parts[0] !== parent.module[0] || !validPythonSymbol(parts)) return;
 			const source = listing(load(parts));
-			if (!source || source === parent || source.dynamicExports) return;
+			if (!source || source.qualified === parent.qualified || source.dynamicExports) return;
 			sources.push(source);
 		}
 		return sources;
+	}
+
+	// A conditional wildcard can compete for a name, but never supplies it.
+	// Only complete local export lists can prove a name absent on every path.
+	const conditionalNames = new Map();
+	function possibleExports(parent) {
+		const sources = wildcardSources(parent, parent.conditionalStars);
+		if (!sources) return;
+		const names = new Set();
+		for (const source of sources) {
+			if (!source.wildcardExports || source.unknownStars || source.conditionalStars) return;
+			for (const key of source.wildcardExports) {
+				names.add(key);
+				if (names.size > 2048) return;
+			}
+		}
+		return names;
+	}
+
+	function mayOverride(parent, name) {
+		if (!parent.conditionalStars) return false;
+		if (!conditionalNames.has(parent)) conditionalNames.set(parent, possibleExports(parent));
+		return conditionalNames.get(parent)?.has(name) ?? true;
 	}
 
 	// Cache per page and remaining depth. Shared branches in a graph of
@@ -988,7 +1011,13 @@ export function pythonResolver(context, files) {
 	}
 
 	function wildcardMember(parent, name, depth = 0, local = false) {
-		if (depth >= maxReexports || parent.unknownStars || parent.shadowed?.has(name)) return;
+		if (
+			depth >= maxReexports ||
+			parent.unknownStars ||
+			parent.shadowed?.has(name) ||
+			mayOverride(parent, name)
+		)
+			return;
 		// The importing module's __all__ controls public re-exports, not
 		// which names are in scope for its own class definitions.
 		if (!local) {
@@ -1004,7 +1033,7 @@ export function pythonResolver(context, files) {
 	// dotted path could select a sibling file instead of the declaration,
 	// or reinterpret a missing module as a class in its parent.
 	function exportedBinding(source, name, depth) {
-		if (source.shadowed?.has(name) || source.unknownStars) return;
+		if (source.shadowed?.has(name) || source.unknownStars || mayOverride(source, name)) return;
 		const member = source.members.get(name);
 		let next;
 		if (member?.alias) {
@@ -1129,6 +1158,7 @@ export function pythonResolver(context, files) {
 			for (let j = i; j < parts.length; j++) {
 				const name = parts[j];
 				let member = value.members?.get(name);
+				if (member?.alias && mayOverride(value, name)) return;
 				if (member?.guarded || (!member && value.stars)) {
 					const binding = listedMember(value, name, depth);
 					if (!binding) return;

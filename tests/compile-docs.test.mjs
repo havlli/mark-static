@@ -5368,6 +5368,83 @@ test('multi-level wildcard lookups decline uncertain, conflicting and cyclic bra
 	assert.doesNotMatch(result.html.get('/'), /Primary|Rival|External/);
 });
 
+test('conditional wildcard lists exclude unrelated names without publishing platform APIs', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Guide\n\n[Open][lib.Session.open] [Read][lib._run.read] [Origin][lib._generated.read]',
+		'api.md': '# ::: lib',
+		'lib/__init__.py': 'from ._run import Session, read, wait, platform_only',
+		'lib/_run.py': [
+			'class Session:',
+			'    def open(self): pass',
+			'if sys.platform == "win32":',
+			'    from ._windows import *',
+			'elif enabled:',
+			'    from ._linux import *',
+			'else:',
+			'    from ._windows import *',
+			'from ._generated import *'
+		].join('\n'),
+		'lib/_windows.py':
+			'__all__ = ["wait", "platform_only"]\ndef wait(): pass\ndef platform_only(): pass',
+		'lib/_linux.py':
+			'from ._names import __all__ as names\n__all__ = list(names)\ndef connect(): pass',
+		'lib/_names.py': '__all__ = ["connect"]',
+		'lib/_generated.py': '__all__ = ["read","wait"]\ndef read(): """Read data."""\ndef wait(): pass'
+	});
+	const compile = createDocsCompiler(options);
+	const result = await compile();
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	const api = result.html.get('/content/api');
+	assert.match(api, /id="lib.Session.open"/);
+	assert.match(api, /id="lib.read"/);
+	assert.doesNotMatch(api, /platform_only|lib.wait|connect/);
+	assert.equal(result.html.get('/').split('href="/manual/content/api#lib.read"').length, 3);
+	const file = path.join(options.rootDir, 'docs/lib/_names.py');
+	await fs.writeFile(file, '__all__ = ["connect", "read"]');
+	const changed = await compile([file]);
+	assert.match(changed.html.get('/content/api'), /id="lib.Session.open"/);
+	assert.doesNotMatch(changed.html.get('/content/api'), /lib.read/);
+	assert.equal(changed.contentIssues.filter((i) => i.kind === 'api-cross-reference').length, 2);
+	assert.deepEqual(changed.html, (await compileDocs(options)).html);
+});
+
+test('conditional wildcards without a complete local export list still veto re-exports', async (t) => {
+	const sources = {
+		unlisted: 'class Other: pass',
+		disputed: '__all__ = ["Thing"]',
+		named: '__all__ = ["Thing"]',
+		partial: '__all__ = ["Other"]\nif debug: __all__.append("Thing")',
+		missing: null,
+		dynamic: '__all__ = exported_names()',
+		loop: 'from .maybe import __all__',
+		external: '__all__ = []'
+	};
+	const files = {
+		'index.md':
+			'# Guide\n\n' +
+			Object.keys(sources)
+				.map((k) => '## ::: ' + k + '.Thing')
+				.join('\n\n'),
+		'foreign.py': '__all__ = []'
+	};
+	for (const [k, s] of Object.entries(sources)) {
+		files[k + '/__init__.py'] =
+			(k === 'named' ? 'from .base import Thing' : 'from .base import *') +
+			'\nif enabled: from ' +
+			(k === 'external' ? 'foreign' : '.maybe') +
+			' import *';
+		files[k + '/base.py'] = 'class Thing: pass';
+		if (s) files[k + '/maybe.py'] = s;
+	}
+	const result = await compileDocs(await fixture(t, files));
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		Object.keys(sources).map((k) => k + '.Thing')
+	);
+	assert.doesNotMatch(result.html.get('/'), /class Thing/);
+});
+
 test('multi-level exports decline conditional overrides and unresolved local bases', async (t) => {
 	const options = await fixture(t, {
 		'index.md':
