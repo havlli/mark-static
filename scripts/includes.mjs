@@ -12,7 +12,14 @@ import {
 	readApiReference,
 	renderApiReference
 } from './api-references.mjs';
-import { absent, isPublicPath, publicEntry, resolveDirectory } from './content-paths.mjs';
+import {
+	absent,
+	isLicense,
+	isPublicPath,
+	projectDocument,
+	publicEntry,
+	resolveDirectory
+} from './content-paths.mjs';
 import { expandFigures, readSnippets, selectSnippet, snippetImage } from './pymdown-snippets.mjs';
 
 const snippet = /^\{\*\s+(\S+?)(?:\s+hl\[(\d+(?::\d+)?(?:,\s*\d+(?::\d+)?)*)\])?\s+\*\}$/;
@@ -25,23 +32,10 @@ const codeFile =
 const exampleFile =
 	/\.(?:output|out|tcss|hh|cxx|cmake|build|bazel|manifest|lua|ini|scala|dart|gradle|bat|ps1|properties|graphql|proto|csv)$|(?:^|\/)(?:Makefile|Dockerfile|BUILD|buildfile|manifest|testscript)$/i;
 const markdown = /\.(?:md|markdown)$/i;
-const license = /^(?:licen[cs]e|copying|notice)(?:\.txt)?$/i;
 const term = /^\{\{%\s*glossary-term\s+(?:"([\w -]+)"|([\w-]+))\s*%\}\}(?=\s|$)/;
 const includeStart =
 	/\{\{(?:#(?:include|playground|rustdoc_include)|[<%]\s*(?:include|glossary-term))\s|\{\*\s/;
 const nextInclude = new RegExp('\\n {0,3}(?=' + includeStart.source + '|;*-+8<-+|#{1,6}:::)');
-
-// Only project documents can be picked up from a checkout. A snippet cannot
-// turn the repository into a general-purpose mount for source or configuration.
-export function projectDocument(name) {
-	return (
-		typeof name === 'string' &&
-		(license.test(name) ||
-			/^(?:readme|changelog|changes|history|contributing|code_of_conduct|security|licen[cs]e|copying|notice)\.(?:md|markdown)$/i.test(
-				name
-			))
-	);
-}
 
 export function resolveRepositoryIncludes(contentRoot, setting) {
 	if (setting === undefined) return;
@@ -215,7 +209,7 @@ export function fileIncludes(context, source, body) {
 			if (spec.problem) return unavailable(spec.problem, false);
 			const svg = spec.pymdown && /\.svg$/i.test(file);
 			const example =
-				codeFile.test(file) || (spec.pymdown && (exampleFile.test(file) || license.test(file)));
+				codeFile.test(file) || (spec.pymdown && (exampleFile.test(file) || isLicense(file)));
 			if (/^(?:\/|\w+:)/.test(file) || /[\\\0]/.test(file))
 				return unavailable('unsupported include path');
 			if (stack.length > 12 || ++count > 256) return unavailable('include limit exceeded');

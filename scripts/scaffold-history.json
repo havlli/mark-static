@@ -9,7 +9,11 @@
 		"src/app.html": ["5b970f73415c6bce4dfe"],
 		"src/lib/editions.js": ["cd3f09fd55657ed82760"],
 		"src/lib/markdown/metadata.js": ["6ede403dc1305553ba43"],
-		"src/lib/markdown/render-content.js": ["6d7f8f708e8b2bfc97fa", "45b747ee04ac4db4d223"],
+		"src/lib/markdown/render-content.js": [
+			"6d7f8f708e8b2bfc97fa",
+			"45b747ee04ac4db4d223",
+			"6da92659c873711b681c"
+		],
 		"src/lib/messages.js": ["068b8392014b6894dbea"],
 		"src/lib/shared/BaseAnchor.svelte": ["c6e303bc50d19586b84a", "f87f72b8507ed32009a7"],
 		"src/lib/shared/sidebar/MenuRail.svelte": ["8057b6ac7a46a3fa162e", "77e65ee400c05203bbab"],
@@ -70,7 +74,9 @@
 	"optionalFiles": {
 		"scripts/plugins.mjs": ["0d56b85b20f281aac57e"],
 		"src/routes/+page.server.js": ["55a7bf3d179ef411b7d7"],
-		"src/lib/shared/ThemeSlot.svelte": ["defd4562ec58aeb0411f"]
+		"src/lib/shared/ThemeSlot.svelte": ["defd4562ec58aeb0411f"],
+		"scripts/includes.mjs": ["edbd347109da4044737d"],
+		"scripts/content-paths.mjs": ["3dc40fb3b771e41d0b55"]
 	},
 	"dependencies": {
 		"dom-serializer": "^3.1.1",

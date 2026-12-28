@@ -1,6 +1,6 @@
+import { createRequire } from 'node:module';
 import { Marked, Renderer } from 'marked';
 import { markedHighlight } from 'marked-highlight';
-import hljs from 'highlight.js';
 import { parseDocument } from 'htmlparser2';
 import { appendChild, findAll, innerText, nextElementSibling, prepend } from 'domutils';
 import { render } from 'dom-serializer';
@@ -192,11 +192,17 @@ class DocsTokenizer extends MarkdownTokenizer {
 	}
 }
 
+// Marked walks code tokens synchronously. Load the language registry only
+// when a fence needs it, keeping aliases and embedded languages intact.
+const require = createRequire(import.meta.url);
+let hljs;
 const highlight = markedHighlight({
 	langPrefix: 'hljs language-',
 	highlight(code, lang, info) {
-		const language = hljs.getLanguage(lang) ? lang : 'plaintext';
 		const lines = /\shl\[([\d,: ]+)\]/.exec(info)?.[1];
+		if (!lang && !lines) return code;
+		hljs ??= require('highlight.js');
+		const language = hljs.getLanguage(lang) ? lang : 'plaintext';
 		if (lines) {
 			const ranges = lines.split(',').map((range) => range.split(':').map(Number));
 			return code

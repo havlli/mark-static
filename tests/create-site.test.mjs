@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
+import { registerHooks } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -82,6 +83,32 @@ function parsePackJson(stdout) {
 	assert.notEqual(start, -1, `Could not find pack JSON in output:\n${stdout}`);
 	return JSON.parse(stdout.slice(start));
 }
+
+test('discovers a project before loading the renderer and highlights only on demand', async (t) => {
+	const loaded = new Set();
+	const hooks = registerHooks({
+		resolve(specifier, context, next) {
+			loaded.add(specifier);
+			return next(specifier, context);
+		}
+	});
+	t.after(() => hooks.deregister());
+	await import('../scripts/create-site.mjs');
+	const { loadProject } = await import('../scripts/project.mjs');
+	const docs = await createFixture();
+	t.after(() => fs.rm(docs, { recursive: true, force: true }));
+	await fs.writeFile(path.join(docs, 'index.md'), '# Manual');
+	await loadProject({ 'no-config': true }, docs);
+	assert.equal(loaded.has('marked'), false);
+
+	const { renderMarkdownContent } = await import('../src/lib/markdown/render-content.js');
+	const page = { assetsBase: '/content' };
+	const plain = await renderMarkdownContent('# Manual\n\n~~~\n<code>&\n~~~', page);
+	assert.match(plain, /&lt;code&gt;&amp;/);
+	assert.equal(loaded.has('highlight.js'), false);
+	const js = await renderMarkdownContent('~~~js\nconst x = 1;\n~~~', page);
+	assert.match(js, /hljs-keyword">const/);
+});
 
 test('prints help without scaffolding a project', async () => {
 	const { stdout } = await runCli(['--help']);

@@ -5,9 +5,7 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { slugify } from './generate-content.mjs';
 import { deployTargets, setup } from './deploy.mjs';
-import { createStandalone, eject, defaultContentDir } from './standalone.mjs';
 
 const execFileAsync = promisify(execFile);
 const scriptPath = fileURLToPath(import.meta.url);
@@ -266,10 +264,6 @@ async function packageVersion() {
 	return packageJson.version;
 }
 
-function normalizePackageName(value) {
-	return slugify(value).replace(/^-+|-+$/g, '') || 'docs-site';
-}
-
 function titleFromPackageName(value) {
 	return value
 		.split('-')
@@ -363,6 +357,7 @@ function createConfig({
 	siteName,
 	description,
 	packageName,
+	contentDir,
 	themePreset,
 	backgroundPreset,
 	deployTarget
@@ -379,7 +374,7 @@ function createConfig({
 			language: 'en'
 		},
 		content: {
-			dir: defaultContentDir
+			dir: contentDir
 		},
 		theme: {
 			skeleton: 'wintry',
@@ -437,7 +432,8 @@ export async function scaffold(argv = process.argv.slice(2)) {
 	if (!args.some((arg) => ['--help', '-h', '-v', '--version'].includes(arg))) {
 		if (action === 'setup') return setup(args);
 		if (action === 'import') return (await import('./import.mjs')).importDocs(args);
-		if (action === 'eject' || action === 'export') return eject(args);
+		if (action === 'eject' || action === 'export')
+			return (await import('./standalone.mjs')).eject(args);
 		if (action === 'migrate') return (await import('./migrate.mjs')).migrate(args);
 		if (action === 'override') return (await import('./project.mjs')).override(args);
 		if (['dev', 'build', 'check', 'generate', 'preview'].includes(action)) {
@@ -464,6 +460,8 @@ export async function scaffold(argv = process.argv.slice(2)) {
 
 	printIntro(await packageVersion());
 
+	const { createStandalone, defaultContentDir } = await import('./standalone.mjs');
+	const { slugify } = await import('./generate-content.mjs');
 	const interactive = process.stdin.isTTY && process.stdout.isTTY && !flags.yes;
 	const rl = interactive
 		? readline.createInterface({ input: process.stdin, output: process.stdout })
@@ -475,9 +473,7 @@ export async function scaffold(argv = process.argv.slice(2)) {
 			flags.target ||
 			positional[0] ||
 			(await askText(rl, 'Project directory', defaultTarget, interactive));
-		const packageName = normalizePackageName(
-			flags.packageName || path.basename(path.resolve(targetInput))
-		);
+		const packageName = slugify(flags.packageName || path.basename(path.resolve(targetInput)));
 		const siteName = await askText(
 			rl,
 			'Site name',
@@ -571,6 +567,7 @@ export async function scaffold(argv = process.argv.slice(2)) {
 			siteName,
 			description,
 			packageName,
+			contentDir: defaultContentDir,
 			themePreset,
 			backgroundPreset,
 			deployTarget

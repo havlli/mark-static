@@ -1,6 +1,22 @@
 import { lstatSync } from 'node:fs';
 import path from 'node:path';
 
+export function isLicense(name) {
+	return /^(?:licen[cs]e|copying|notice)(?:\.txt)?$/i.test(name);
+}
+
+// Only project documents can be picked up from a checkout. A snippet cannot
+// turn the repository into a general-purpose mount for source or configuration.
+export function projectDocument(name) {
+	return (
+		typeof name === 'string' &&
+		(isLicense(name) ||
+			/^(?:readme|changelog|changes|history|contributing|code_of_conduct|security|licen[cs]e|copying|notice)\.(?:md|markdown)$/i.test(
+				name
+			))
+	);
+}
+
 // On a case-insensitive disk the first writer sets a directory's spelling.
 // Match the longest shared route prefix and leave asset-only folders intact.
 export function assetDirectory(directory, routeDirectories) {

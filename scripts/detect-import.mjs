@@ -1,8 +1,7 @@
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { URL } from 'node:url';
-import { isPublicPath } from './compile-docs.mjs';
-import { projectDocument } from './includes.mjs';
+import { isPublicPath, projectDocument } from './content-paths.mjs';
 
 export const relativeDir = (root, dir) => path.relative(root, dir).split(path.sep).join('/') || '.';
 
