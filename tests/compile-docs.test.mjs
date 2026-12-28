@@ -5779,6 +5779,162 @@ test('wildcards distinguish assignment targets from names used in expressions', 
 	assert.match(result.html.get('/content/selected'), /id="lib.Token"/);
 });
 
+test('package listings discover local optional imports and retain public and defining paths', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Guide\n\n[Public][kit.Driver.run] [Origin][kit._driver.Client.run] [Batch][kit.store]',
+		'api.md': '# ::: kit\n    options:\n        summary: true',
+		'filtered.md': '# ::: kit\n    options:\n        filters: ["^cached$"]',
+		'kit/__init__.py': [
+			'from ._utils import get_placeholder_class as _placeholder',
+			'try:',
+			'    from ._driver import Client as Driver, Store as store, _private',
+			'except ImportError as err:',
+			'    Driver = store = _private = _placeholder(err)',
+			'try: from ._tools import enable',
+			'except ModuleNotFoundError: enable = None',
+			'try: from ._tools import stop',
+			'except (ImportError, ModuleNotFoundError): stop: object = ...',
+			'try: from ._tools import cached',
+			'except ImportError: pass',
+			'try: from external import External',
+			'except ImportError: External = None',
+			'try: from .missing import Absent',
+			'except ImportError: Absent = None'
+		].join('\n'),
+		'kit/_driver.py':
+			'class Client:\n    def run(self): """Load a driver."""\nclass Store: pass\nclass _private: pass',
+		'kit/_tools.py': 'def enable(): pass\ndef stop(): pass\ndef cached(): pass',
+		'kit/_utils.py': 'def get_placeholder_class(err): raise RuntimeError("never called")',
+		'external.py': 'class External: pass'
+	});
+	const compile = createDocsCompiler(options);
+	const result = await compile();
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	const api = result.html.get('/content/api');
+	for (const symbol of ['Driver', 'Driver.run', 'store', 'enable', 'stop', 'cached'])
+		assert.equal(api.split('id="kit.' + symbol + '"').length, 2, symbol);
+	assert.doesNotMatch(api, /never called|placeholder|_private|External|Absent|id="kit.err"/);
+	assert.match(api, /href="#kit.Driver"/);
+	assert.match(result.html.get('/content/filtered'), /id="kit.cached"/);
+	assert.doesNotMatch(result.html.get('/content/filtered'), /kit\.(Driver|store|enable|stop)/);
+	assert.match(JSON.stringify(result.manifest.searchIndex), /Load a driver/);
+	assert.equal(result.html.get('/').split('href="/manual/content/api#kit.Driver.run"').length, 3);
+	const file = path.join(options.rootDir, 'docs/kit/_driver.py');
+	await fs.writeFile(file, 'class Client:\n    def close(self): pass\nclass Store: pass');
+	const changed = await compile([file]);
+	assert.match(changed.html.get('/content/api'), /id="kit.Driver.close"/);
+	assert.doesNotMatch(changed.html.get('/content/api'), /id="kit.Driver.run"/);
+	assert.equal(changed.contentIssues.filter((i) => i.kind === 'api-cross-reference').length, 2);
+	assert.deepEqual(changed.html, (await compileDocs(options)).html);
+});
+
+test('exception placeholders keep real declarations visible through multiple wildcard and named imports', async (t) => {
+	const files = {
+		'index.md':
+			'# Guide\n\n[Bridge][pkg.backends.First] [Source][pkg._impl.First] [Save][pkg.formats.save]',
+		'api.md': '# ::: pkg',
+		'pkg/__init__.py': 'from .backends import *\nfrom .formats import *\nfrom .utils import *',
+		'pkg/backends/__init__.py': [
+			'try:',
+			'    from .._impl import First, Second, Third',
+			'except ImportError as exc:',
+			'    First = Second = Third = get_placeholder_class(exc)  # unavailable'
+		].join('\n'),
+		'pkg/_impl.py': 'class First: pass\nclass Second: pass\nclass Third: pass',
+		'pkg/formats.py': 'from ._save import save\n__all__ = ["save"]',
+		'pkg/_save.py': [
+			'def save(): """Save a record."""',
+			'try: import driver',
+			'except ImportError as problem:',
+			'    save = get_placeholder_class(problem)',
+			'    Unrelated = None'
+		].join('\n'),
+		'pkg/utils.py': 'def read(): pass'
+	};
+	const result = await compileDocs(await fixture(t, files));
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	const api = result.html.get('/content/api');
+	for (const name of ['First', 'Second', 'Third', 'save', 'read'])
+		assert.ok(api.includes('id="pkg.' + name + '"'), name);
+	assert.doesNotMatch(api, /Unrelated|placeholder|problem/);
+	delete files['api.md'];
+	files['index.md'] = '# ::: pkg.First\n\n## ::: pkg.save';
+	const individual = await compileDocs(await fixture(t, files));
+	assert.deepEqual([...individual.errors, ...individual.warnings], []);
+	assert.match(individual.html.get('/'), /Save a record/);
+});
+
+test('optional import discovery does not bypass competing replacements, exception aliases or unsafe targets', async (t) => {
+	const cases = {
+		alternate: 'except ImportError: from .rival import Thing',
+		choice: 'except ImportError: Thing = Another',
+		factory: 'except ImportError as err: Thing = replacement(err)',
+		foreign: 'except ImportError as err: Thing = placeholder(other)',
+		unpacked: 'except ImportError: Thing, other = None',
+		dynamic: 'except ImportError:\n    Thing = None\n    globals().update(values)',
+		star: 'except ImportError: from .rival import *',
+		unrelated: 'except ImportError as err: Thing = get_placeholder_class(err, other)',
+		conditional: 'except ImportError:\n    if enabled: Thing = None',
+		deleted: 'except ImportError: del Thing',
+		alias: 'except ImportError as Thing: pass',
+		later: 'except ImportError: Thing = None\nThing = replacement()',
+		earlier: 'except ImportError: Thing = None',
+		repeated:
+			'except ImportError: Thing = None\ntry: from .rival import Thing\nexcept ImportError: Thing = None',
+		other: 'except ImportError: Thing = None\nif enabled: Thing = None',
+		conflict: 'except ImportError: Thing = None',
+		missing: 'except ImportError: Thing = None',
+		cycle: 'except ImportError: Thing = None'
+	};
+	const files = {
+		'index.md':
+			'# API\n\n' +
+			Object.keys(cases)
+				.map((k) => '## ::: ' + k + '.Thing')
+				.join('\n\n')
+	};
+	for (const [k, handler] of Object.entries(cases)) {
+		files[k + '/__init__.py'] =
+			'from .backend import *' + (k === 'conflict' ? '\nfrom .rival import *' : '');
+		files[k + '/backend.py'] =
+			(k === 'earlier' ? 'Thing = None\n' : '') + 'try: from .impl import Thing\n' + handler;
+		if (k !== 'missing')
+			files[k + '/impl.py'] = k === 'cycle' ? 'from .backend import Thing' : 'class Thing: pass';
+		files[k + '/rival.py'] = 'class Thing: pass';
+	}
+	const result = await compileDocs(await fixture(t, files));
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		Object.keys(cases).map((k) => k + '.Thing')
+	);
+	assert.doesNotMatch(result.html.get('/'), /class Thing/);
+});
+
+test('explicit Python exports and directives reject shadowed optional bindings', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# ::: kit',
+		'direct.md': '# ::: kit.Client',
+		'chosen.md': '# ::: kit\n    options:\n        members: [Client]',
+		'kit/__init__.py': [
+			'__all__ = ["Client", "read"]',
+			'try: from .driver import Client, read',
+			'except ImportError:',
+			'    from .backup import Client',
+			'    read = None'
+		].join('\n'),
+		'kit/driver.py': 'class Client: pass\ndef read(): pass',
+		'kit/backup.py': 'class Client: pass'
+	});
+	const result = await compileDocs(options);
+	assert.match(result.html.get('/'), /id="kit.read"/);
+	assert.doesNotMatch(result.html.get('/'), /class Client/);
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		['kit.Client', 'kit.Client', 'kit.Client']
+	);
+});
+
 test('optional import handlers reserve their targets without hiding unrelated wildcard exports', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '# Guide\n\n[Read][lib.read] [Origin][lib.core.read]',

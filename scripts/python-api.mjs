@@ -89,7 +89,7 @@ function description(node, read) {
 }
 
 // No Python imports run, and the resolver never follows an external package.
-function imports(node, read, owner, object, conditional = false) {
+function imports(node, read, owner, object, conditional = false, optional) {
 	const keyword = node.getChild('import');
 	if (!keyword || invalidDeclaration(node)) {
 		object.unknownStars = true;
@@ -143,12 +143,14 @@ function imports(node, read, owner, object, conditional = false) {
 		else {
 			const alias = [...base, original];
 			const existing = object.members.get(binding);
-			// A guarded import can support an explicit lookup, but isn't
-			// enough evidence to add a name to a package's public listing.
-			const direct =
-				node.parent.name === 'Script' &&
-				(!existing || (existing.direct && existing.alias.join('.') === alias.join('.')));
-			object.members.set(binding, { alias, direct });
+			const same = existing?.alias?.join('.') === alias.join('.');
+			if (existing && (optional || existing.optional) && !same)
+				(object.shadowed ??= new Set()).add(binding);
+			// Optional names can be documented, but cannot prove the value
+			// of a computed export list like an unconditional import can.
+			const direct = node.parent.name === 'Script' && (!existing || (existing.direct && same));
+			optional?.add(binding);
+			object.members.set(binding, { alias, direct, optional: !!optional || !!existing?.optional });
 		}
 	}
 }
@@ -184,6 +186,18 @@ function importHandler(node, read) {
 	if (handler?.name === 'Body') return { body: node.getChild('Body'), handler, exception };
 }
 
+function simpleImportGuard(guard) {
+	if (!guard?.body || guard.handler.nextSibling) return false;
+	let found = false;
+	for (let part = guard.body.firstChild; part; part = part.nextSibling) {
+		if (part.name === ':' || part.name === 'Comment') continue;
+		if (part.name !== 'ImportStatement' || part.getChild('*') || invalidDeclaration(part))
+			return false;
+		found = true;
+	}
+	return found;
+}
+
 // Only the primary type-checking or optional import block supplies names.
 // Other branches can still invalidate a claim that an export is unique.
 function guardedImports(item, read, owner, object) {
@@ -192,14 +206,18 @@ function guardedImports(item, read, owner, object) {
 		item.name === 'IfStatement' &&
 		condition &&
 		['TYPE_CHECKING', 'typing.TYPE_CHECKING'].includes(read(condition));
-	const body = typeOnly ? item.getChild('Body') : importHandler(item, read)?.body;
+	const guard = importHandler(item, read);
+	const body = typeOnly ? item.getChild('Body') : guard?.body;
+	if (simpleImportGuard(guard)) guard.names = new Set();
 	item.cursor().iterate((child) => {
 		if (child.name === 'FunctionDefinition' || child.name === 'ClassDefinition') return false;
 		if (child.name === 'ImportStatement') {
 			const statement = child.node;
-			imports(statement, read, owner, object, !body || statement.parent.from !== body.from);
+			const primary = body && statement.parent.from === body.from;
+			imports(statement, read, owner, object, !primary, primary ? guard?.names : undefined);
 		} else if (changesExports(child, read)) object.dynamicExports = true;
 	});
+	if (guard?.names) return guard;
 }
 
 // Only inspect type positions. Never turn arbitrary signature text (such as
@@ -415,24 +433,58 @@ function singleAssignment(item) {
 	return !op || (op.name === 'AssignOp' && item.getChildren('AssignOp').length === 1);
 }
 
-function knownTargets(item, read, object) {
+// A dependency guard can install a sentinel for an unavailable declaration.
+// Recognize only simple chains and a placeholder taking the caught exception.
+function placeholder(item, read, guard) {
+	if (!guard || item.name !== 'AssignStatement' || item.parent.from !== guard.handler.from)
+		return false;
+	let value = item.firstChild;
+	while (value?.name === 'VariableName') {
+		let op = value.nextSibling;
+		if (op?.name === 'TypeDef') op = op.nextSibling;
+		if (op?.name !== 'AssignOp') return false;
+		value = op.nextSibling;
+	}
+	if (!value || value.nextSibling) return false;
+	if (value.name === 'None' || value.name === 'Ellipsis') return true;
+	if (value.name !== 'CallExpression' || !guard.exception) return false;
+	const factory = value.firstChild;
+	const arg = value.getChild('ArgList')?.firstChild?.nextSibling;
+	return (
+		factory.name === 'VariableName' &&
+		/(?:^|_)placeholder(?:_|$)/i.test(read(factory)) &&
+		arg?.name === 'VariableName' &&
+		read(arg) === read(guard.exception) &&
+		arg.nextSibling?.name === ')'
+	);
+}
+
+function knownTargets(item, read, object, guard) {
 	// Direct single assignments are recorded by declarations, even when
 	// undocumented. Deletions and possible assignments only veto a name.
 	if (item.parent.name === 'Script' && singleAssignment(item))
 		return read(item.firstChild) !== '__getattr__';
 	const end = item.getChildren('AssignOp').at(-1) ?? item.getChild('UpdateOp');
+	const fallback = placeholder(item, read, guard);
 	for (
 		let part = item.firstChild;
 		part && (!end || part.from < end.from);
 		part = part.nextSibling
 	) {
 		if (['del', ',', '*', 'TypeDef', 'AssignOp', 'Comment'].includes(part.name)) continue;
+		if (fallback) {
+			const name = read(part);
+			if (guard.names.has(name) || object.members.get(name)?.parameters) {
+				guard.names.add(name);
+				continue;
+			}
+		}
 		if (!reserveTarget(part, read, object)) return false;
 	}
 	return true;
 }
 
-function knownStatement(node, read, object) {
+function knownStatement(node, read, object, optional) {
 	switch (node.name) {
 		case 'TryStatement': {
 			const guard = importHandler(node, read);
@@ -443,7 +495,7 @@ function knownStatement(node, read, object) {
 		case 'AssignStatement':
 		case 'DeleteStatement':
 		case 'UpdateStatement':
-			return knownTargets(node, read, object);
+			return knownTargets(node, read, object, optional);
 		case 'FunctionDefinition':
 		case 'ClassDefinition': {
 			const id = node.getChild('VariableName');
@@ -466,7 +518,7 @@ function knownStatement(node, read, object) {
 
 // A conditional declaration can veto a name but cannot supply it. Only use
 // absence as evidence when every statement's possible bindings are known.
-function knownBindings(item, read, object) {
+function knownBindings(item, read, object, optional) {
 	let known = true;
 	let classEnd = 0;
 	item.cursor().iterate((child) => {
@@ -508,7 +560,7 @@ function knownBindings(item, read, object) {
 		if (
 			child.from >= classEnd &&
 			child.type.is('Statement') &&
-			!knownStatement(child.node, read, object)
+			!knownStatement(child.node, read, object, optional)
 		)
 			known = false;
 	});
@@ -524,16 +576,20 @@ function declarations(node, read, depth, owner) {
 	let init, fallbacks;
 	for (const { item, typeOnly } of statements(node, read, module)) {
 		const members = typeOnly ? (fallbacks ??= new Map()) : object.members;
+		let optional;
 		if (
 			module &&
 			(item.name === 'StatementGroup' || (item.name.endsWith('Statement') && item.getChild('Body')))
 		)
-			guardedImports(item, read, owner, object);
+			optional = guardedImports(item, read, owner, object);
 		if (module && item.name === 'ImportStatement') {
 			imports(item, read, owner, object);
 			continue;
 		}
-		if (module && !knownBindings(item, read, object)) object.completeBindings = false;
+		if (module && !knownBindings(item, read, object, optional)) {
+			object.completeBindings = false;
+			for (const name of optional?.names ?? []) (object.shadowed ??= new Set()).add(name);
+		}
 		if (
 			module
 				? singleAssignment(item)
@@ -833,7 +889,11 @@ export function pythonResolver(context, files) {
 		// dependencies, and wildcard listings have their own candidate set.
 		if (!parent.stars && parent.directory && !parent.unknownStars && !parent.wildcardExports) {
 			for (const [name, member] of parent.members) {
-				if (!member.direct || name.startsWith('_') || member.alias[0] !== parent.module[0])
+				if (
+					(!member.direct && !member.optional) ||
+					name.startsWith('_') ||
+					member.alias[0] !== parent.module[0]
+				)
 					continue;
 				if (!validPythonSymbol([...parent.module, name]) || parent.shadowed?.has(name)) continue;
 				if (member.alias.join('.') === parent.qualified + '.' + name) continue;
@@ -1002,8 +1062,10 @@ export function pythonResolver(context, files) {
 			for (let j = i; j < parts.length; j++) {
 				const name = parts[j];
 				let member = value.members?.get(name);
-				if (!member && value.stars) {
-					const binding = wildcardMember(value, name, depth);
+				if (member?.optional || (!member && value.stars)) {
+					const binding = member?.optional
+						? exportedBinding(value, name, depth)
+						: wildcardMember(value, name, depth);
 					if (!binding) return;
 					member = binding.member;
 					if (depth) via?.push(parts.join('.'));
