@@ -12,7 +12,7 @@ import { findAll, findOne, innerText } from 'domutils';
 import { collectContentFiles, compileDocs, createDocsCompiler } from '../scripts/compile-docs.mjs';
 import { redirectHtml } from '../scripts/redirects.mjs';
 import { createSearch } from '../src/lib/search.js';
-import { load as loadExample } from '../website/home.server.js';
+import { load as loadExample } from '../src/website/home.server.js';
 import prettierConfig from '../examples/prettier/markstatic.config.mjs';
 
 async function fixture(t, files) {
@@ -34,7 +34,7 @@ test('public homepage pairs the example files with compiled articles and searcha
 	assert.equal(home.sourcePath, 'index.md');
 	assert.match(home.article, /src="\/content\/alpine.svg"/);
 	for (const { sourcePath, source, article } of files) {
-		const markdown = await fs.readFile(path.join('website/example/docs', sourcePath), 'utf8');
+		const markdown = await fs.readFile(path.join('src/website/example/docs', sourcePath), 'utf8');
 		assert.equal(innerText(parseDocument(source)), markdown.trimEnd());
 		assert.doesNotMatch(article, /<h1\b/);
 		const links = findAll((node) => node.name === 'a', parseDocument(article).children);

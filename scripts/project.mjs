@@ -149,6 +149,9 @@ export async function loadProject(values, directory) {
 // An explicit list keeps CLI tools and unrelated repository files out of the copy.
 export async function copyApp(workspace) {
 	const packageRoot = path.resolve(import.meta.dirname, '..');
+	const excluded = new Set(
+		['src/lib/generated', 'src/website'].map((dir) => path.join(packageRoot, dir))
+	);
 	for (const entry of [
 		'src',
 		'static/css',
@@ -171,7 +174,7 @@ export async function copyApp(workspace) {
 	]) {
 		await fs.cp(path.join(packageRoot, entry), path.join(workspace, entry), {
 			recursive: true,
-			filter: (file) => file !== path.join(packageRoot, 'src/lib/generated')
+			filter: (file) => !excluded.has(file)
 		});
 	}
 }

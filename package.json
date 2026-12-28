@@ -74,6 +74,7 @@
 		"scripts/editions.mjs",
 		"scripts/plugins.mjs",
 		"src",
+		"!src/website",
 		"static/.nojekyll",
 		"static/css",
 		"static/favicon.png",

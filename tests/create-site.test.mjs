@@ -184,6 +184,7 @@ test('scaffolds a clean generated site with provider config', async () => {
 		'utf8'
 	);
 
+	assert.equal(await exists(path.join(targetDir, 'src/website')), false);
 	assert.match(stdout, /Created Acme Docs/);
 	assert.match(stdout, /Project summary/);
 	assert.match(stdout, /OK Project files written/);

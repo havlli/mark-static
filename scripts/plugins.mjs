@@ -26,7 +26,7 @@ export async function loadPlugins(entries, root) {
 	for (const { use, options } of pluginEntries(entries)) {
 		try {
 			const file = require.resolve(use);
-			const plugin = (await import(pathToFileURL(file).href)).default;
+			const plugin = (await import(/* @vite-ignore */ pathToFileURL(file).href)).default;
 			const hooks = ['transformMarkdown', 'validatePage'];
 			if (
 				!hooks.some((hook) => plugin?.[hook] !== undefined) ||

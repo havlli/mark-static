@@ -68,6 +68,7 @@
 		"vite.config.js": ["0524f6a285f43b70908a", "4eb37a7ca1bc92f82e32"]
 	},
 	"optionalFiles": {
+		"scripts/plugins.mjs": ["0d56b85b20f281aac57e"],
 		"src/routes/+page.server.js": ["55a7bf3d179ef411b7d7"],
 		"src/lib/shared/ThemeSlot.svelte": ["defd4562ec58aeb0411f"]
 	},

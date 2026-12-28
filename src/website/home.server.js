@@ -1,12 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import hljs from 'highlight.js';
-import { compileDocs, assertValid } from '../scripts/compile-docs.mjs';
+import { compileDocs, assertValid } from '../../scripts/compile-docs.mjs';
 
 // Run the same compiler as the CLI at prerender time. Only this small, trusted
 // example is sent to the browser. The public site's own search stays separate.
 export async function load() {
-	const rootDir = path.resolve('website/example');
+	const rootDir = path.resolve('src/website/example');
 	const { version } = JSON.parse(await readFile('package.json', 'utf8'));
 	const { manifest, html, errors, warnings } = await compileDocs({
 		rootDir,

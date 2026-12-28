@@ -75,7 +75,7 @@
 			<Demo files={data.home.files} searchIndex={data.home.searchIndex} />
 			<figcaption>
 				<span>Try the preview. Switch files or search for “jacket”.</span>
-				<a rel="external" href={site.repositoryUrl + '/tree/main/website/example/docs'}>
+				<a rel="external" href={site.repositoryUrl + '/tree/main/src/website/example/docs'}>
 					View example files {@render arrow(true)}
 				</a>
 			</figcaption>

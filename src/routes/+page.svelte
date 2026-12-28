@@ -10,8 +10,8 @@
 	import { homepage, repositoryUrl } from '#lib/site-config.js';
 
 	// The public site keeps its landing page outside the packaged application.
-	const homes = import.meta.glob('/website/Home.svelte', { eager: true, import: 'default' });
-	const Home = homes['/website/Home.svelte'];
+	const homes = import.meta.glob('/src/website/Home.svelte', { eager: true, import: 'default' });
+	const Home = homes['/src/website/Home.svelte'];
 	const docs = getDocs();
 	const messages = $derived(docs().messages);
 

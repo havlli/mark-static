@@ -113,7 +113,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		maxBuffer: 1024 * 1024
 	});
 	const packageDir = path.join(unpackDir, 'package');
-	assert.equal(await exists(path.join(packageDir, 'website')), false);
+	assert.equal(await exists(path.join(packageDir, 'src/website')), false);
 	await fs.symlink(
 		path.join(projectRoot, 'node_modules'),
 		path.join(packageDir, 'node_modules'),
