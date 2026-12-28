@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Discover public named re-exports in Python packages and resolve `__all__` lists assembled from local modules. Keep public links and search entries when an imported declaration shares its name with a file. Refresh the reference when an export list changes.
 - Support generated Python modules up to 2 MiB each. Give API markup a separate rendering allowance from snippets and report exceeded limits in preview, import and strict checks.
 - Resolve Python wildcard exports across modules with computed assignments and unpacking. Merge paths to the same declaration and keep intermediate names linkable.
 - Report missing and ambiguous local API cross-references in guides and docstrings. Preview and import show the affected page and symbol. Checks and strict builds reject unresolved references.

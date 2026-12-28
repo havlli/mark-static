@@ -140,9 +140,31 @@ Use a mkdocstrings block to document a Python module, class, function, method or
 
 The example renders the class at level two and the two methods at level three in the requested order. Readers can search their signatures and descriptions. Use one to six hashes to set the root level. They override `heading_level` in the options. Children stop at level six. A plain block such as `::: acme.Client` also works with `heading_level`. Use `show_root_heading: false` to hide the root heading while keeping its anchor.
 
-Use `members: false` to omit children. A module uses literal `__all__` exports when available. Otherwise the compiler lists public declarations. Literal constructor filters such as `filters: ["__init__"]` also work.
+Use `members: false` to omit children. A module uses its `__all__` list when the compiler can resolve it. Literal constructor filters such as `filters: ["__init__"]` also work.
 
 Run `npx mark-static import ./docs --json` to review `pythonPackages` and `apiRepairs`. For a copied folder, add `--repository ../upstream` to use a matching local checkout. To set the package location yourself, add `pythonPackages: { acme: '../src/acme' }` to your config. Paths start at the Markdown root.
+
+### Package exports
+
+Use `::: acme` to document a package without naming every class or function. When `acme/__init__.py` has no `__all__` or wildcard imports, the page includes public declarations and direct imports from the same package. For example, `from .client import Session as Client` gives the class the public anchor `acme.Client`. A guide can link to it through `[Client][acme.Client]` or `[Session][acme.client.Session]`.
+
+Automatic discovery skips private, conditional, external and ambiguous imports. Ordinary Python modules keep their own declarations. For a package that mixes named and wildcard imports, use `__all__` or `members: [Client]` to include specific named imports.
+
+An export list controls which names appear and in what order. This example includes the exports from `acme.client` followed by `connect` and `close`.
+
+```python
+# acme/__init__.py
+from . import client
+from .client import *
+from .helpers import connect, close
+
+__all__ = [*client.__all__, "connect"]
+__all__.append("close")
+```
+
+The compiler can combine literal lists and tuples, local sequences of names and imported export lists such as `from .client import __all__ as client_names`. It understands `+`, unpacking, `list()`, `tuple()`, `+=`, `append()` and `extend()`. It also recognizes simple comprehensions such as `[name for mod in (client, helpers) for name in mod.__all__]`. Preview tracks the files that supply these names.
+
+Mark Static never calls Python helpers. For a package that uses `lcat` to combine `sys.modules` export lists, it can check names from a literal sequence of local wildcard imports. Each name still needs a unique declaration. Another wildcard import cannot rely on that helper's result. For other runtime expressions, use `members` or point a directive at the defining module.
 
 ### Wildcard re-exports
 
@@ -172,12 +194,12 @@ The page keeps the public anchor `acme.Client.connect`. Guides can use `[Connect
 
 The compiler follows up to 12 named and wildcard imports within the same package. It reads imports in a simple `TYPE_CHECKING` block and never executes Python.
 
-- Each wildcard import respects the source's literal `__all__` list or tuple. A tuple without parentheses, such as `__all__ = "Client",`, controls wildcard exports while preserving the source module's own declaration listing.
+- Each wildcard import respects the source's resolved `__all__` list or tuple. A tuple without parentheses, such as `__all__ = "Client",`, controls wildcard exports while preserving the source module's own declaration listing.
 - Without `__all__`, wildcard imports can supply names that start with a letter. The compiler tracks the names bound by imports, definitions and assignments. For example, `reader, writer = make_pair()` reserves both names and leaves `Client` available from another module. Mark Static never evaluates the expression.
 - If two modules re-export the same declaration, both paths can link to the public anchor. Two separate classes named `Client` remain ambiguous even when they have identical signatures. A conditional assignment to `Client` can also prevent a match. Dynamic namespace writes such as `globals().update(values)` can prevent the compiler from ruling out a competing source.
 - Automatic listings skip ambiguous names. Use `members: [Client]` to limit the page and report a missing or ambiguous member during validation. This also lets you request specific names when the package computes its own export list.
 - With `show_submodules: true`, a public submodule takes precedence over an inferred export with the same name. Automatic discovery considers up to 2,048 candidate names per module. For larger packages, select members or split the reference across pages.
-- If the chain is cyclic, a source is missing, a wildcard source computes its export list or two sources compete for the same name, use the defining path such as `::: acme.client.Session`.
+- If the chain is cyclic, a source is missing, a wildcard source needs runtime code to determine its exports or two sources compete for the same name, use the defining path such as `::: acme.client.Session`.
 
 ### Document inherited members
 
@@ -289,9 +311,9 @@ For a package in `src/handlers/python/__init__.py`, use the full name `handlers.
         summary: { modules: true }
 ```
 
-By default a package page shows its declared members. With `show_submodules: true`, the compiler also visits public `.py` files and subpackages with `__init__.py` recursively. For example, `client.py` adds a section you can link to with `[Client][handlers.python.client]`. A callable class includes its `__call__` method. The compiler skips private module names beginning with an underscore, symlinks and nested checkouts.
+By default a package page shows its public API. With `show_submodules: true`, the compiler also visits public `.py` files and subpackages with `__init__.py` recursively. For example, `client.py` adds a section you can link to with `[Client][handlers.python.client]`. A callable class includes its `__call__` method. The compiler skips private module names beginning with an underscore, symlinks and nested checkouts.
 
-Use `members: [client]` to select just that child, `filters: ["!^legacy"]` to skip names starting with `legacy`, or `members: false` to omit all children. Each submodule uses its own declarations and literal exports. Review missing exports and ambiguous names in `contentIssues`.
+Use `members: [client]` to select just that child, `filters: ["!^legacy"]` to skip names starting with `legacy`, or `members: false` to omit all children. Each submodule uses its own declarations and export list. Review missing exports and ambiguous names in `contentIssues`.
 
 The compiler never imports Python packages. Docstrings support Markdown formatting. HTML stays escaped, ordinary URLs and images become labels, and include directives stay inert. Review signatures and docstrings before publishing.
 
