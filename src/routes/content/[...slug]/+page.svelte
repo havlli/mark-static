@@ -131,13 +131,13 @@
 		@apply font-semibold;
 	}
 
-	:global(.page-content h1, h2, h3, h4, h5, h6) {
+	:global(.page-content :is(h1, h2, h3, h4, h5, h6)) {
 		@apply pb-1.5;
 		margin-top: 1.5rem !important;
 		margin-bottom: 1rem !important;
 	}
 
-	:global(.page-content h2, h3, h4, h5, h6) {
+	:global(.page-content :is(h2, h3, h4, h5, h6)) {
 		font-weight: 600 !important;
 	}
 

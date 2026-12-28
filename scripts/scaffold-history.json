@@ -49,7 +49,11 @@
 			"30e537d11cc61b7e79c3",
 			"06d9e65de5ce2d1abcfe"
 		],
-		"src/routes/content/[...slug]/+page.svelte": ["b4c5ffa10a0096f0b754", "443a21848cb1336d765b"],
+		"src/routes/content/[...slug]/+page.svelte": [
+			"b4c5ffa10a0096f0b754",
+			"443a21848cb1336d765b",
+			"b154b9012796c23f63a9"
+		],
 		"src/routes/content/[...slug]/ImageModal.svelte": [
 			"1647867a355d990d6259",
 			"50c5e6ea5d3206f2b216"
