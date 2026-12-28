@@ -156,7 +156,10 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 				assert.equal(await (await request('/content/chart.png')).text(), 'chart');
 				await fs.writeFile(chart, 'edited');
 				await waitFor('/content/chart.png', 'edited');
+				await fs.unlink(chart);
+				await waitFor('/', 'Missing image');
 				await fs.writeFile(chart, 'chart');
+				await waitFor('/', 'src="/content/chart.png"');
 				await fs.writeFile(page, '# API');
 				await waitFor('/', 'data-ms-unresolved="link"');
 				await fs.writeFile(page, api);
