@@ -2,8 +2,12 @@
 	"files": {
 		"scripts/check-docs.mjs": ["6fb7df1d95542ae9857c", "2e98ad18a598c525b3cb"],
 		"scripts/check-generated.mjs": ["d4e8b413cee960d50d95"],
-		"scripts/compile-docs.mjs": ["75e759f770343e4acc75"],
-		"scripts/generate-content.mjs": ["5b431ca131ac4cb7acf1", "e0756e5222dc87285899"],
+		"scripts/compile-docs.mjs": ["75e759f770343e4acc75", "825ffb5f4da69f79d438"],
+		"scripts/generate-content.mjs": [
+			"5b431ca131ac4cb7acf1",
+			"e0756e5222dc87285899",
+			"8493fc00ae95b5735186"
+		],
 		"src/app.css": ["8f493f682471246a58d6"],
 		"src/app.d.ts": ["1ade2607df55c9a4f3d8"],
 		"src/app.html": ["5b970f73415c6bce4dfe"],
@@ -72,7 +76,8 @@
 		"vite-plugin-generate-data.js": [
 			"84ad6213b1733f35693e",
 			"d6f435dfa0a78c3c1525",
-			"287fd7282debbe4c4364"
+			"287fd7282debbe4c4364",
+			"3547977137e77387257d"
 		],
 		"vite.config.js": ["0524f6a285f43b70908a", "4eb37a7ca1bc92f82e32", "2fa177cfb2eff8c5e571"]
 	},
@@ -81,7 +86,7 @@
 		"src/routes/+page.server.js": ["55a7bf3d179ef411b7d7"],
 		"src/lib/shared/ThemeSlot.svelte": ["defd4562ec58aeb0411f"],
 		"scripts/includes.mjs": ["edbd347109da4044737d"],
-		"scripts/content-paths.mjs": ["3dc40fb3b771e41d0b55"]
+		"scripts/content-paths.mjs": ["3dc40fb3b771e41d0b55", "70b857d9b87d5f21447b"]
 	},
 	"dependencies": {
 		"dom-serializer": "^3.1.1",
