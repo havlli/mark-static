@@ -249,7 +249,8 @@ async function copySite(targetDir, project, config) {
 		}
 		const destination = path.join(targetDir, defaultContentDir, dir, relative);
 		await fs.mkdir(path.dirname(destination), { recursive: true });
-		await fs.copyFile(absolute, destination);
+		if (apiPackage && !absolute) await fs.writeFile(destination, '');
+		else await fs.copyFile(absolute, destination);
 	}
 	if (roots.size) config.includeRoots = Object.fromEntries(roots);
 	else delete config.includeRoots;

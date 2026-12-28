@@ -383,7 +383,7 @@ export async function planImport(
 			'Use --generated-docs <directory> to fill template markers from matching generated Markdown.'
 		);
 	const apiRepairs = [];
-	const referencedPackages = new Set();
+	const referencedPackages = compiled.apiPackages;
 	for (const { source, apiReferences } of compiled.pages.values()) {
 		for (const { target, via, missing, unsupported } of apiReferences) {
 			if (!via) continue;
@@ -408,7 +408,7 @@ export async function planImport(
 	}
 	if (referencedPackages.size)
 		notes.add(
-			'Review Python signatures and docstrings before publishing. Static references follow unambiguous chains of named and wildcard imports within a package. Use inherited_members: true for same-package bases or --generated-docs for external and runtime-generated APIs.'
+			'Review Python signatures and docstrings before publishing. Static references follow unambiguous chains of named and wildcard imports across detected local packages. Use inherited_members: true for local bases or --generated-docs for external and runtime-generated APIs.'
 		);
 	const { manifest, errors, warnings } = compiled;
 	if (compiled.repositoryImages.size)

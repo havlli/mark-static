@@ -3108,6 +3108,91 @@ test('Python import keeps namespace prefixes and finds packages in workspace pro
 	await runCli(['check'], { cwd: path.join(cwd, 'exported') });
 });
 
+test('Python cross-package import saves only required roots and ejects a portable reference', async (t) => {
+	const page = '# ::: sdk\n\n[Read][core.model.Session.read] [Alias][bridge.Client.read]';
+	const { cwd, run, inspect } = await importFixture(t, {
+		'copy/index.md': page,
+		'upstream/docs/index.md': page,
+		'upstream/pyproject.toml': '[project]',
+		'upstream/src/sdk/__init__.py': [
+			'from bridge import *',
+			'from _other import *',
+			'from ignored import hidden',
+			'__all__ = ["Client"]'
+		].join('\n'),
+		'upstream/bridge/__init__.py': 'from core.model import Session as Client',
+		'upstream/src/_other/__init__.py': '__all__ = []',
+		'upstream/packages/engine/pyproject.toml': '[project]',
+		'upstream/packages/engine/src/core/__init__.py': 'raise RuntimeError("Never imported")',
+		'upstream/packages/engine/src/core/model.py':
+			'class Session:\n    def read(self): """Read data."""',
+		'upstream/packages/engine/src/core/private.py': 'raise RuntimeError("Never copied")',
+		'upstream/src/ignored/__init__.py': 'def hidden(): pass'
+	});
+	await run('check', 'upstream/docs');
+	const plan = await inspect('copy', '--repository', 'upstream', '--write');
+	assert.deepEqual(plan.config.pythonPackages, {
+		sdk: '../upstream/src/sdk',
+		bridge: '../upstream/bridge',
+		core: '../upstream/packages/engine/src/core',
+		_other: '../upstream/src/_other'
+	});
+	assert.deepEqual([...plan.errors, ...plan.warnings, ...plan.contentIssues], []);
+	await run('check');
+	await run('eject', 'exported');
+	const exported = path.join(cwd, 'exported');
+	assert.deepEqual((await fs.readdir(path.join(exported, 'api-sources'))).sort(), [
+		'_other',
+		'bridge',
+		'core',
+		'sdk'
+	]);
+	assert.deepEqual(await fs.readdir(path.join(exported, 'api-sources/core')), ['model.py']);
+	assert.equal(await exists(path.join(exported, 'static/content/core')), false);
+	const generated = await fs.readFile(path.join(exported, 'src/lib/generated/content.js'), 'utf8');
+	assert.match(generated, /sdk\.Client\.read/);
+	assert.match(generated, /Read data/);
+	await fs.rename(path.join(cwd, 'upstream'), path.join(cwd, 'moved'));
+	await runCli(['check'], { cwd: exported });
+});
+
+test('Python cross-package imports retain the chain to an oversized module', async (t) => {
+	const { run, inspect } = await importFixture(t, {
+		'docs/index.md': '# ::: sdk.Client',
+		'pyproject.toml': '[project]',
+		'src/sdk/__init__.py': 'from bridge import Client',
+		'src/bridge/__init__.py': 'from core.generated import Client',
+		'src/core/__init__.py': '',
+		'src/core/generated.py': 'class Client: pass\n#' + 'x'.repeat(2 * 1024 * 1024)
+	});
+	const plan = await inspect('--write');
+	assert.deepEqual(plan.config.pythonPackages, {
+		sdk: '../src/sdk',
+		bridge: '../src/bridge',
+		core: '../src/core'
+	});
+	assert.equal(plan.contentIssues.find((i) => i.kind === 'api-limit').target, 'core.generated');
+	await assert.rejects(run('check'), /core\.generated \(2 MiB per Python file\)/);
+});
+
+test('Python cross-package imports keep competing optional implementations ambiguous after saving', async (t) => {
+	const { cwd, run, inspect } = await importFixture(t, {
+		'docs/index.md': '# ::: sdk',
+		'pyproject.toml': '[project]',
+		'src/sdk/__init__.py':
+			'def local(): pass\ntry: from backend import run\nexcept ImportError:\n    def run(): """Unexpected fallback."""',
+		'src/backend/__init__.py': 'def run(): """Unexpected primary."""'
+	});
+	const plan = await inspect('--write');
+	assert.deepEqual(plan.config.pythonPackages, { sdk: '../src/sdk', backend: '../src/backend' });
+	await run('eject', 'exported');
+	const exported = path.join(cwd, 'exported');
+	assert.deepEqual(await fs.readdir(path.join(exported, 'api-sources/backend')), ['.gitkeep']);
+	const generated = await fs.readFile(path.join(exported, 'src/lib/generated/content.js'), 'utf8');
+	assert.match(generated, /sdk\.local/);
+	assert.doesNotMatch(generated, /sdk\.run|Unexpected/);
+});
+
 test('Python namespace detection skips ambiguous, unmarked and nested checkout sources', async (t) => {
 	const { cwd, inspect } = await importFixture(t, {
 		'docs/index.md': [

@@ -142,8 +142,7 @@ function imports(node, read, owner, object, { conditional = false, guard, topLev
 		if (conditional) {
 			// A backport can supply the only local implementation. Never
 			// choose between two local modules or follow the external path.
-			if (guard?.external?.has(binding) && owner.isLocal(base)) {
-				guard.external.delete(binding);
+			if (owner.isLocal(base) && guard?.external?.(binding)) {
 				object.members.set(binding, { alias: [...base, original], guarded: true });
 			} else (object.shadowed ??= new Set()).add(binding);
 		} else {
@@ -156,7 +155,7 @@ function imports(node, read, owner, object, { conditional = false, guard, topLev
 			// of a computed export list like an unconditional import can.
 			const direct = topLevel && (!existing || (existing.direct && same));
 			guard?.names.add(binding);
-			if (!existing && guard?.external && !owner.isLocal(base)) guard.external.add(binding);
+			if (!existing) guard?.primary?.set(binding, base);
 			object.members.set(binding, { alias, direct, guarded: !!guard || !!existing?.guarded });
 		}
 	}
@@ -290,10 +289,21 @@ function guardedImports(item, read, owner, object) {
 		object.completeBindings = false;
 	} else if (simpleImportGuard(attempt)) {
 		const statements = attempt.handler.getChildren('Statement');
+		const primary = new Map();
 		guard = {
 			...attempt,
 			names: new Set(),
-			external: new Set(),
+			primary,
+			external(name) {
+				const source = primary.get(name);
+				if (!source) return false;
+				primary.delete(name);
+				if (!owner.isLocal(source)) return true;
+				// Even when neither branch is read, removing this root would
+				// make the fallback appear to be the only local implementation.
+				if (source[0] !== owner.path[0]) (object.guardPackages ??= new Set()).add(source[0]);
+				return false;
+			},
 			fallback: statements.length === 1 ? statements[0] : undefined
 		};
 	}
@@ -616,7 +626,7 @@ function knownStatement(node, read, object, guarded, item) {
 			const id = node.getChild('VariableName');
 			if (!id || !node.getChild('Body') || ['__getattr__', '__all__'].includes(read(id)))
 				return false;
-			if (guarded?.fallback?.from === node.from && guarded.external.has(read(id))) {
+			if (guarded?.fallback?.from === node.from && guarded.external(read(id))) {
 				guarded.definition = node;
 				return true;
 			}
@@ -1045,8 +1055,10 @@ export function pythonResolver(context, files) {
 			if (isPackage) value.directory = path.dirname(absolute);
 			pythonModules.set(key, value);
 		}
+		const module = pythonModules.get(key);
 		input.included = true;
-		return pythonModules.get(key);
+		input.guardPackages = module.guardPackages;
+		return module;
 	}
 
 	// Only read dependent export lists for member discovery or wildcard

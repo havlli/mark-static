@@ -989,7 +989,7 @@ export async function collectContentFiles(
 	externalIncludes
 ) {
 	const cache = createCache();
-	const { assets, repositoryImages, errors } = await compileDocs(
+	const { assets, repositoryImages, apiPackages, errors } = await compileDocs(
 		{ rootDir, contentDir, config, pluginRoot, includeDrafts: false },
 		cache
 	);
@@ -1046,6 +1046,13 @@ export async function collectContentFiles(
 				if (resolved?.file) files.set(resolved.output, resolved.file);
 			}
 		}
+	}
+	// A mapped optional dependency can rule out a fallback without its
+	// implementation being read. Preserve that boundary without copying code.
+	if (externalIncludes && apiPackages.size) {
+		for (const { apiPackage } of externalIncludes.values()) apiPackages.delete(apiPackage);
+		for (const apiPackage of apiPackages)
+			externalIncludes.set('python:' + apiPackage, { apiPackage, relative: '.gitkeep' });
 	}
 	return files;
 }
@@ -1154,6 +1161,7 @@ export async function compileDocs(options, cache) {
 	const unresolved = new Map();
 	const includePrefixes = new Set();
 	const companionFiles = new Set();
+	const apiPackages = new Set();
 	const repositoryFiles = new Set();
 	const missingRoots = new Map();
 	const imageAlts = fallbackImageAlts(options.config?.fallbackImageAlts);
@@ -1291,10 +1299,22 @@ export async function compileDocs(options, cache) {
 				if (!missingRoots.has(prefix)) missingRoots.set(prefix, new Set());
 				for (const file of paths) missingRoots.get(prefix).add(file);
 			}
-			for (const { prefix, absolute, repositoryFile, included } of result.includes.files.values()) {
+			const usesPython = apiLimits.size || result.apiReferences.some((ref) => ref.via === 'python');
+			for (const {
+				prefix,
+				absolute,
+				repositoryFile,
+				included,
+				apiPackage,
+				guardPackages
+			} of result.includes.files.values()) {
 				if (repositoryFile) repositoryFiles.add(repositoryFile);
 				if (prefix) includePrefixes.add(prefix);
 				if (prefix && included) companionFiles.add(absolute);
+				if (usesPython && included) {
+					if (apiPackage) apiPackages.add(apiPackage);
+					for (const name of guardPackages ?? []) apiPackages.add(name);
+				}
 			}
 			for (const issue of result.includes.errors) report('error', 'include', issue, source);
 			for (const issue of result.includes.warnings) report('linkWarning', 'include', issue, source);
@@ -1454,6 +1474,7 @@ export async function compileDocs(options, cache) {
 		includePrefixes,
 		repositoryFiles,
 		companionFiles,
+		apiPackages,
 		html,
 		redirects,
 		assets: context.assets,
