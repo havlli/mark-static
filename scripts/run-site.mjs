@@ -118,11 +118,12 @@ export async function runSite(command, args) {
 		printScaffold(await inspectScaffold(process.cwd()));
 	}
 	const project = await loadProject(values, positionals[0]);
-	const { content, root, config } = project;
+	const { content, root, config, autoRepair } = project;
 	const serveBuild = command === 'preview' && !values.legacy && !positionals.length;
 	if (project.detected && !serveBuild) {
 		const hints = [...project.detected.frameworks, config.site.repositoryUrl];
-		if (config.imageRoot) hints.push('imageRoot ' + config.imageRoot);
+		// Choose the root from actual image references on each live refresh.
+		delete config.imageRoot;
 		if (config.includeRoots)
 			hints.push('includeRoots ' + Object.values(config.includeRoots).join(', '));
 		if (config.pythonPackages)
@@ -142,14 +143,17 @@ export async function runSite(command, args) {
 		return;
 	}
 	if (command === 'check') {
-		const { compileDocs, assertValid } = await import('./compile-docs.mjs');
-		const { manifest, errors, warnings } = await compileDocs({
+		const { compileDocs, assertValid, repairReport } = await import('./compile-docs.mjs');
+		const { manifest, errors, warnings, repairs } = await compileDocs({
+			autoRepair,
 			rootDir: root,
 			staticRoot: project.standalone ? undefined : path.join(packageRoot, 'static'),
 			contentDir: content,
 			config,
 			includeDrafts: values['include-drafts']
 		});
+		const report = repairReport(repairs);
+		if (report) console.log(report);
 		if (errors.length || warnings.length) {
 			console.error(previewHint);
 			if (project.detected) console.error(importHint);
@@ -181,7 +185,7 @@ export async function runSite(command, args) {
 	const workspace = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), 'mark-static-app-')));
 	let server;
 	try {
-		await prepareApp(workspace, config);
+		await prepareApp(workspace, { ...config, autoRepair });
 		const watchTheme = await applyTheme(workspace, project);
 		process.env.MARK_STATIC_SOURCE = content;
 		process.env.MARK_STATIC_PROJECT = root;

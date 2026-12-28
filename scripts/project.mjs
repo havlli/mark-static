@@ -112,10 +112,18 @@ export async function loadProject(values, directory) {
 		!!useConfig &&
 		existsSync(path.join(root, 'scripts/generate-content.mjs')) &&
 		existsSync(path.join(root, 'src/routes'));
+	// A detached folder may have no checkout. Only consider companion
+	// directories inside the CLI project, never a sibling of the project.
+	const insideProject = content === root || content.startsWith(root + path.sep);
+	const autoRepair = detected && {
+		repositoryRoot: detected.repositoryRoot,
+		projectRoot: detected.projectRoot ?? (insideProject ? root : content)
+	};
 	return {
 		root,
 		content,
 		detected,
+		autoRepair,
 		configuredContent,
 		standalone,
 		themeDir: values['no-config'] ? null : path.join(root, 'theme'),
@@ -158,6 +166,10 @@ export async function copyApp(workspace) {
 		'static/favicon.png',
 		'static/.nojekyll',
 		'scripts/compile-docs.mjs',
+		'scripts/automatic-repairs.mjs',
+		'scripts/heading-repairs.mjs',
+		'scripts/historical-references.mjs',
+		'scripts/detect-import.mjs',
 		'scripts/content-paths.mjs',
 		'scripts/includes.mjs',
 		'scripts/pymdown-snippets.mjs',

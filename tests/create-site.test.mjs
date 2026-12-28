@@ -147,6 +147,7 @@ test('published package contains the scaffold CLI template payload', async () =>
 	assert.equal(files.has('scripts/create-site.mjs'), true);
 	assert.equal(files.has('scripts/deploy.mjs'), true);
 	assert.equal(files.has('scripts/import.mjs'), true);
+	assert.equal(files.has('scripts/automatic-repairs.mjs'), true);
 	assert.equal(files.has('scripts/import-repairs.mjs'), true);
 	assert.equal(files.has('scripts/url-prefixes.mjs'), true);
 	assert.equal(files.has('scripts/guide-links.mjs'), true);
@@ -550,9 +551,18 @@ test('import proposes validated portable settings and only creates a new file on
 	assert.deepEqual(plan.config.fallbackTitles, { '01.learn-more.md': 'Learn more' });
 	assert.deepEqual(plan.config.redirects, { '/old-start': 'index.md', '/welcome': 'index.md' });
 	assert.deepEqual(plan.config.fragmentAliases, { '01.learn-more.md#Install-': '#install' });
-	await assert.rejects(run('check'), /Image target not found/);
+	const checked = await run('check');
+	assert.match(
+		checked.stdout,
+		/Automatic repairs .*1 title .*2 repository links .*2 redirects .*1 heading mapping .*imageRoot ..\/website\/static/
+	);
+	assert.match(checked.stdout, /Checked 2/);
+	assert.deepEqual(await fs.readdir(cwd, { recursive: true }), before);
+	await assert.rejects(run('check', 'documentation', '--no-config'), /Image target not found/);
 	assert.match((await run('import', '--write')).stdout, /Created markstatic.config.js/);
-	assert.match((await run('check')).stdout, /Checked 2/);
+	const configured = await run('check');
+	assert.match(configured.stdout, /Checked 2/);
+	assert.doesNotMatch(configured.stdout, /Automatic repairs/);
 	const config = path.join(cwd, 'markstatic.config.js');
 	assert.match(await fs.readFile(config, 'utf8'), /^module.exports = /);
 	await fs.writeFile(config, 'throw new Error("should not run")');

@@ -1,15 +1,50 @@
 import path from 'node:path';
 import { angularAssets, relativeDir } from './detect-import.mjs';
-import { imageSource, isPublicPath, publicEntry, resolveImageRoot } from './content-paths.mjs';
+import {
+	absent,
+	imageSource,
+	isPublicPath,
+	publicEntry,
+	resolveImageRoot
+} from './content-paths.mjs';
+import { repairHeadings } from './heading-repairs.mjs';
 import { isRedirectPath } from './redirects.mjs';
 
-function imageRoots(content, local, images, source, projectRoot) {
+export function collectReferences(onPage) {
+	const evidence = {
+		pages: new Map(),
+		fragments: [],
+		missing: [],
+		images: [],
+		imageRepairs: [],
+		unresolvedLinks: []
+	};
+	const hooks = {
+		onImageRepair: (repair) => evidence.imageRepairs.push(repair),
+		onPage(page) {
+			evidence.pages.set(page.source, page);
+			onPage?.(page);
+		},
+		onMissing(resource) {
+			evidence.unresolvedLinks.push(resource);
+			if (resource.kind === 'repository') return;
+			if (resource.target) evidence.fragments.push(resource);
+			if (resource.key === 'href') evidence.missing.push(resource);
+			if (resource.key === 'src') evidence.images.push(resource);
+		}
+	};
+	return { evidence, hooks };
+}
+
+function imageRoots(content, images, source, projectRoot, watchFile) {
 	if (!images.size) return [];
+	const local = ['public', 'static'];
 	const inside = [...local, '.vuepress/public', '.vitepress/public'];
 	const candidates = new Set(inside);
 	function add(base, dir) {
 		const target = path.resolve(base, dir);
-		if (!projectRoot || !relativeDir(projectRoot, target).startsWith('../'))
+		const relative = projectRoot && relativeDir(projectRoot, target);
+		if (relative !== '..' && !relative?.startsWith('../'))
 			candidates.add(relativeDir(content, target));
 	}
 	if (source !== content) {
@@ -29,7 +64,16 @@ function imageRoots(content, local, images, source, projectRoot) {
 		} catch {
 			return false;
 		}
-		return [...images].some((file) => imageSource(content, root, file));
+		let found = false;
+		for (const file of images) {
+			if (!isPublicPath(file)) continue;
+			const image = imageSource(content, root, file);
+			if (image) found = true;
+			if (watchFile && !root.startsWith(content + path.sep) && (image || absent(root, file)))
+				watchFile(path.join(root, file));
+			if (found && !watchFile) break;
+		}
+		return found;
 	});
 	// Keep local assets ahead of sibling sites, just like unconfigured builds.
 	const preferred = matches.filter((dir) => local.includes(dir));
@@ -40,13 +84,25 @@ function imageRoots(content, local, images, source, projectRoot) {
 
 // Only suggest paths confirmed in this checkout. Never turn arbitrary missing
 // pages into external URLs, and never publish scripts or directory contents.
-function repositoryLink(root, repositoryPath, { file, absolute, url }) {
+function repositoryLink(root, repositoryPath, { file, absolute, url }, watchFile) {
 	if (!isPublicPath(file) || /\.mdx?$/i.test(file)) return;
 	const target = absolute ? file : path.posix.join(repositoryPath, file);
 	const entry = publicEntry(root, target);
-	if (entry?.isDirectory() && (absolute || url.split(/[?#]/, 1)[0].endsWith('/')))
-		return target + '/';
-	if (entry?.isFile() && /\.(?:html?|[cm]?[jt]sx?)$/i.test(file)) return target;
+	const directory = url.split(/[?#]/, 1)[0].endsWith('/');
+	const example = /\.(?:html?|[cm]?[jt]sx?)$/i.test(file);
+	if (watchFile && example && (entry?.isFile() || absent(root, target)))
+		watchFile(path.join(root, target));
+	// A site can mount a static demo under its documentation folder. Look
+	// for its index before treating /demo/ and ./demo/ as different examples.
+	if (absolute && directory) {
+		const local = path.posix.join(repositoryPath, file);
+		if (local !== target && publicEntry(root, local + '/index.html')?.isFile()) {
+			if (absent(root, target)) return local + '/';
+			return;
+		}
+	}
+	if (entry?.isDirectory() && (absolute || directory)) return target + '/';
+	if (entry?.isFile() && example) return target;
 }
 
 function addRedirects(redirects, source, redirectFrom, notes) {
@@ -64,39 +120,44 @@ function addRedirects(redirects, source, redirectFrom, notes) {
 
 // Only use published pages and unresolved references from the renderer.
 // The import guide handles any choices that need an author's confirmation.
-export function localRepairs(content, detected, compiled, notes) {
-	const { config, repositoryRoot, projectRoot, local } = detected;
+export function localRepairs(content, detected, compiled, notes, watchFile) {
+	const { config, repositoryRoot, projectRoot } = detected;
 	const settings = {};
 	const titles = new Map(),
 		links = new Map(),
 		redirects = new Map();
 
 	for (const { source, untitled, title, redirectFrom } of compiled.pages.values()) {
-		if (untitled && title.trim()) titles.set(source, title[0].toUpperCase() + title.slice(1));
+		if (untitled && title.trim()) titles.set(source, inferredTitle(title));
 		addRedirects(redirects, source, redirectFrom, notes);
 	}
 	// Absolute and relative references can share one config key. Require
 	// exactly one confirmed destination across all spellings.
-	if (repositoryRoot && config.site.repositoryPath) {
+	if (repositoryRoot && config.site?.repositoryPath) {
 		for (const [file, references] of Map.groupBy(compiled.missing, (item) => item.file)) {
 			const targets = new Set(
-				references.map((item) => repositoryLink(repositoryRoot, config.site.repositoryPath, item))
+				references.map((item) =>
+					repositoryLink(repositoryRoot, config.site.repositoryPath, item, watchFile)
+				)
 			);
-			targets.delete(undefined);
 			if (targets.size > 1)
 				notes.add(
 					'Conflicting repository destinations for ' + file + '. Review these links manually.'
 				);
-			else if (targets.size === 1) links.set(file, targets.values().next().value);
+			else if (!targets.has(undefined)) links.set(file, targets.values().next().value);
 		}
 	}
 	const images = new Set(
-		compiled.images.filter(({ absolute }) => absolute).map(({ asset }) => asset)
+		compiled.images
+			.filter(
+				({ absolute, asset }) => absolute && /\.(?:avif|gif|jpe?g|png|svg|webp)$/i.test(asset)
+			)
+			.map(({ asset }) => asset)
 	);
 	// A full path in a detected image root takes priority over a shorter
 	// match. Recheck with the selected root before reporting any recoveries.
 	for (const { asset } of compiled.imageRepairs) images.add(asset);
-	const roots = imageRoots(content, local, images, detected.source, projectRoot);
+	const roots = imageRoots(content, images, detected.source, projectRoot, watchFile);
 	if (roots.length === 1) settings.imageRoot = roots[0];
 	if (titles.size) settings.fallbackTitles = Object.fromEntries(titles);
 	if (links.size) settings.repositoryLinks = Object.fromEntries(links);
@@ -109,7 +170,63 @@ export function localRepairs(content, detected, compiled, notes) {
 		if (missingPaths.has(route) && isRedirectPath(route))
 			addRedirects(redirects, source, route, notes);
 	}
-	const legacy = [...redirects].filter(([, source]) => source);
+	const legacy = [...redirects].filter(([, source]) => source && !source.includes('#'));
 	if (legacy.length) settings.redirects = Object.fromEntries(legacy);
 	return { settings, roots, redirects };
+}
+
+export function inferredTitle(title) {
+	return title[0].toUpperCase() + title.slice(1);
+}
+
+// Re-evaluate the evidence on every refresh. Never persist inferred paths in
+// the project's config or let a stale alias shadow a newly created heading.
+export function resolveWithRepairs(options, content, resolve, titles) {
+	const { config = {}, autoRepair, watchImage } = options;
+	const settings = {};
+	function check() {
+		const { hooks, evidence } = collectReferences();
+		const diagnostics = [];
+		const assets = options.sourceAssets && new Map();
+		const result = resolve({
+			...options,
+			...hooks,
+			config: { ...config, ...settings },
+			sourceAssets: assets,
+			onDiagnostic: options.onDiagnostic && ((issue) => diagnostics.push(issue))
+		});
+		return { evidence, result, diagnostics, assets };
+	}
+	let pass = check();
+	const detected = { ...autoRepair, config, source: content };
+	const local = localRepairs(content, detected, pass.evidence, new Set(), watchImage);
+	Object.assign(settings, local.settings);
+	if (Object.keys(settings).length) {
+		try {
+			pass = check();
+		} catch (error) {
+			if (!settings.redirects || !error.message.startsWith('Redirect conflicts')) throw error;
+			delete settings.redirects;
+			pass = check();
+		}
+	}
+	const headings = repairHeadings(content, pass.evidence);
+	if (headings.length) {
+		settings.fragmentAliases = Object.fromEntries(headings.map(({ from, to }) => [from, to]));
+		pass = check();
+	}
+	if (settings.redirects) {
+		for (const route of Object.keys(settings.redirects)) {
+			if (!pass.result.redirects.has(route)) delete settings.redirects[route];
+		}
+		if (!Object.keys(settings.redirects).length) delete settings.redirects;
+	}
+	if (titles.size) settings.fallbackTitles = Object.fromEntries(titles);
+	// Only the final destinations and remaining diagnostics belong to callers.
+	for (const issue of pass.diagnostics) options.onDiagnostic(issue);
+	if (pass.assets) for (const [file, source] of pass.assets) options.sourceAssets.set(file, source);
+	if (options.onMissing) pass.evidence.unresolvedLinks.forEach(options.onMissing);
+	if (options.onImageRepair) pass.evidence.imageRepairs.forEach(options.onImageRepair);
+	if (options.onPage) pass.evidence.pages.forEach(options.onPage);
+	return { ...pass.result, repairs: settings };
 }

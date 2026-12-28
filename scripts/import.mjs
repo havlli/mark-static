@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { compileDocs } from './compile-docs.mjs';
 import { commonJSConfig, defaultDirectory, detectImport, relativeDir } from './detect-import.mjs';
-import { localRepairs } from './automatic-repairs.mjs';
+import { collectReferences, localRepairs } from './automatic-repairs.mjs';
 import { suggestExternalLinks } from './external-link-suggestions.mjs';
 import { planGeneratedDocs } from './generated-docs.mjs';
 import { count, guideLinks, line, printLinkReport, replayFlags } from './guide-links.mjs';
@@ -37,41 +37,14 @@ const filename = 'markstatic.config.js';
 // Keep only the unresolved links from the latest pass. A redirect or a
 // repository mapping discovered on the first pass may already fix a link.
 async function validateImport(options) {
-	const missing = [];
-	const pages = new Map();
-	const fragments = [];
-	const images = [];
-	const imageRepairs = [];
-	const unresolvedLinks = [];
+	const { evidence, hooks } = collectReferences(options.onPage);
 	const diagnostics = [];
 	const compiled = await compileDocs({
 		...options,
-		onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
-		onImageRepair: (repair) => imageRepairs.push(repair),
-		onPage(page) {
-			pages.set(page.source, page);
-			options.onPage?.(page);
-		},
-		onMissing(resource) {
-			unresolvedLinks.push(resource);
-			if (resource.kind === 'repository') return;
-			if (resource.target) fragments.push(resource);
-			if (resource.key === 'href') missing.push(resource);
-			if (resource.key === 'src') images.push(resource);
-		}
+		...hooks,
+		onDiagnostic: (diagnostic) => diagnostics.push(diagnostic)
 	});
-	const prefixes = suggestUrlPrefixes(missing);
-	return {
-		...compiled,
-		missing,
-		pages,
-		fragments,
-		images,
-		imageRepairs,
-		diagnostics,
-		unresolvedLinks,
-		prefixes
-	};
+	return { ...compiled, ...evidence, diagnostics, prefixes: suggestUrlPrefixes(evidence.missing) };
 }
 
 export async function planImport(

@@ -121,6 +121,79 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 	);
 	const cli = path.join(packageDir, 'scripts/create-site.mjs');
 	await t.test(
+		'repairs unconfigured docs in live preview and strict production builds',
+		async () => {
+			const cwd = path.join(fixture, 'automatic repairs');
+			const home =
+				'# Manual\n\n[client.send()](api.md?mode=x#send) [Old](/previous) ![Chart](/chart.png) [Demo](/example/demo.html)';
+			const api =
+				'---\nredirect_from: /previous\n---\nClient\n\n## client.send(body: string) {#send-body}';
+			const files = {
+				'.git/config': '[remote "origin"]\nurl = https://github.com/acme/manual.git',
+				'docs/index.md': home,
+				'docs/api.md': api,
+				'website/static/chart.png': 'chart',
+				'website/static/unused.png': 'unreferenced',
+				'example/demo.html': 'example'
+			};
+			for (const [file, text] of Object.entries(files)) {
+				await fs.mkdir(path.dirname(path.join(cwd, file)), { recursive: true });
+				await fs.writeFile(path.join(cwd, file), text);
+			}
+			const page = path.join(cwd, 'docs/api.md');
+			const chart = path.join(cwd, 'website/static/chart.png');
+			const demo = 'https://github.com/acme/manual/blob/HEAD/example/demo.html';
+			await withServer(cli, cwd, ['preview', 'docs'], async (request, waitFor, logs) => {
+				const start = await (await request('/')).text();
+				assert.ok(start.includes('href="/content/api?mode=x#send-body"'), logs());
+				assert.ok(start.includes(demo));
+				assert.doesNotMatch(start, /data-ms-unresolved|Unresolved links and images/);
+				assert.match(logs(), /Automatic repairs/);
+				assert.match(
+					await (await request('/previous')).text(),
+					/rel="canonical" href="\/content\/api"/
+				);
+				assert.equal(await (await request('/content/chart.png')).text(), 'chart');
+				await fs.writeFile(chart, 'edited');
+				await waitFor('/content/chart.png', 'edited');
+				await fs.writeFile(chart, 'chart');
+				await fs.writeFile(page, '# API');
+				await waitFor('/', 'data-ms-unresolved="link"');
+				await fs.writeFile(page, api);
+				const fixed = await waitFor('/', 'href="/content/api?mode=x#send-body"');
+				assert.doesNotMatch(fixed, /data-ms-unresolved/);
+			});
+			const { stdout } = await runNode([cli, 'build', 'docs', '--strict', '--base', '/manual'], {
+				cwd
+			});
+			assert.match(stdout, /Automatic repairs/);
+			const output = path.join(cwd, 'build');
+			const read = (file) => fs.readFile(path.join(output, file), 'utf8');
+			const built = await read('index.html');
+			assert.ok(built.includes('href="/manual/content/api?mode=x#send-body"'));
+			assert.ok(built.includes('href="/manual/content/api">Old'));
+			assert.ok(built.includes(demo));
+			assert.ok(!built.includes(cwd));
+			assert.match(await read('previous.html'), /rel="canonical" href="\/manual\/content\/api"/);
+			assert.equal(await read('content/chart.png'), 'chart');
+			assert.equal(await exists(path.join(output, 'content/unused.png')), false);
+			assert.equal(await exists(path.join(output, 'example/demo.html')), false);
+			const search = (await fs.readdir(output)).find((file) =>
+				file.startsWith('mark-static-search-')
+			);
+			assert.match(await read(search), /send-body/);
+			assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+			for (const [file, text] of Object.entries(files))
+				assert.equal(await fs.readFile(path.join(cwd, file), 'utf8'), text);
+			await fs.appendFile(page, '\n\n[Missing](lost.md)');
+			await assert.rejects(
+				runNode([cli, 'build', 'docs'], { cwd }),
+				/link target not found: lost.md/
+			);
+			assert.equal(await read('index.html'), built);
+		}
+	);
+	await t.test(
 		'builds portable route and asset paths from mixed-case source directories',
 		async () => {
 			const cwd = path.join(fixture, 'mixed-case');

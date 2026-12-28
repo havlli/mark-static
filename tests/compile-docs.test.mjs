@@ -26,6 +26,141 @@ async function fixture(t, files) {
 	return { rootDir, contentDir: 'docs', basePath: '/manual', includeDrafts: false };
 }
 
+test('automatic repairs track changed targets without reparsing or rerendering unchanged pages', async (t) => {
+	const signature = '## client.send(body: string) {#send-body}';
+	const options = await fixture(t, {
+		'index.md': '# Manual\n\n[client.send()](api.md?mode=x#send)',
+		'api.md': 'Client\n\n' + signature,
+		'other.md': '# Unrelated'
+	});
+	const api = path.join(options.rootDir, 'docs/api.md');
+	const diagnostics = [];
+	const compile = createDocsCompiler({
+		...options,
+		autoRepair: { projectRoot: options.rootDir },
+		preview: true,
+		onDiagnostic: (issue) => diagnostics.push(issue)
+	});
+	const first = await compile();
+	assert.deepEqual(first.repairs, {
+		fallbackTitles: { 'api.md': 'Api' },
+		fragmentAliases: { 'api.md#send': '#send-body' }
+	});
+	assert.deepEqual(diagnostics, []);
+	assert.equal(first.manifest.pages.find((page) => page.route === '/content/api').title, 'Api');
+	assert.match(first.html.get('/'), /href="\/manual\/content\/api\?mode=x#send-body"/);
+	assert.deepEqual(first.stats, { parsed: 3, rendered: 3 });
+	const unchanged = await compile();
+	assert.deepEqual(unchanged.repairs, first.repairs);
+	assert.deepEqual(unchanged.stats, { parsed: 0, rendered: 0 });
+
+	await fs.writeFile(
+		api,
+		'# Client\n\n' + signature + '\n\n## client.send(data: number) {#number}'
+	);
+	const ambiguous = await compile([api]);
+	assert.deepEqual(ambiguous.repairs, {});
+	assert.deepEqual(ambiguous.stats, { parsed: 1, rendered: 2 });
+	assert.equal(ambiguous.errors.length, 1);
+	assert.equal(diagnostics.length, 1);
+	assert.match(ambiguous.html.get('/'), /data-ms-unresolved="link"/);
+	await fs.writeFile(api, '# Client\n\n' + signature + '\n\n## Send');
+	const restored = await compile([api]);
+	assert.deepEqual(restored.repairs, {});
+	assert.deepEqual(restored.errors, []);
+	assert.match(restored.html.get('/'), /href="\/manual\/content\/api\?mode=x#send"/);
+	assert.equal(restored.unresolved.size, 0);
+});
+
+test('automatic repairs leave ambiguous, protected and unconfirmed destinations unresolved', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Manual',
+			'[Guide](/guide) [Draft](/hidden) [Ambiguous](/many) [Typo](gude.md)',
+			'[One](/v3/guide) [Two](/v3/other) [Site](https://example.com/guide)',
+			'![Chart](/chart.png) ![Unsafe](/.hidden/../safe.png) ![Vector](/vector.svg)',
+			'[Demo](/example/demo.html) [Relative](example/demo.html) [Encoded](/example%2Ftest.html)'
+		].join('\n\n'),
+		'guide.md': '---\nredirect_from: /many\n---\n# Guide',
+		'other.md': '---\nredirect_from: [/guide, /many, /hidden]\n---\n# Other',
+		'hidden.md': '---\ndraft: true\nredirect_from: /v3/guide\n---\n# Hidden',
+		'../website/static/chart.png': 'one',
+		'../public/chart.png': 'two',
+		'../public/safe.png': 'three',
+		'../public/vector.svg': '<svg/>',
+		'../example/demo.html': 'demo',
+		'../example/test.html': 'test'
+	});
+	const result = await compileDocs({
+		...options,
+		config: { site: { repositoryPath: 'docs', repositoryUrl: 'https://github.com/acme/manual' } },
+		autoRepair: { projectRoot: options.rootDir, repositoryRoot: options.rootDir }
+	});
+	assert.deepEqual(result.repairs, {});
+	assert.match(result.html.get('/'), /href="\/manual\/content\/guide">Guide/);
+	assert.match(result.html.get('/'), /href="https:\/\/example.com\/guide"/);
+	assert.doesNotMatch(result.html.get('/'), /github\.com/);
+	assert.equal(result.errors.length, 11);
+	assert.equal(result.assets.size, 0);
+});
+
+test('automatic repairs use an indexed demo only while directory links agree', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Manual\n\n[Try](./demo/) [Clear](/demo/?text=)',
+		'demo/index.html': 'demo'
+	});
+	const compile = createDocsCompiler({
+		...options,
+		config: { site: { repositoryPath: 'docs', repositoryUrl: 'https://github.com/acme/manual' } },
+		autoRepair: { projectRoot: options.rootDir, repositoryRoot: options.rootDir }
+	});
+	const first = await compile();
+	assert.deepEqual(first.repairs.repositoryLinks, { demo: 'docs/demo/' });
+	assert.match(first.html.get('/'), /tree\/HEAD\/docs\/demo\?text="/);
+	assert.equal(first.assets.size, 0);
+	const other = path.join(options.rootDir, 'demo');
+	await fs.mkdir(other);
+	const conflict = await compile([other]);
+	assert.deepEqual(conflict.repairs, {});
+	assert.equal(conflict.errors.length, 2);
+});
+
+test('automatic image recovery rechecks local priority, ambiguity and protected paths', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Manual\n\n![Chart](/chart.png) ![Hidden](/.hidden/../chart.png) ![Linked](/link.png)',
+		'../website/static/chart.png': 'site',
+		'../website/static/link.png': 'unavailable',
+		'../public/unused.png': 'unused',
+		'public/other.png': 'other'
+	});
+	const { rootDir } = options;
+	const local = path.join(rootDir, 'docs/public/chart.png');
+	const other = path.join(rootDir, 'public/chart.png');
+	const watched = new Set();
+	await fs.symlink(local, path.join(rootDir, 'docs/link.png'));
+	const compile = createDocsCompiler({
+		...options,
+		autoRepair: { projectRoot: rootDir },
+		watchImage: (file) => watched.add(file)
+	});
+	const first = await compile();
+	assert.equal(first.repairs.imageRoot, '../website/static');
+	assert.equal(first.errors.length, 2);
+	assert.deepEqual([...first.assets.keys()], ['chart.png']);
+	assert.ok(watched.has(other));
+	assert.ok(!watched.has(path.join(rootDir, 'website/static/link.png')));
+	await fs.writeFile(other, 'conflict');
+	const ambiguous = await compile([other]);
+	assert.equal(ambiguous.repairs.imageRoot, undefined);
+	assert.equal(ambiguous.errors.length, 3);
+	await fs.writeFile(local, 'local');
+	const preferred = await compile([local]);
+	assert.equal(preferred.repairs.imageRoot, 'public');
+	assert.equal(preferred.assets.get('chart.png'), local);
+	assert.equal(preferred.errors.length, 2);
+});
+
 test('public homepage pairs the example files with compiled articles and searchable pages', async () => {
 	const { files, searchIndex } = await loadExample();
 	const pages = new Map(files.map((file) => [file.route, file]));

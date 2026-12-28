@@ -240,6 +240,20 @@ function referenceTail(raw) {
 	if (isPublicPath(tail) && !/[%?#\p{Cc}\p{Bidi_Control}]/u.test(tail)) return tail;
 }
 
+// Do not let a normalized path opt into an inferred mapping. For example,
+// /private/../logo.png and /logo.png have the same normalized asset key.
+function canInfer(context, resource, heading = false) {
+	const { raw, file, asset } = resource;
+	if (!context.autoRepair || !raw || raw === '/') return true;
+	if (!referenceTail(raw.replace(/\/$/, ''))) return false;
+	// A heading's target page has already been resolved, including through
+	// directory-relative links such as ../advanced/transports#asgitransport.
+	if (heading) return true;
+	if (!isPublicPath(file)) return false;
+	if (isDraftPath(context, asset.replace(/\.mdx?$/i, ''))) return false;
+	return absent(context.contentRoot, asset) || !!publicEntry(context.contentRoot, asset);
+}
+
 // A copied site can retain its old deployment prefix in image URLs. Require
 // a unique path under the Markdown root, keeping at least one directory.
 function prefixedImage(context, source, url, { raw, file, asset }) {
@@ -276,7 +290,8 @@ function resolveAsset(context, source, url, key, resource) {
 	if (isAsset(staticRoot, file)) return { static: true };
 	if (key !== 'src') return;
 
-	const image = imageSource(contentRoot, imageRoot, asset);
+	const image =
+		imageRoot && canInfer(context, resource) && imageSource(contentRoot, imageRoot, asset);
 	if (image) return { output: asset, file: image };
 	const output = prefixedImage(context, source, url, resource);
 	if (!output) return;
@@ -745,19 +760,20 @@ function resolveLocalResource(
 				context.report('error', kind, message, source, target, hash);
 				return { reason: 'Invalid repair destination', severity: 'error', href: null };
 			}
-			context.onMissing?.({
-				source,
-				url,
-				file,
-				hash,
-				label,
-				kind,
-				severity,
-				canRepair,
-				...(heading
-					? { target, headings: context.prepared.get(target).headings }
-					: { key, asset, absolute, prefixMatches })
-			});
+			if (canInfer(context, resource, heading))
+				context.onMissing?.({
+					source,
+					url,
+					file,
+					hash,
+					label,
+					kind,
+					severity,
+					canRepair,
+					...(heading
+						? { target, headings: context.prepared.get(target).headings }
+						: { key, asset, absolute, prefixMatches })
+				});
 		}
 		const error = severity === 'error';
 		// Count the links that really lose their destination, after repairs.
@@ -784,7 +800,7 @@ function resolveLocalResource(
 		if (!hash) return destination + suffix;
 		const prepared = context.prepared.get(sourceOf(target));
 		let id = resolveFragment(prepared, hash);
-		if (!id) {
+		if (!id && canInfer(context, resource, true)) {
 			const alias = resolveAlias(context, page, target, sourceOf(target) + '#' + hash, suffix);
 			if (alias !== undefined) return alias;
 		}
@@ -824,7 +840,7 @@ function resolveLocalResource(
 		// A site-relative legacy URL may have the same spelling as a source
 		// folder. Keep explicit relative paths to existing sources intact.
 		const targets = raw && (absolute || !target) && context.redirects.get('/' + file);
-		if (targets) {
+		if (targets && canInfer(context, resource)) {
 			const match = targets.get(hash) ?? targets.get('');
 			if (match.id || targets.has(hash)) {
 				return (
@@ -852,7 +868,12 @@ function resolveLocalResource(
 			if (local) target ??= cleanPage(context, local, local, false);
 		}
 		if (target) return pageLink(target);
-		if (/\.mdx?$/i.test(asset) && !asset.startsWith('../') && !isPublicFile(contentRoot, asset)) {
+		if (
+			/\.mdx?$/i.test(asset) &&
+			!asset.startsWith('../') &&
+			!isPublicFile(contentRoot, asset) &&
+			canInfer(context, resource)
+		) {
 			const alias = resolveAlias(context, page, null, asset + (hash ? '#' + hash : ''), suffix);
 			if (alias !== undefined) return alias;
 		}
@@ -885,7 +906,7 @@ function resolveLocalResource(
 		)
 			return external;
 		const mapped = context.repositoryLinks.get(file);
-		if (mapped && !/\.mdx?$/i.test(file)) {
+		if (mapped && !/\.mdx?$/i.test(file) && canInfer(context, resource)) {
 			if (context.repository) return repositoryLink(context.repository, mapped, suffix);
 			return issue(
 				'repository',
@@ -907,12 +928,12 @@ function resolveLocalResource(
 			const match = shortPage(context, page, pathname, file);
 			if (match) return pageLink(match);
 			const repaired = context.linkRepairs.has(JSON.stringify([source, 'link', url]));
-			if (!repaired && absolute && (context.urlPrefixes.size || context.onMissing)) {
+			if (!repaired && absolute && (context.urlPrefixes.size || context.suggestPrefixes)) {
 				const path = prefixPath(context, raw, pathname, file, asset);
 				if (path) {
 					const mapped = context.urlPrefixes.size && mappedPage(context, path);
 					if (mapped) return pageLink(mapped);
-					if (context.onMissing) prefixMatches = matchingPrefixes(context, path, hash);
+					if (context.suggestPrefixes) prefixMatches = matchingPrefixes(context, path, hash);
 				}
 			}
 			const recovered = !repaired && missingLanding(context, raw, file, asset, absolute);
@@ -1083,8 +1104,17 @@ export async function compileDocs(options, cache) {
 	const documentsByRoute = new Map();
 	const prepared = new Map();
 	const draftPaths = new Set();
+	const titles = new Map();
+	const repair = options.autoRepair && (await import('./automatic-repairs.mjs'));
 	const manifest = await createContentManifest({
 		...options,
+		inferTitle:
+			repair &&
+			((source, title) => {
+				const fallback = repair.inferredTitle(title);
+				titles.set(source, fallback);
+				return fallback;
+			}),
 		routeDirectories,
 		draftPaths,
 		documentsByRoute,
@@ -1094,6 +1124,56 @@ export async function compileDocs(options, cache) {
 	});
 	if (cache) cache.rendered = prepared;
 	const contentRoot = path.resolve(options.rootDir, options.contentDir);
+	// Parse Markdown and run plugins once. A repair can change link resolution,
+	// so only render HTML and update the live cache after the last decision.
+	const resolve = (settings) =>
+		resolvePages(settings, {
+			manifest,
+			contentRoot,
+			routeDirectories,
+			documentsByRoute,
+			prepared,
+			draftPaths,
+			stats
+		});
+	const { renderings, ...compiled } = repair
+		? repair.resolveWithRepairs(options, contentRoot, resolve, titles)
+		: resolve(options);
+	const html = new Map();
+	for (const [route, { result, urls, alts, apiUrls }] of renderings) {
+		if (
+			!result.urls ||
+			urls.some((url, i) => url !== result.urls[i]) ||
+			apiUrls.some((url, i) => url !== result.apiUrls[i])
+		) {
+			// Cache HTML and link metadata, not a DOM for every page. Recreate
+			// an unchanged source's DOM only when a destination has changed.
+			const render =
+				result.render ??
+				(
+					await prepareMarkdown(
+						result.body,
+						(alias) => result.aliases.has(alias),
+						result.includes,
+						result.guideSymbols
+					)
+				).render;
+			result.html = render(urls, alts, apiUrls);
+			result.render = undefined;
+			result.urls = urls;
+			result.apiUrls = apiUrls;
+			stats.rendered++;
+		}
+
+		html.set(route, result.html);
+	}
+	return { ...compiled, html };
+}
+
+function resolvePages(
+	options,
+	{ manifest, contentRoot, routeDirectories, documentsByRoute, prepared, draftPaths, stats }
+) {
 	const errors = [],
 		warnings = [];
 	const contentIssues = new Map();
@@ -1131,6 +1211,7 @@ export async function compileDocs(options, cache) {
 	}
 	const context = {
 		...indexPages(manifest.pages, draftPaths, documentsByRoute),
+		autoRepair: options.autoRepair,
 		preview: options.preview,
 		draftPaths,
 		basePath: options.basePath || '',
@@ -1138,6 +1219,7 @@ export async function compileDocs(options, cache) {
 		imageRoot: resolveImageRoot(contentRoot, options.config?.imageRoot),
 		staticRoot: options.staticRoot ?? path.join(options.rootDir, 'static'),
 		onMissing: options.onMissing,
+		suggestPrefixes: options.onMissing && !options.autoRepair,
 		onImageRepair: options.onImageRepair,
 		watchImage: options.watchImage,
 		repository: repositoryBase(options.config?.site?.repositoryUrl),
@@ -1156,7 +1238,21 @@ export async function compileDocs(options, cache) {
 		record,
 		report
 	};
-	const redirects = planRedirects(options.config?.redirects, context, (page, hash) =>
+	let entries = options.config?.redirects;
+	if (options.autoRepair && entries) {
+		// Inferred redirects cannot claim a page's clean URL or expose a draft.
+		entries = Object.fromEntries(
+			Object.entries(entries).filter(([route]) => {
+				const file = route.slice(1);
+				return (
+					!context.sources.has(file) &&
+					absent(contentRoot, file) &&
+					cleanPage(context, file, file, true) === undefined
+				);
+			})
+		);
+	}
+	const redirects = planRedirects(entries, context, (page, hash) =>
 		resolveFragment(prepared.get(sourceOf(page)), hash)
 	);
 	context.redirects = new Map();
@@ -1164,7 +1260,7 @@ export async function compileDocs(options, cache) {
 		context.redirects.set(route, targets);
 		for (const file of files) context.redirects.set('/' + file, targets);
 	}
-	const html = new Map();
+	const renderings = new Map();
 	const apiDestination = apiDestinations(manifest.pages, prepared, context.basePath);
 	const unresolved = new Map();
 	const includePrefixes = new Set();
@@ -1433,30 +1529,7 @@ export async function compileDocs(options, cache) {
 			'unresolved API cross-reference',
 			'Publish a unique declaration in this edition or use an explicit Markdown link.'
 		);
-		if (
-			!result.urls ||
-			urls.some((url, i) => url !== result.urls[i]) ||
-			apiUrls.some((url, i) => url !== result.apiUrls[i])
-		) {
-			// Cache HTML and link metadata, not a DOM for every page. Recreate
-			// an unchanged source's DOM only when a destination has changed.
-			const render =
-				result.render ??
-				(
-					await prepareMarkdown(
-						result.body,
-						(alias) => result.aliases.has(alias),
-						result.includes,
-						result.guideSymbols
-					)
-				).render;
-			result.html = render(urls, alts, apiUrls);
-			result.render = undefined;
-			result.urls = urls;
-			result.apiUrls = apiUrls;
-			stats.rendered++;
-		}
-		html.set(page.route, result.html);
+		renderings.set(page.route, { result, urls, alts, apiUrls });
 	}
 	for (const [dir, paths] of missingRoots) {
 		const count = paths.size;
@@ -1483,7 +1556,7 @@ export async function compileDocs(options, cache) {
 		repositoryFiles,
 		companionFiles,
 		apiPackages,
-		html,
+		renderings,
 		redirects,
 		assets: context.assets,
 		repositoryImages: context.repositoryImages,
@@ -1492,6 +1565,26 @@ export async function compileDocs(options, cache) {
 		linkWarnings: [...linkWarnings],
 		stats
 	};
+}
+
+export function repairReport(repairs) {
+	if (!repairs) return '';
+	const parts = [];
+	for (const [key, label] of Object.entries({
+		fallbackTitles: 'title',
+		repositoryLinks: 'repository link',
+		redirects: 'redirect',
+		fragmentAliases: 'heading mapping'
+	})) {
+		const count = Object.keys(repairs[key] ?? {}).length;
+		if (count) parts.push(count + ' ' + label + (count === 1 ? '' : 's'));
+	}
+	if (repairs.imageRoot) parts.push('imageRoot ' + repairs.imageRoot);
+	return parts.length
+		? 'Automatic repairs · ' +
+				parts.join(' · ') +
+				' · Run mark-static import --json on this folder to review.'
+		: '';
 }
 
 export function assertValid(issues) {

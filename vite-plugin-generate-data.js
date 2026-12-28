@@ -6,6 +6,7 @@ import { clearTimeout, setTimeout } from 'node:timers';
 import {
 	assertValid,
 	createDocsCompiler,
+	repairReport,
 	resolveImageRoot,
 	sourceOf
 } from './scripts/compile-docs.mjs';
@@ -121,13 +122,18 @@ export default function dataGenerator(options) {
 	// A checkout may contain the build, dependencies and unrelated work.
 	// Watch individual companion files, including missing images, only.
 	const images = new Set();
-	const compile = createDocsCompiler({ ...options, watchImage: (file) => images.add(file) });
+	const compile = createDocsCompiler({
+		...options,
+		autoRepair: config.autoRepair,
+		watchImage: options.preview ? (file) => images.add(file) : undefined
+	});
 	let watcher;
 	let previous;
 	let searchFiles = new Set();
 	let modules;
 	let buildWarnings;
 	let lastReport = '';
+	let lastRepairs = '';
 	let legacyPages = new Map();
 	async function refresh(changed = []) {
 		images.clear();
@@ -140,9 +146,16 @@ export default function dataGenerator(options) {
 			warnings,
 			linkWarnings,
 			unresolved,
+			repairs,
 			contentIssues
 		} = await compile(changed);
 		if (images.size) watcher?.add([...images]);
+		const summary = repairReport(repairs);
+		if (summary !== lastRepairs) {
+			if (summary) console.log(summary);
+			else console.log('Live preview · No automatic repairs needed.');
+			lastRepairs = summary;
+		}
 		if (options.build) {
 			assertValid(config.strict ? [...errors, ...warnings] : errors);
 			buildWarnings = linkWarnings;

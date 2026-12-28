@@ -217,12 +217,24 @@ async function readNodeDescriptor(context, absolutePath, segment, fallbackOrder,
 	for (const symbol of document?.includes?.apiSymbols ?? []) context.apiSymbols.set(symbol, true);
 	// A site-wide HTML banner is a real H1, but reusing it for every navigation
 	// entry would hide the individual page names.
-	const title =
+	let title =
 		frontmatter.title ||
 		markdownTitle ||
 		(htmlTitle !== context.bannerTitle && htmlTitle) ||
 		document?.fallbackTitle ||
 		titleFromSegment(sourceSegment);
+	if (
+		context.inferTitle &&
+		document &&
+		!frontmatter.title &&
+		!markdownTitle &&
+		!htmlTitle &&
+		!document.fallbackTitle &&
+		title.trim()
+	) {
+		title = context.inferTitle(toPosixPath(path.relative(context.contentRoot, contentPath)), title);
+		document = { ...document, fallbackTitle: title };
+	}
 	const order = frontmatter.order ?? orderFromSegment(sourceSegment, fallbackOrder);
 	const segmentName = frontmatter.slug || sourceSegment;
 	// Preserve existing mixed-script URLs, but never discard the entire filename.
@@ -557,6 +569,7 @@ export async function createContentManifest(options = {}) {
 		generatedDocs: config.generatedDocs,
 		draftPaths: options.draftPaths,
 		fallbackTitles: normalizeFallbackTitles(config.fallbackTitles),
+		inferTitle: options.inferTitle,
 		fragmentAliases: config.fragmentAliases ?? {},
 		unicodeSlugs: Boolean(config.locales),
 		plugins: await loadPlugins(config.plugins, options.pluginRoot ?? projectRoot),
