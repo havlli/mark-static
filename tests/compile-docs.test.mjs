@@ -5260,6 +5260,27 @@ test('named re-export discovery respects visibility, guard conditions and select
 	assert.doesNotMatch(result.html.get('/content/chosen'), /lib.Read/);
 });
 
+test('named package exports follow the imported declaration when it shares a module name', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Guide\n\n[Public][viz.point] [Via][viz.shapes.point] [Source][viz.shapes.point.point]',
+		'api.md': '# ::: viz',
+		'viz/__init__.py':
+			'from .shapes import point\nfrom .compat import Adapter\n__all__ = ["point", "Adapter"]',
+		'viz/compat.py':
+			'if TYPE_CHECKING:\n    from .impl import Adapter\nelse:\n    class Adapter: pass',
+		'viz/impl.py': 'class Adapter: """Typed adapter."""',
+		'viz/shapes/__init__.py': 'from .point import point',
+		'viz/shapes/point.py': 'class point:\n    """A single point."""\n    def draw(self): pass'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	assert.equal(result.html.get('/').split('href="/manual/content/api#viz.point"').length, 4);
+	assert.match(result.html.get('/content/api'), /id="viz.point.draw"/);
+	assert.match(result.html.get('/content/api'), /Typed adapter/);
+	assert.match(JSON.stringify(result.manifest.searchIndex), /A single point/);
+});
+
 test('named imports behind a wildcard require the exact module and an unshadowed declaration', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '# ::: lib.Real\n\n## ::: lib.Missing\n\n## ::: lib.Replaced',

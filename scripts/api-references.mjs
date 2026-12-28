@@ -240,7 +240,7 @@ function signatureHtml(value, api) {
 
 function pythonHtml(
 	ref,
-	{ resolve, submodules, inferredNames, inferredMember, inheritedMembers },
+	{ resolve, submodules, inferredNames, listedMember, inheritedMembers },
 	{ wholePage, heading, budget, api }
 ) {
 	const { target, raw } = ref;
@@ -343,14 +343,17 @@ function pythonHtml(
 			const full = path + '.' + child;
 			const aliases = via.map((name) => name + '.' + child);
 			let member = value.members?.get(child) ?? inherited?.get(child);
-			// Inferred exports are bindings in this module. Probing a sibling
-			// file per name could hide the binding and exhaust the file budget.
-			if (inferred?.has(child) && !modules?.has(child)) {
-				const binding = inferredMember(value, child);
-				if (!binding) continue;
-				member = binding.member;
-				if (binding.via) aliases.push(...binding.via);
-			} else if (member?.alias || (!member && value.module))
+			// An import binds a declaration, even when a file has the same
+			// name. Only an explicit submodule request prefers the file.
+			if ((inferred?.has(child) || member?.alias) && !modules?.has(child)) {
+				const binding = listedMember(value, child);
+				if (!binding && inferred?.has(child)) continue;
+				member = binding?.member;
+				if (binding?.via) aliases.push(...binding.via);
+			}
+			// Explicit exports can also name optional or type-checking
+			// imports accepted by the direct symbol resolver.
+			if (member?.alias || (!member && value.module))
 				member = resolve([...value.module, child], aliases);
 			// A re-export can point back to an ancestor or into private source.
 			// Recurse only into a physical child of the current package.

@@ -951,12 +951,12 @@ export function pythonResolver(context, files) {
 			return inheritedAs ? { ...value, inheritedAs } : value;
 		}
 	}
-	function inferredMember(parent, name) {
+	function listedMember(parent, name) {
 		if (!parent.members.get(name)?.alias) return wildcardMember(parent, name);
 		const binding = exportedBinding(parent, name, 0);
 		// The renderer already records the public name itself.
 		if (binding) return { member: binding.member, via: binding.via.slice(1) };
 	}
 
-	return { resolve, submodules, inferredNames, inferredMember, inheritedMembers, limits };
+	return { resolve, submodules, inferredNames, listedMember, inheritedMembers, limits };
 }
