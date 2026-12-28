@@ -1326,16 +1326,19 @@ export async function compileDocs(options, cache) {
 		}
 		// Starting a section resets its descendants. Siblings still share a
 		// namespace even when there are deeper subheadings between them.
+		const apiHeadings = result.apiTargets.length && new Set(result.apiTargets.map(({ id }) => id));
 		for (const group of result.headingGroups) {
 			const siblings = [];
-			for (const { depth, title } of group) {
+			for (const { depth, title, id } of group) {
 				siblings.length = depth + 1;
 				const seen = (siblings[depth] ??= new Set());
-				// Qualified API names can differ only in case, e.g. request.url and request.URL.
+				// API members can differ only in case, even with an unqualified title.
 				const name = title.trim();
-				const key = /^[a-z_$][\w$]*(?:\.[a-z_$][\w$]*)+(?:\(\))?$/i.test(name)
-					? name
-					: name.toLowerCase();
+				const key =
+					(apiHeadings && apiHeadings.has(id)) ||
+					/^[a-z_$][\w$]*(?:\.[a-z_$][\w$]*)+(?:\(\))?$/i.test(name)
+						? name
+						: name.toLowerCase();
 				if (seen.has(key))
 					report(
 						'warning',

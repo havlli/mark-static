@@ -692,6 +692,17 @@ test('distinguishes case-sensitive API properties but warns for an exact duplica
 	assert.match(html.get('/'), /id="requesturl-2"/);
 });
 
+test('Python nested class and member headings retain case without masking duplicate prose', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Reference\n\n## ::: pkg.Job\n\n## Status\n\n## status',
+		'pkg/__init__.py': 'class Job:\n    class Status: pass\n    def status(self): pass'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual(result.warnings, ['index.md: duplicate level 2 heading: status']);
+	assert.match(result.html.get('/'), /id="pkg.Job.Status"/);
+	assert.match(result.html.get('/'), /id="pkg.Job.status"/);
+});
+
 test('editing one of 100 pages only parses and renders that page', async (t) => {
 	const files = Object.fromEntries(
 		Array.from({ length: 100 }, (_, i) => [
