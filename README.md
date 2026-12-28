@@ -6,25 +6,41 @@
 
 ## Preview an existing folder
 
-Use Node.js 22.17 or newer. From a project with a `docs` folder, run:
+Use Node.js 22.17 or newer. Run this command from a project with a `docs` folder.
 
 ```bash
 npx mark-static dev ./docs
 ```
 
-Open the local URL printed by the CLI. Edit a Markdown file to reload the preview. The CLI runs the packaged SvelteKit application in a temporary directory. It leaves the source folder and project files untouched. Stop the preview with Ctrl+C.
+Open the local URL printed by the CLI. Edit a Markdown file to reload the preview. The CLI runs SvelteKit in a temporary directory and leaves your project files untouched. Stop the preview with Ctrl+C.
 
-You can also run `npx mark-static preview ./docs` for the same live preview. Without a directory, `npx mark-static preview` serves the last production build.
+## Build a static site
 
-During development, the compiler caches Markdown and rendered pages in memory. An edit updates navigation and search, checks links against the new headings and routes, and reuses unchanged HTML. Changing a slug also updates pages linking to it. Only new or changed content assets need copying. Restarting the server or running a production build starts fresh.
+```bash
+npx mark-static build ./docs
+```
 
-### Preview with unresolved links
+Publish the resulting `build/` directory on a [static host](#deployment). Run `npx mark-static preview` to serve the last build locally. With a folder, `npx mark-static preview ./docs` starts a live preview just like `dev`.
 
-Start browsing before you finish the import. Missing local pages, files and headings keep their labels with a warning marker. Missing images show their alt text or file path. The preview skips requests to missing targets. Working links, images and search remain available.
+Both `dev` and `build` default to `./docs`. Pass `.` explicitly to use the current directory. This example builds a handbook for a GitHub Pages project at `/handbook`.
 
-Open **Unresolved links and images** above the article to see the affected source file, build errors and warnings. The panel is called **Content and link issues** when there are also incomplete articles, unavailable includes or unexpanded expressions. Select a link target to jump to its first occurrence, or follow a source filename to another affected page. Counts include repeated references. The report lists up to 20 link targets and 20 content issues on this page, plus the 10 other pages with the most issues. It disappears when you resolve the last issue.
+```bash
+npx mark-static build ./handbook --name "Team handbook" --base /handbook --out-dir public-docs
+```
 
-Run `npx mark-static check ./docs` for the complete validation report or `npx mark-static import ./docs --guide` to review suggested repairs. The markers only appear during live preview. Missing pages, files, images and cross-page headings still stop a production build. Use `build --strict` to fail on warnings too.
+- `--base` sets the deployment path. It defaults to `BASE_PATH`, then `site.basePath`, then the domain root.
+- `--out-dir` selects the output directory relative to the working directory. Use a new or empty directory. Later builds replace the generated directory, identified by `.mark-static-build`. Keep your own files elsewhere.
+- `dev --port 4000` changes the preview port. Use `--host` to choose a listening address.
+- Both commands support `--name` and `--include-drafts`. Only enable drafts when you intend to include their contents in the output.
+
+For repeatable builds, install the CLI as a development dependency, commit your lockfile and use the same build command in CI.
+
+```bash
+npm install --save-dev mark-static
+npx mark-static build
+```
+
+Run `npx mark-static check ./docs` to catch errors and warnings before building. The package supplies the application, search, styling and build tools. Update the dependency to upgrade the renderer. From this checkout you can run `node scripts/create-site.mjs dev ./docs` or `node scripts/create-site.mjs build ./docs` after `pnpm install`.
 
 ## Import existing documentation
 
@@ -50,6 +66,16 @@ npx mark-static build --strict
 ```
 
 Use `--static-mdx` during both review and writing to include MDX files as static Markdown. JSX components and framework-specific templates may need a trusted transform. For an existing config, run the read-only report and merge the settings you want by hand. Use `--json` for all diagnostics and `--dry-run` to explicitly request the default read-only behavior.
+
+### Preview with unresolved links
+
+Run `npx mark-static dev ./docs` to start browsing before you finish the import. Missing local pages, files and headings keep their labels with a warning marker. Missing images show their alt text or file path. The preview skips requests to missing targets. Working links, images and search remain available.
+
+Open **Unresolved links and images** above the article to see the affected source file, build errors and warnings. The panel is called **Content and link issues** when there are also incomplete articles, unavailable includes or unexpanded expressions. Select a link target to jump to its first occurrence, or follow a source filename to another affected page. Counts include repeated references. The report lists up to 20 link targets and 20 content issues on this page, plus the 10 other pages with the most issues. It disappears when you resolve the last issue.
+
+Run `npx mark-static check ./docs` for the complete validation report or `npx mark-static import ./docs --guide` to review suggested repairs. The markers only appear during live preview. Missing pages, files, images and cross-page headings still stop a production build. Use `build --strict` to fail on warnings too.
+
+During development, the compiler caches Markdown and rendered pages in memory. An edit updates navigation and search, checks links against the new headings and routes, and reuses unchanged HTML. Changing a slug also updates pages linking to it. Only new or changed content assets need copying. Restarting the server or running a production build starts fresh.
 
 ### Check content fidelity
 
@@ -282,34 +308,6 @@ npx mark-static import ./docs --verify-api https://docs.example.org --guide --wr
 `--verify-api` requests up to 32 distinct TypeDoc page paths on that origin without sending fragments or credentials. It follows same-origin changes to casing, trailing slashes and `.html`. It checks the symbol in the HTML title or first-level heading and looks for the exact, case-sensitive anchor. Pages that require JavaScript to render the symbol or anchor may remain unresolved.
 
 Confirmed entries in `externalLinkSuggestions` have `verified: true` and use the final URL. Verification leaves unconfirmed API links in the diagnostics. Keep `--verify-api` when repeating a selection by ID. Other HTTPS suggestions still need manual review, and `--accept-external-links` includes those too. Saved mappings work offline during checks and builds.
-
-## Build a static site
-
-```bash
-npx mark-static build ./docs
-```
-
-Publish the resulting `build/` directory on a static host. Both commands default to `./docs`. Pass `.` explicitly to use the current directory. For example, to deploy under a GitHub Pages project path:
-
-```bash
-npx mark-static build ./handbook --name "Team handbook" --base /handbook --out-dir public-docs
-```
-
-- `--base` sets the deployment path. It defaults to `BASE_PATH`, then `site.basePath`, then the domain root.
-- `--out-dir` selects the output directory relative to the working directory. Use a new or empty directory. Later builds replace the generated directory, identified by `.mark-static-build`. Keep your own files elsewhere.
-- `dev --port 4000` changes the preview port. Use `--host` to choose a listening address.
-- Both commands support `--name` and `--include-drafts`. Only enable drafts when you intend to include their contents in the output.
-
-For repeatable builds, install the CLI as a development dependency, commit your lockfile and use the same commands in CI:
-
-```bash
-npm install --save-dev mark-static
-npx mark-static build
-```
-
-The package supplies the application, search, styling and build tools. Update the dependency to upgrade the renderer. From this checkout you can run `node scripts/create-site.mjs dev ./docs` or `node scripts/create-site.mjs build ./docs` after `pnpm install`.
-
-Run `npx mark-static check` to validate the content and `npx mark-static preview` to serve the production build locally.
 
 ## Search the documentation
 
@@ -1035,6 +1033,8 @@ Development and builds use a live in-memory manifest. For the repository snapsho
 `pnpm check:generated` regenerates content data and fails if the committed generated manifest is stale.
 
 ## Deployment
+
+When pages and assets share a directory, the build uses the page route's casing for both. For example, `Guides/Install.md` and its image `Guides/Logo.svg` produce `content/guides/install.html` and `content/guides/Logo.svg`. This keeps links working on case-sensitive hosts. The source paths stay unchanged.
 
 Run `setup` from the repository root whenever you are ready to deploy. Preview the file first, then run the same command without `--dry-run` to write it.
 
