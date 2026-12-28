@@ -6007,6 +6007,78 @@ test('Python conditional discovery does not assume a platform, version or shadow
 	assert.doesNotMatch(result.html.get('/'), /class Thing/);
 });
 
+test('Python lazy module attributes link literal names to the returned local import', async (t) => {
+	const getter = [
+		'def __getattr__(key: str) -> object:',
+		'    """Load on demand."""',
+		'    if key == "Client":',
+		'        from .impl import Session as Local',
+		'        return Local',
+		'    elif key == "connect":',
+		'        from .tools import connect',
+		'        return connect',
+		'    raise AttributeError(key)'
+	].join('\n');
+	const files = {
+		'index.md':
+			'# Guide\n\n[Open][kit.Client.open] [Source][kit.impl.Session.open] [Connect][kit.connect]',
+		'api.md': '# ::: kit',
+		'kit/__init__.py': 'if TYPE_CHECKING:\n    from .tools import connect\n' + getter,
+		'kit/impl.py': 'class Session:\n    def open(self): """Open a device."""',
+		'kit/tools.py': 'def connect(): """Create a connection."""'
+	};
+	const result = await compileDocs(await fixture(t, files));
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	assert.equal(result.html.get('/').split('href="/manual/content/api#kit.Client.open"').length, 3);
+	assert.match(result.html.get('/content/api'), /id="kit.connect"/);
+	assert.doesNotMatch(result.html.get('/content/api'), /Local|__getattr__|AttributeError/);
+	assert.match(JSON.stringify(result.manifest.searchIndex), /Create a connection/);
+	files['index.md'] = '# ::: kit.Client';
+	files['kit/__init__.py'] = '__all__ = ["connect"]\n' + getter;
+	const selected = await compileDocs(await fixture(t, files));
+	assert.match(selected.html.get('/'), /Open a device/);
+	assert.match(selected.html.get('/content/api'), /id="kit.connect"/);
+	assert.doesNotMatch(selected.html.get('/content/api'), /kit.Client/);
+});
+
+test('Python lazy attribute discovery skips computed or ambiguous getters and foreign sources', async (t) => {
+	const getter =
+		'def __getattr__(key):\n    if key == "Client":\n        from .impl import Session\n        return Session';
+	const cases = {
+		call: getter + '()',
+		wrong: getter.replace('return Session', 'return Other'),
+		unrelated: getter.replace('if key', 'if something'),
+		dupe: getter + '\n' + getter,
+		conflict:
+			getter +
+			'\n    if key == "Client":\n        from .other import Client\n        return Client',
+		shadow: getter + '\nClient = factory()',
+		deleted: getter + '\ndel __getattr__',
+		foreign: getter.replace('.impl', 'outside'),
+		decorator: '@dynamic\n' + getter,
+		extra: getter.replace('return Session', 'update()\n        return Session'),
+		cycle: getter.replace('.impl import Session', ' . import Client as Session')
+	};
+	const files = {
+		'index.md':
+			'# Guide\n\n' +
+			Object.keys(cases)
+				.map((k) => '## ::: ' + k + '.Client')
+				.join('\n\n'),
+		'outside.py': 'class Session: pass'
+	};
+	for (const [k, s] of Object.entries(cases)) {
+		files[k + '/__init__.py'] = s;
+		files[k + '/impl.py'] = 'class Session: pass';
+		files[k + '/other.py'] = 'class Client: pass';
+	}
+	const result = await compileDocs(await fixture(t, files));
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		Object.keys(cases).map((k) => k + '.Client')
+	);
+});
+
 test('Python lazy import guards supply package names, source links and refreshed declarations', async (t) => {
 	const options = await fixture(t, {
 		'index.md':

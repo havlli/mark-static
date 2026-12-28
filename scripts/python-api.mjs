@@ -685,6 +685,65 @@ function knownBindings(item, read, object, guarded) {
 	return known;
 }
 
+// PEP 562 lets a module load an attribute on first access. Only follow
+// literal equality tests whose entire arm imports and returns one binding.
+function lazyAttributes(def, read, owner, object) {
+	const params = def.getChild('ParamList');
+	const key = params?.firstChild?.nextSibling;
+	if (
+		def.firstChild.name !== 'def' ||
+		key?.name !== 'VariableName' ||
+		params.getChildren('VariableName').length !== 1 ||
+		params.getChild('AssignOp') ||
+		object.stars ||
+		object.unknownStars ||
+		object.shadowed?.has('__getattr__')
+	)
+		return;
+	const statements = def.getChild('Body').getChildren('Statement');
+	if (statements[0]?.name === 'ExpressionStatement' && docstring(statements[0], read))
+		statements.shift();
+	if (statements.at(-1)?.name === 'RaiseStatement') statements.pop();
+	const aliases = new Map();
+	for (const item of statements) {
+		if (item.name !== 'IfStatement' || item.getChild('else') || invalidDeclaration(item)) return;
+		for (const body of item.getChildren('Body')) {
+			const test = body.prevSibling;
+			if (
+				test?.name !== 'BinaryExpression' ||
+				read(test.firstChild) !== read(key) ||
+				read(test.firstChild.nextSibling) !== '==' ||
+				test.lastChild.name !== 'String'
+			)
+				return;
+			const name = literal(read(test.lastChild));
+			if (!name || !identifier.test(name) || aliases.has(name) || aliases.size >= 2048) return;
+			const [source, result, extra] = body.getChildren('Statement');
+			if (
+				source?.name !== 'ImportStatement' ||
+				result?.name !== 'ReturnStatement' ||
+				extra ||
+				result.firstChild.nextSibling?.name !== 'VariableName' ||
+				result.firstChild.nextSibling.nextSibling ||
+				invalidDeclaration(result)
+			)
+				return;
+			const local = { members: new Map() };
+			imports(source, read, owner, local);
+			const alias = local.members.get(read(result.lastChild))?.alias;
+			if (!alias || local.members.size !== 1 || alias[0] !== owner[0]) return;
+			aliases.set(name, alias);
+		}
+	}
+	for (const [name, alias] of aliases) {
+		if (object.shadowed?.has(name)) continue;
+		const existing = object.members.get(name);
+		// A matching type-only import also supplies a runtime name here.
+		if (!existing || (!existing.direct && existing.alias?.join('.') === alias.join('.')))
+			object.members.set(name, { alias, guarded: true });
+	}
+}
+
 // A runtime branch may publish an earlier implementation as run = _run
 // alongside type-only overloads. Rename just the declaration in the header.
 function runtimeFunction(item, read, name, object) {
@@ -711,7 +770,7 @@ function declarations(node, read, depth, owner, branches) {
 	// Bound class descent by the same dotted-name limit as direct lookups.
 	if (depth >= maxSymbolParts) return object;
 	if (module) object.completeBindings = true;
-	let init, fallbacks, pending;
+	let init, fallbacks, pending, getter;
 	for (const { item, typeOnly } of statements(node, read, object, branches)) {
 		const members = typeOnly ? (fallbacks ??= new Map()) : object.members;
 		let guarded;
@@ -792,6 +851,11 @@ function declarations(node, read, depth, owner, branches) {
 		)
 			continue;
 		const member = { ...child, ...header };
+		if (module && name === '__getattr__')
+			getter =
+				item === def && def.name === 'FunctionDefinition' && !members.has(name)
+					? { def, member }
+					: undefined;
 		if (guarded?.definition)
 			(pending ??= new Map()).set(name, { imported: members.get(name), member });
 		else members.set(name, member);
@@ -804,6 +868,8 @@ function declarations(node, read, depth, owner, branches) {
 			!object.unknownStars
 		)
 			object.members.set(name, member);
+	if (getter && object.members.get('__getattr__') === getter.member)
+		lazyAttributes(getter.def, read, owner, object);
 	if (init) instanceAttributes(init, object, read);
 	for (const [name, member] of fallbacks ?? []) {
 		if (
