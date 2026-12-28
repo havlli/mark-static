@@ -176,8 +176,13 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		await fs.writeFile(path.join(pkg, '_secret.py'), 'class Secret: pass');
 		const utilities = path.join(pkg, 'utilities');
 		await fs.mkdir(utilities);
-		await fs.writeFile(path.join(utilities, '__init__.py'), 'from ._names import load as fetch');
+		await fs.writeFile(
+			path.join(utilities, '__init__.py'),
+			'from ._names import load as fetch\ntry: from ._backend import save as store\nexcept ImportError as error: store = get_placeholder_class(error)'
+		);
 		await fs.writeFile(path.join(utilities, '_names.py'), 'def load(): """Fetch a record."""');
+		const backend = path.join(utilities, '_backend.py');
+		await fs.writeFile(backend, 'def save(): """Store a record."""');
 		const bundle = path.join(pkg, 'bundle');
 		await fs.mkdir(bundle);
 		await fs.writeFile(
@@ -206,7 +211,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		await fs.writeFile(client, source);
 		await fs.writeFile(
 			path.join(cwd, 'docs/guide.md'),
-			'# Guide\n\n[Connect][handlers.python.connect] [Bridge][handlers.python._api.connect] [Region][handlers.python.client.Client.region] [Wait][handlers.python.client.Client.Options.timeout] [Describe][handlers.python.client.Client.Options.__repr__] [Close][handlers.python.client.Client.close]'
+			'# Guide\n\n[Connect][handlers.python.connect] [Bridge][handlers.python._api.connect] [Region][handlers.python.client.Client.region] [Wait][handlers.python.client.Client.Options.timeout] [Describe][handlers.python.client.Client.Options.__repr__] [Close][handlers.python.client.Client.close] [Store][handlers.python.utilities._backend.save]'
 		);
 		const plan = JSON.parse((await runNode([cli, 'import', '--write', '--json'], { cwd })).stdout);
 		assert.deepEqual(plan.config.pythonPackages, { handlers: '../src/handlers' });
@@ -216,6 +221,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		assert.match(home, /id="handlers\.python\.connect"/);
 		assert.match(home, /id="handlers\.python\.Adapter"/);
 		assert.match(home, /id="handlers\.python\.utilities\.fetch"/);
+		assert.match(home, /id="handlers\.python\.utilities\.store"/);
 		assert.match(home, /id="handlers\.python\.bundle\.read"/);
 		assert.match(home, /id="handlers\.python\.bundle\.local"/);
 		assert.match(home, /id="handlers\.python\.client\.Client"/);
@@ -235,6 +241,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		assert.ok(guide.includes(link));
 		assert.ok(guide.includes(nested));
 		assert.ok(guide.includes(special));
+		assert.ok(guide.includes('href="/#handlers.python.utilities.store"'));
 		const index = (await fs.readdir(path.join(cwd, 'build'))).find((f) =>
 			f.startsWith('mark-static-search')
 		);
@@ -242,6 +249,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		assert.match(search, /Connect to a handler/);
 		assert.match(search, /Adapter configuration/);
 		assert.match(search, /Fetch a record/);
+		assert.match(search, /Store a record/);
 		assert.match(search, /Read a record/);
 		assert.match(search, /Close the connection/);
 		assert.match(search, /Preferred service region/);
@@ -260,6 +268,9 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			await waitFor('/content/guide', special);
 			await waitFor('/content/guide', connect);
 			await waitFor('/content/guide', close);
+			await fs.writeFile(backend, 'def save(): """Store records offline."""');
+			const updatedBackend = await waitFor('/', 'Store records offline');
+			assert.doesNotMatch(updatedBackend, /Store a record\./);
 			await fs.writeFile(exportsFile, '__all__ = ["write"]\ndef write(): pass');
 			const updatedBundle = await waitFor('/', 'handlers.python.bundle.write');
 			assert.doesNotMatch(updatedBundle, /handlers\.python\.bundle\.read/);
