@@ -5779,6 +5779,106 @@ test('wildcards distinguish assignment targets from names used in expressions', 
 	assert.match(result.html.get('/content/selected'), /id="lib.Token"/);
 });
 
+test('Python lazy import guards supply package names, source links and refreshed declarations', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Guide\n\n[Open][kit.Client.open] [Source][kit._client.Session.open] [Connect][kit.connect]',
+		'api.md': '# ::: kit\n    options:\n        summary: true',
+		'kit/__init__.py': [
+			'from typing import TYPE_CHECKING',
+			'from ._lazy import install_lazy_importer as _install',
+			'if TYPE_CHECKING or not install_lazy_importer():',
+			'    from ._client import Session as Client, _private',
+			'    from ._tools import connect as connect',
+			'    from . import sub as sub',
+			'    from external import Ignored',
+			'    fix_package_names()',
+			'if (typing.TYPE_CHECKING or not _install()):',
+			'    from ._tools import finish'
+		].join('\n'),
+		'kit/_lazy.py': 'def install_lazy_importer(): raise RuntimeError("never called")',
+		'kit/_client.py':
+			'class Session:\n    def open(self): """Open a device."""\nclass _private: pass',
+		'kit/_tools.py': 'def connect(): pass\ndef finish(): pass',
+		'kit/sub.py': 'def hidden(): pass',
+		'external.py': 'class Ignored: pass'
+	});
+	const compile = createDocsCompiler(options);
+	const result = await compile();
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	const api = result.html.get('/content/api');
+	for (const symbol of ['Client', 'Client.open', 'connect', 'finish'])
+		assert.equal(api.split('id="kit.' + symbol + '"').length, 2, symbol);
+	assert.doesNotMatch(api, /never called|_private|Ignored|hidden|_install/);
+	assert.match(api, /href="#kit.Client"/);
+	assert.equal(result.html.get('/').split('href="/manual/content/api#kit.Client.open"').length, 3);
+	assert.match(JSON.stringify(result.manifest.searchIndex), /Open a device/);
+	const file = path.join(options.rootDir, 'docs/kit/_client.py');
+	await fs.writeFile(file, 'class Session:\n    def save(self): pass');
+	const changed = await compile([file]);
+	assert.match(changed.html.get('/content/api'), /id="kit.Client.save"/);
+	assert.equal(changed.contentIssues.filter((i) => i.kind === 'api-cross-reference').length, 2);
+	assert.deepEqual(changed.html, (await compileDocs(options)).html);
+});
+
+test('Python lazy imports respect selection and follow intermediate wildcard and named aliases', async (t) => {
+	const guard =
+		'if TYPE_CHECKING or not _install_lazy_importer():\n    from .source import Client as Driver, skip';
+	const files = {
+		'index.md': '# Guide\n\n[Client][pkg.source.Client] [Driver][pkg.bridge.Driver]',
+		'api.md': '# ::: pkg',
+		'pkg/__init__.py': 'from .bridge import *',
+		'pkg/bridge.py': guard + '\n__all__ = ["Driver"]',
+		'pkg/source.py': 'class Client: """Driver API."""\ndef skip(): pass'
+	};
+	const result = await compileDocs(await fixture(t, files));
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	assert.equal(result.html.get('/').split('href="/manual/content/api#pkg.Driver"').length, 3);
+	assert.doesNotMatch(result.html.get('/content/api'), /skip/);
+	files['index.md'] = '# ::: pkg.Driver';
+	files['api.md'] = '# ::: pkg.bridge\n    options:\n        members: [Driver]';
+	const direct = await compileDocs(await fixture(t, files));
+	assert.deepEqual([...direct.errors, ...direct.warnings], []);
+	assert.match(direct.html.get('/'), /Driver API/);
+	assert.match(direct.html.get('/content/api'), /Driver API/);
+});
+
+test('Python lazy discovery rejects unrelated guards, competing names and unknown imports', async (t) => {
+	const cases = {
+		plain: 'if enabled:',
+		other: 'if TYPE_CHECKING or not enabled():',
+		mixed: 'if TYPE_CHECKING and not install_lazy_importer():',
+		args: 'if TYPE_CHECKING or not install_lazy_importer(exec(source)):',
+		positive: 'if TYPE_CHECKING or install_lazy_importer():',
+		secondary: 'else:\n    from .rival import Thing',
+		shadow: 'Thing = replacement()',
+		unsafe: '    globals().update(values)',
+		alternative: '    from .rival import Thing',
+		deleted: 'del Thing',
+		star: '    from .rival import *',
+		unavailable: ''
+	};
+	const files = {
+		'index.md':
+			'# API\n\n' +
+			Object.keys(cases)
+				.map((k) => '## ::: ' + k + '.Thing')
+				.join('\n\n')
+	};
+	for (const [k, s] of Object.entries(cases)) {
+		const guard = s.startsWith('if ') ? s : 'if TYPE_CHECKING or not install_lazy_importer():';
+		files[k + '/__init__.py'] = guard + '\n    from .impl import Thing\n' + (s === guard ? '' : s);
+		if (k !== 'unavailable') files[k + '/impl.py'] = 'class Thing: pass';
+		files[k + '/rival.py'] = 'class Thing: pass';
+	}
+	const result = await compileDocs(await fixture(t, files));
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		Object.keys(cases).map((k) => k + '.Thing')
+	);
+	assert.doesNotMatch(result.html.get('/'), /class Thing/);
+});
+
 test('package listings discover local optional imports and retain public and defining paths', async (t) => {
 	const options = await fixture(t, {
 		'index.md':
