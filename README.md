@@ -61,6 +61,7 @@ An article can have valid links and still be missing its examples or instruction
 | `page-fallback`       | The link still opens the page but lost its section. Check the original fragment.                                                           |
 | `unavailable-include` | An example or included file could not be expanded. Check the path, selector and trusted `includeRoots`.                                    |
 | `api-reference`       | A symbol, selected member or literal Python export is missing. Check the package version or supply generated Markdown.                     |
+| `api-limit`           | Check the reported limit. Split large references across pages or supply generated Markdown for an oversized Python file.                   |
 | `api-cross-reference` | A guide or docstring names a local API without a unique published target. Check the name, member selection and edition.                    |
 | `api-directive`       | An API directive is visible in the rendered article. Move it out of raw HTML or put literal examples in code.                              |
 | `api-fence`           | A source example may have swallowed a directive. Check for a missing closing fence.                                                        |
@@ -175,6 +176,8 @@ For mkdocstrings blocks such as `::: acme.Client` or `## ::: acme.Client`, run `
 Use one to six leading hashes to set the API heading level. For example, `## ::: acme` renders the package at level two and its public declarations at level three. The hashes take precedence over `heading_level`. Indent the options by four spaces as usual.
 
 The compiler reads local Python declarations without running Python or installing the documented package. It extracts signatures, docstrings, declared members and named re-exports within a package. Qualified names such as `#acme.Client.connect` work as fragment targets. See [Python API directives](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#python-api-directives) for member selection and limits.
+
+Generated Python modules up to 2 MiB each work automatically. Each article can read up to 8 MiB of Python source. API markup and ordinary file includes have separate limits. If import reports `api-limit`, see [Large Python references](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#large-python-references).
 
 Keep public names such as `::: yaml.SafeLoader` even when a package re-exports classes through several modules. Mark Static follows named imports, aliases and `from … import *` within the package. It respects literal `__all__` lists and tuples. When a module omits `__all__`, a directive such as `::: yaml` automatically includes public wildcard exports that resolve to one declaration. Several paths to that declaration can share an anchor. An unrelated assignment such as `defaults = load_settings()` only reserves `defaults`. Use `members: [SafeLoader]` to limit the listing. If different declarations compete for a name, use its defining path such as `::: yaml.loader.SafeLoader`. See [Wildcard re-exports](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#wildcard-re-exports).
 

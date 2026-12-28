@@ -293,15 +293,33 @@ By default a package page shows its declared members. With `show_submodules: tru
 
 Use `members: [client]` to select just that child, `filters: ["!^legacy"]` to skip names starting with `legacy`, or `members: false` to omit all children. Each submodule uses its own declarations and literal exports. Review missing exports and ambiguous names in `contentIssues`.
 
-The compiler reads UTF-8 Python files up to 1 MiB each and 8 MiB per article. It never imports Python packages. Docstrings support Markdown formatting. HTML stays escaped, ordinary URLs and images become labels, and include directives stay inert. Review signatures and docstrings before publishing.
+The compiler never imports Python packages. Docstrings support Markdown formatting. HTML stays escaped, ordinary URLs and images become labels, and include directives stay inert. Review signatures and docstrings before publishing.
 
 This is a static subset of mkdocstrings. External base classes, runtime-generated objects, custom handlers and template styling can require the original generator. Supply its rendered Markdown from the same release with `--generated-docs ./generated`. The importer checks relative paths and surrounding text. For a directive that fills an entire page, the generated page needs a heading naming the same symbol. A replacement needs visible text or code beyond its headings. Changing the directive's level or settings invalidates a saved match.
+
+### Large Python references
+
+Generated modules use the same directives as handwritten Python. The compiler reads UTF-8 files up to 2 MiB each and up to 8 MiB of Python source per article. Multiple references to the same file count once. Files rejected for size use none of the remaining allowance.
+
+One directive can render up to 2,048 declarations, including its root and nested members. All Python directives in an article share a limit of 6,291,456 UTF-16 code units of generated markup, including internal link markers. Ordinary file includes keep their own 1 MiB per file and 4 MiB per article limits.
+
+If a directive exceeds the rendering limit, the page keeps earlier completed blocks and shows an unavailable reference in its place. The compiler counts work already done, so later directives can also run out of space. Use `members` to narrow the selection or put groups of declarations on separate pages.
+
+```md
+## ::: acme.schema
+
+    options:
+        members: [Chart, Axis, Legend]
+```
+
+Selecting members still requires reading their source files. If a single source file exceeds 2 MiB, split the generated module upstream or supply rendered Markdown with `--generated-docs`.
 
 ### Review API coverage
 
 Check `contentIssues` in the import report and review the affected articles in preview.
 
 - `api-reference` identifies an unavailable symbol, selected member or declared export. The `missing` list in `apiRepairs` names missing members of a partially rendered block.
+- `api-limit` names the affected module or directive in `target` and the exceeded allowance in `limit`. Source limits are reported once per module on each page.
 - `api-cross-reference` identifies a guide or docstring link with no unique published declaration. Check the source article, qualified target and occurrence count. Make sure the destination is included by the directive's `members` and `filters` settings.
 - `api-option` flags settings the compiler could not apply. Use a boolean for `show_submodules` and a boolean or list of names for `inherited_members`. Check that the local base classes are available.
 - `api-directive` identifies unexpanded syntax in the rendered article. Put a directive on its own line outside raw HTML. Wrap literal examples in code.
