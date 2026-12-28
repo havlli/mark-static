@@ -18,6 +18,8 @@ const actions = {
 		'Check for stripped components or missing generated content. Add visible Markdown.',
 	'api-reference':
 		'Provide matching Python source with --repository or pythonPackages, or use --generated-docs with rendered Markdown.',
+	'api-limit':
+		'Select fewer members or split the reference across pages. For oversized source files, supply rendered Markdown with --generated-docs.',
 	'api-cross-reference':
 		'Check the qualified name, publish a unique declaration in this edition or use an explicit Markdown link in the guide.',
 	'api-option':

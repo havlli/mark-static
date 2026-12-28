@@ -407,6 +407,7 @@ export function fileIncludes(context, source, body) {
 		errors,
 		missingRoots,
 		apiSymbols,
+		apiLimits: python.limits,
 		repositoryRoot: repositoryIncludes?.root
 	};
 }

@@ -2826,6 +2826,34 @@ test('unavailable API references appear in guided import and block strict public
 	await assert.rejects(run('build', '--strict'), /unavailable API reference: package.Client/);
 });
 
+test('an oversized Python source keeps its detected package and reports the limit after import', async (t) => {
+	const { cwd, run, inspect } = await importFixture(t, {
+		'docs/index.md': '# ::: kit.Client',
+		'pyproject.toml': '[project]',
+		'src/kit/__init__.py': 'from .generated import Client',
+		'src/kit/generated.py': 'class Client: pass\n#' + 'x'.repeat(2 * 1024 * 1024)
+	});
+	const plan = await inspect();
+	assert.deepEqual(plan.config.pythonPackages, { kit: '../src/kit' });
+	assert.deepEqual(plan.apiRepairs, []);
+	assert.deepEqual(
+		plan.contentIssues.find((i) => i.kind === 'api-limit'),
+		{
+			source: 'index.md',
+			kind: 'api-limit',
+			target: 'kit.generated',
+			limit: '2 MiB per Python file',
+			occurrences: 1
+		}
+	);
+	assert.match(plan.issueGroups.find((i) => i.kind === 'api-limit').action, /--generated-docs/);
+	assert.match((await run('import', '--write')).stdout, /1 Python API limit/);
+	await assert.rejects(run('check'), /kit\.generated \(2 MiB per Python file\)/);
+	await assert.rejects(run('build', '--strict'), /Python API limit exceeded/);
+	await fs.writeFile(path.join(cwd, 'src/kit/generated.py'), 'class Client: pass');
+	await run('check');
+});
+
 test('when wildcards conflict, import and strict builds flag unpublished guide references', async (t) => {
 	const { cwd, run, inspect } = await importFixture(t, {
 		'docs/index.md': '# Guide\n\n[Read][kit.read] [Again][kit.read]',

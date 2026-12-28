@@ -6,6 +6,7 @@
 		'empty-article': 'Empty article after rendering',
 		'unavailable-include': 'Unavailable include',
 		'api-reference': 'Unavailable API reference',
+		'api-limit': 'Python API limit exceeded',
 		'api-cross-reference': 'Unresolved API cross-reference',
 		'api-option': 'Unsupported API option',
 		'api-directive': 'Unexpanded API directive',
@@ -67,11 +68,12 @@
 	{#if report.count}
 		<p class="mt-3 font-semibold"><bdi>{report.source}</bdi></p>
 		<ul class="mt-1 space-y-1">
-			{#each report.review as item (JSON.stringify([item.kind, item.target, item.option]))}
+			{#each report.review as item (JSON.stringify( [item.kind, item.target, item.option, item.limit] ))}
 				<li>
 					<span class="font-semibold">{labels[item.kind]}</span>
 					{#if item.option}<code>{item.option}</code> for{/if}
 					{#if item.target}<code><bdi>{item.target}</bdi></code>{/if}
+					{#if item.limit}({item.limit}){/if}
 					{#if item.occurrences > 1}<span>× {item.occurrences}</span>{/if}
 				</li>
 			{/each}

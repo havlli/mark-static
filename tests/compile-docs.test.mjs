@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -4486,6 +4487,7 @@ test('large Python wildcard sources stay searchable and refresh across the file 
 	assert.ok(
 		large.contentIssues.some((i) => i.kind === 'api-reference' && i.target === 'viz.Chart')
 	);
+	assert.match(large.warnings.join(), /viz\.schema \(2 MiB per Python file\)/);
 	await fs.writeFile(file, content);
 	const restored = await compile([file]);
 	assert.deepEqual(restored.html, first.html);
@@ -4518,6 +4520,13 @@ test('Python source bytes are charged once per article and rejected files leave 
 		assert.ok(home.includes('id="' + symbol + '"'), symbol);
 	assert.doesNotMatch(home, /id="(?:overflow|huge).Thing"/);
 	assert.match(result.html.get('/content/separate'), /id="overflow.Thing"/);
+	assert.deepEqual(
+		result.contentIssues.filter((i) => i.kind === 'api-limit').map((i) => [i.target, i.limit]),
+		[
+			['huge', '2 MiB per Python file'],
+			['overflow', '8 MiB of Python source per article']
+		]
+	);
 	assert.deepEqual(
 		result.contentIssues.filter((i) => i.kind === 'api-reference'),
 		[
@@ -4555,9 +4564,35 @@ test('large API expansions have a separate page budget from Markdown includes', 
 	const { sections } = result.manifest.searchIndex.find((page) => page.route === '/content/api');
 	assert.ok(sections.some((item) => item.id === 'kit.Last' && item.code.includes('Payload')));
 	assert.ok(!sections.some((item) => item.id === 'kit.Extra'));
-	assert.ok(
-		result.contentIssues.some((i) => i.kind === 'api-reference' && i.target === 'kit.Extra')
+	assert.deepEqual(
+		result.contentIssues.filter((i) => i.source === 'api.md'),
+		[
+			{
+				source: 'api.md',
+				kind: 'api-limit',
+				target: 'kit.Extra',
+				limit: '6,291,456 characters of API markup per article',
+				occurrences: 1
+			}
+		]
 	);
+	assert.match(result.warnings.join(), /Python API limit exceeded: kit\.Extra/);
+});
+
+test('a directive over the declaration limit publishes no partial symbols and leaves smaller blocks usable', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n[First][lib.Item0] [Small][lib.small]',
+		'api.md': '# API\n\n## ::: lib\n\n::: lib.small',
+		'lib.py':
+			Array.from({ length: 2048 }, (_, i) => 'class Item' + i + ': pass').join('\n') +
+			'\ndef small(): pass'
+	});
+	const result = await compileDocs(options);
+	assert.match(result.warnings.join(), /lib \(2,048 declarations per directive\)/);
+	assert.match(result.html.get('/'), /\[First\]\[lib.Item0\]/);
+	assert.match(result.html.get('/'), /href="\/manual\/content\/api#lib.small"/);
+	assert.doesNotMatch(result.html.get('/content/api'), /id="lib.Item/);
+	assert.match(result.html.get('/content/api'), /id="lib.small"/);
 });
 
 test('exhausting the existing 4 MiB snippet limit leaves the API allowance intact', async (t) => {

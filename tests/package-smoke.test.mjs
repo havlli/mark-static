@@ -243,8 +243,14 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			await waitFor('/content/guide', special);
 			await waitFor('/content/guide', connect);
 			await waitFor('/content/guide', close);
+			await fs.writeFile(impl, '#' + 'x'.repeat(2 * 1024 * 1024));
+			const oversized = await waitFor('/', 'Python API limit exceeded');
+			assert.match(oversized, /handlers\.python\._impl/);
+			assert.match(oversized, /2 MiB per Python file/);
+			assert.doesNotMatch(oversized, /Connect to a handler/);
 			await fs.writeFile(impl, 'def open_handler(): """Open a new handler."""');
-			await waitFor('/', 'Open a new handler');
+			const updatedHandler = await waitFor('/', 'Open a new handler');
+			assert.doesNotMatch(updatedHandler, /Python API limit exceeded/);
 			await fs.writeFile(base, 'class Base:\n    def reset(self): """Reset the connection."""');
 			await waitFor('/', 'Reset the connection');
 			const missing = await waitFor(

@@ -1084,8 +1084,8 @@ export async function compileDocs(options, cache) {
 	const errors = [],
 		warnings = [];
 	const contentIssues = new Map();
-	function record(source, kind, target, occurrences = 1, option) {
-		const key = JSON.stringify([source, kind, target, option]);
+	function record(source, kind, target, occurrences = 1, details) {
+		const key = JSON.stringify([source, kind, target, details]);
 		const previous = contentIssues.get(key);
 		if (previous) previous.occurrences += occurrences;
 		else
@@ -1093,7 +1093,7 @@ export async function compileDocs(options, cache) {
 				source,
 				kind,
 				...(target && { target }),
-				...(option && { option }),
+				...details,
 				occurrences
 			});
 	}
@@ -1215,13 +1215,23 @@ export async function compileDocs(options, cache) {
 		}
 		const unavailableApis = new Set();
 		const unsupportedOptions = new Set();
-		for (const { target, via, missing, unsupported } of result.apiReferences) {
+		const apiLimits = new Set();
+		function recordLimit(target, limit) {
+			record(source, 'api-limit', target, 1, { limit });
+			apiLimits.add(target + ' (' + limit + ')');
+		}
+		for (const [module, limit] of result.includes?.apiLimits ?? []) recordLimit(module, limit);
+		for (const { target, via, missing, unsupported, limit } of result.apiReferences) {
+			if (limit) {
+				recordLimit(target, limit);
+				continue;
+			}
 			for (const symbol of missing ?? (via ? [] : [target])) {
 				record(source, 'api-reference', symbol);
 				unavailableApis.add(symbol);
 			}
 			for (const option of unsupported ?? []) {
-				record(source, 'api-option', target, 1, option);
+				record(source, 'api-option', target, 1, { option });
 				unsupportedOptions.add(option + ' for ' + target);
 			}
 		}
@@ -1242,6 +1252,12 @@ export async function compileDocs(options, cache) {
 				source
 			);
 		}
+		apiWarning(
+			'api-limit',
+			apiLimits,
+			'Python API limit exceeded',
+			'Select fewer members, split the reference across pages or supply generated Markdown.'
+		);
 		apiWarning(
 			'api-reference',
 			unavailableApis,

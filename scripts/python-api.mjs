@@ -8,8 +8,9 @@ const identifier = /^[a-zA-Z_]\w*$/;
 const maxSymbolParts = 24;
 const maxReexports = 12;
 const maxHierarchy = 64;
-const maxModuleBytes = 2 * 1024 * 1024;
-const maxArticleBytes = 8 * 1024 * 1024;
+const MiB = 1024 * 1024;
+const maxModuleBytes = 2 * MiB;
+const maxArticleBytes = 8 * MiB;
 
 export function validPythonSymbol(parts) {
 	return (
@@ -666,6 +667,7 @@ export function pythonResolver(context, files) {
 		return new Set([...names].sort());
 	}
 	const seen = new Set();
+	const limits = new Map();
 	let bytes = 0;
 	function load(parts) {
 		const [name, ...rest] = parts;
@@ -691,9 +693,16 @@ export function pythonResolver(context, files) {
 		const input = files.get(absolute);
 		// Metadata and rendering share a reader. Charge each file once per
 		// article, even on a shared parse cache hit. A denied read costs nothing.
-		if (input.invalid || size > maxModuleBytes) return;
+		if (input.invalid) return;
 		if (!input.included) {
-			if (bytes + size > maxArticleBytes) return;
+			if (size > maxModuleBytes) {
+				limits.set(parts.join('.'), maxModuleBytes / MiB + ' MiB per Python file');
+				return;
+			}
+			if (bytes + size > maxArticleBytes) {
+				limits.set(parts.join('.'), maxArticleBytes / MiB + ' MiB of Python source per article');
+				return;
+			}
 			bytes += size;
 		}
 		const key = absolute + '\0' + parts.join('.');
@@ -919,5 +928,5 @@ export function pythonResolver(context, files) {
 			return inheritedAs ? { ...value, inheritedAs } : value;
 		}
 	}
-	return { resolve, submodules, wildcardNames, wildcardMember, inheritedMembers };
+	return { resolve, submodules, wildcardNames, wildcardMember, inheritedMembers, limits };
 }

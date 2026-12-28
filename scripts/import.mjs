@@ -398,6 +398,10 @@ export async function planImport(
 		}
 	}
 	if (config.pythonPackages) {
+		// Keep the detected root even when the only directive exceeded a
+		// limit. A saved import should report the same cause as the preview.
+		for (const { kind, target } of compiled.contentIssues)
+			if (kind === 'api-limit') referencedPackages.add(target.split('.')[0]);
 		for (const name of Object.keys(config.pythonPackages))
 			if (!referencedPackages.has(name)) delete config.pythonPackages[name];
 		if (!Object.keys(config.pythonPackages).length) delete config.pythonPackages;
@@ -445,6 +449,7 @@ function printContentIssues(issues) {
 		'unavailable-include': 'unavailable include',
 		'empty-article': 'empty article',
 		'api-reference': 'unavailable API reference',
+		'api-limit': 'Python API limit',
 		'api-cross-reference': 'unresolved API cross-reference',
 		'api-option': 'unsupported API option',
 		'api-directive': 'unexpanded API directive',
