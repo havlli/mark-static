@@ -120,11 +120,11 @@ function imports(node, read, owner, object, { conditional = false, guard, topLev
 		.slice(4, keyword.from - node.from)
 		.replace(/[ \t]+/g, '');
 	const [, dots, rest] = /^(\.*)([\w.]*)$/.exec(source) ?? [];
-	if ((!dots && !rest) || dots.length > owner.length) {
+	if ((!dots && !rest) || dots.length > owner.path.length) {
 		object.unknownStars = true;
 		return;
 	}
-	const base = dots ? owner.slice(0, owner.length - dots.length + 1) : [];
+	const base = dots ? owner.path.slice(0, owner.path.length - dots.length + 1) : [];
 	if (rest) base.push(...rest.split('.'));
 	if (keyword.nextSibling?.name === '*') {
 		if (conditional) (object.conditionalStars ??= new Map()).set(base.join('.'), base);
@@ -142,7 +142,7 @@ function imports(node, read, owner, object, { conditional = false, guard, topLev
 		if (conditional) {
 			// A backport can supply the only local implementation. Never
 			// choose between two local modules or follow the external path.
-			if (base[0] === owner[0] && guard?.external?.has(binding)) {
+			if (guard?.external?.has(binding) && owner.isLocal(base)) {
 				guard.external.delete(binding);
 				object.members.set(binding, { alias: [...base, original], guarded: true });
 			} else (object.shadowed ??= new Set()).add(binding);
@@ -156,7 +156,7 @@ function imports(node, read, owner, object, { conditional = false, guard, topLev
 			// of a computed export list like an unconditional import can.
 			const direct = topLevel && (!existing || (existing.direct && same));
 			guard?.names.add(binding);
-			if (!existing && base[0] !== owner[0]) guard?.external?.add(binding);
+			if (!existing && guard?.external && !owner.isLocal(base)) guard.external.add(binding);
 			object.members.set(binding, { alias, direct, guarded: !!guard || !!existing?.guarded });
 		}
 	}
@@ -731,12 +731,12 @@ function lazyAttributes(def, read, owner, object) {
 			const local = { members: new Map() };
 			imports(source, read, owner, local);
 			const alias = local.members.get(read(result.lastChild))?.alias;
-			if (!alias || local.members.size !== 1 || alias[0] !== owner[0]) return;
+			if (!alias || local.members.size !== 1) return;
 			aliases.set(name, alias);
 		}
 	}
 	for (const [name, alias] of aliases) {
-		if (object.shadowed?.has(name)) continue;
+		if (!owner.isLocal(alias) || object.shadowed?.has(name)) continue;
 		const existing = object.members.get(name);
 		// A matching type-only import also supplies a runtime name here.
 		if (!existing || (!existing.direct && existing.alias?.join('.') === alias.join('.')))
@@ -882,14 +882,20 @@ function declarations(node, read, depth, owner, branches) {
 	return object;
 }
 
-function parseModule(text, parts, isPackage) {
+function parseModule(text, parts, isPackage, pythonPackages) {
 	const read = (node) => text.slice(node.from, node.to);
 	const tree = parser.parse(text);
-	const owner = isPackage ? parts : parts.slice(0, -1);
+	// Only a detected or configured root makes another package local.
+	// Never fall back to a similarly named file in the Markdown tree.
+	const owner = {
+		path: isPackage ? parts : parts.slice(0, -1),
+		isLocal: ([name]) => name === parts[0] || pythonPackages.has(name)
+	};
 	const branches = new Map();
 	const first = tree.topNode.firstChild;
 	const result = declarations(first, read, parts.length, owner, branches);
 	result.module = parts;
+	result.isLocal = owner.isLocal;
 	// Bare tuples constrain both ends of a wildcard import. Preserve the
 	// existing declaration listing for modules without wildcard imports.
 	if (result.stars) result.exports = result.wildcardExports;
@@ -903,7 +909,7 @@ function parseModule(text, parts, isPackage) {
 		if (binding) return [...parts, name].join('.');
 		// In docstring type fields, "models.Client" may refer to a sibling
 		// module even without a runtime import. Never search by basename.
-		if (relative && tail.length && owner.length) return [...owner, name].join('.');
+		if (relative && tail.length && owner.path.length) return [...owner.path, name].join('.');
 	}
 	function bind(value, qualified, scope = qualify) {
 		value.qualified = qualified;
@@ -1035,7 +1041,7 @@ export function pythonResolver(context, files) {
 				return;
 			}
 			const isPackage = path.basename(file) === '__init__.py';
-			const value = parseModule(data.toString(), parts, isPackage);
+			const value = parseModule(data.toString(), parts, isPackage, pythonPackages);
 			if (isPackage) value.directory = path.dirname(absolute);
 			pythonModules.set(key, value);
 		}
@@ -1062,7 +1068,7 @@ export function pythonResolver(context, files) {
 				if (--remaining < 0) return;
 				names.add(item);
 			} else {
-				if (item[0] !== value.module[0] || !validPythonSymbol(item)) return;
+				if (!value.isLocal(item) || !validPythonSymbol(item)) return;
 				const source = listing(load(item), depth + 1);
 				if (!source?.wildcardExports || source.dynamicExports) return;
 				remaining -= source.wildcardExports.size;
@@ -1075,12 +1081,13 @@ export function pythonResolver(context, files) {
 		return { ...value, exports: names, wildcardExports: names, dynamicExports: false };
 	}
 
-	// Only follow explicit module paths within this package. Record every
+	// Only follow explicit local module paths. Record every
 	// source, even one that currently excludes the requested name.
 	function wildcardSources(parent, stars = parent.stars) {
 		const sources = [];
 		for (const parts of stars.values()) {
-			if (parts.length < 2 || parts[0] !== parent.module[0] || !validPythonSymbol(parts)) return;
+			if (!parent.isLocal(parts) || !validPythonSymbol(parts)) return;
+			if (parts.length === 1 && parts[0] === parent.module[0]) return;
 			const source = listing(load(parts));
 			if (!source || source.qualified === parent.qualified || source.dynamicExports) return;
 			sources.push(source);
@@ -1140,7 +1147,7 @@ export function pythonResolver(context, files) {
 				if (
 					(!member.direct && !member.guarded) ||
 					name.startsWith('_') ||
-					member.alias[0] !== parent.module[0]
+					!parent.isLocal(member.alias)
 				)
 					continue;
 				if (!validPythonSymbol([...parent.module, name]) || parent.shadowed?.has(name)) continue;
@@ -1196,8 +1203,7 @@ export function pythonResolver(context, files) {
 		let next;
 		if (member?.alias) {
 			const parts = member.alias;
-			if (depth >= maxReexports || parts[0] !== source.module[0] || !validPythonSymbol(parts))
-				return;
+			if (depth >= maxReexports || !source.isLocal(parts) || !validPythonSymbol(parts)) return;
 			const owner = load(parts.slice(0, -1));
 			if (!owner) return;
 			next = exportedBinding(owner, parts.at(-1), depth + 1);
@@ -1256,7 +1262,9 @@ export function pythonResolver(context, files) {
 			return null;
 		}
 		const parts = imported ? [...imported, ...tail] : qualified.split('.');
-		if (parts[0] !== source.module[0]) return null;
+		if (!source.isLocal(parts)) return null;
+		if (!tail.length && parts[0] !== source.module[0] && source.members.get(head)?.alias)
+			return exportedBinding(source, head, 0)?.member;
 		// A local class takes precedence over a same-named sibling file.
 		if (!imported && qualified.startsWith(source.qualified + '.')) {
 			let local = source;
@@ -1317,7 +1325,10 @@ export function pythonResolver(context, files) {
 				const name = parts[j];
 				let member = value.members?.get(name);
 				if (member?.alias && mayOverride(value, name)) return;
-				if (member?.guarded || (!member && value.stars)) {
+				// Crossing a package boundary requires an exact import binding,
+				// including for a direct reference to a nested class member.
+				const crossPackage = member?.alias && member.alias[0] !== parts[0];
+				if (crossPackage || member?.guarded || (!member && value.stars)) {
 					const binding = listedMember(value, name, depth);
 					if (!binding) return;
 					member = binding.member;
@@ -1332,7 +1343,6 @@ export function pythonResolver(context, files) {
 				value = member;
 				if (!value) return;
 				if (value.alias) {
-					if (value.alias[0] !== parts[0]) return;
 					if (depth) via?.push(parts.join('.'));
 					return resolve([...value.alias, ...parts.slice(j + 1)], via, depth + 1, inherit);
 				}

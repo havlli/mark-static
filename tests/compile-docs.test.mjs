@@ -5467,6 +5467,143 @@ test('multi-level exports decline conditional overrides and unresolved local bas
 	assert.doesNotMatch(result.html.get('/'), /def open|def run/);
 });
 
+test('Python cross-package re-exports preserve intermediate aliases, nested members and search', async (t) => {
+	const paths = ['sdk.Client', 'bridge.Connection', '_core.models.Session'];
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n' + paths.map((name) => '[Read][' + name + '.Options.read]').join(' '),
+		'api.md': '# ::: sdk\n    options:\n        inherited_members: true',
+		'../src/sdk/__init__.py':
+			'from bridge import Connection as Client\nfrom bridge import helper as _helper',
+		'../src/bridge/__init__.py':
+			'from _core.models import Session as Connection\ndef helper(): pass',
+		'../src/_core/models.py': [
+			'from bridge.base import Base',
+			'class Session(Base):',
+			'    class Options:',
+			'        def read(self): """Read the settings."""'
+		].join('\n'),
+		'../src/_core/models/Session.py': '"""Wrong file."""',
+		'../src/bridge/base.py': 'class Base:\n    def close(self): """Close the session."""',
+		'../src/bridge/base/Base.py': '"""Wrong file."""'
+	});
+	options.config = {
+		pythonPackages: { sdk: '../src/sdk', bridge: '../src/bridge', _core: '../src/_core' }
+	};
+	const compile = createDocsCompiler(options);
+	const result = await compile();
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	const link = 'href="/manual/content/api#sdk.Client.Options.read"';
+	assert.equal(result.html.get('/').split(link).length - 1, paths.length);
+	const api = result.html.get('/content/api');
+	assert.match(api, /id="sdk.Client.Options.read"/);
+	assert.match(api, /Close the session/);
+	assert.doesNotMatch(api, /helper|Wrong file/);
+	assert.match(JSON.stringify(result.manifest.searchIndex), /Read the settings/);
+	const file = path.join(options.rootDir, 'docs/api.md');
+	await fs.writeFile(file, '# ::: sdk.Client.Options.read');
+	const direct = await compile([file]);
+	assert.equal(direct.html.get('/'), result.html.get('/'));
+	assert.match(direct.html.get('/content/api'), /Read the settings/);
+	const source = path.join(options.rootDir, 'src/_core/models.py');
+	const text = await fs.readFile(source, 'utf8');
+	await fs.unlink(source);
+	const absent = await compile([source]);
+	assert.doesNotMatch(absent.html.get('/'), /href=/);
+	assert.deepEqual(absent.html, (await compileDocs(options)).html);
+	await fs.writeFile(source, text.replace('Read the settings', 'Reload settings'));
+	const restored = await compile([source]);
+	assert.equal(restored.html.get('/'), result.html.get('/'));
+	assert.match(restored.html.get('/content/api'), /Reload settings/);
+});
+
+test('Python cross-package wildcard and computed exports respect selection and competing sources', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# ::: facade',
+		'selected.md': '# ::: facade\n    options:\n        members: [read]',
+		'../src/facade/__init__.py':
+			'import core\nfrom core import *\nfrom other import *\n__all__ = list(core.__all__)',
+		'../src/core/__init__.py': 'from .impl import *\n__all__ = ["read", "write"]',
+		'../src/core/impl.py': 'def read(): pass\ndef write(): pass\ndef extra(): pass',
+		'../src/other/__init__.py': '__all__ = ["extra"]\ndef extra(): pass'
+	});
+	options.config = {
+		pythonPackages: { facade: '../src/facade', core: '../src/core', other: '../src/other' }
+	};
+	const compile = createDocsCompiler(options);
+	const result = await compile();
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	assert.match(result.html.get('/'), /id="facade.read"/);
+	assert.match(result.html.get('/'), /id="facade.write"/);
+	assert.doesNotMatch(result.html.get('/'), /extra/);
+	assert.doesNotMatch(result.html.get('/content/selected'), /write|extra/);
+	const other = path.join(options.rootDir, 'src/other/__init__.py');
+	await fs.writeFile(other, '__all__ = ["write"]\ndef write(): pass');
+	const conflict = await compile([other]);
+	assert.deepEqual(
+		conflict.contentIssues.map((i) => i.target),
+		['facade.write']
+	);
+	assert.doesNotMatch(conflict.html.get('/'), /id="facade.write"/);
+	assert.deepEqual(conflict.html, (await compileDocs(options)).html);
+});
+
+test('Python cross-package lazy and optional imports distinguish mapped implementations from external ones', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# ::: sdk',
+		'../src/sdk/__init__.py': [
+			'try: from backend import connect',
+			'except ImportError: connect = None',
+			'try: from external import read',
+			'except ImportError: from backend import load as read',
+			'try: from backend import run',
+			'except ImportError: from .other import run',
+			'def __getattr__(name):',
+			'    if name == "Client":',
+			'        from backend import Session',
+			'        return Session',
+			'    if name == "Other":',
+			'        from external import Other',
+			'        return Other'
+		].join('\n'),
+		'../src/sdk/other.py': 'def run(): pass',
+		'../src/backend/__init__.py':
+			'class Session: pass\ndef connect(): pass\ndef load(): pass\ndef run(): pass',
+		'external.py': 'def read(): """Unmapped source."""'
+	});
+	options.config = { pythonPackages: { sdk: '../src/sdk', backend: '../src/backend' } };
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	for (const name of ['Client', 'connect', 'read'])
+		assert.ok(result.html.get('/').includes('id="sdk.' + name + '"'), name);
+	assert.doesNotMatch(result.html.get('/'), /def run|Unmapped source/);
+});
+
+test('Python cross-package aliases reject unmapped, shadowed, ambiguous and cyclic targets', async (t) => {
+	const names = ['Foreign', 'Shadow', 'Ambiguous', 'Loop', 'Missing', 'WrongCase'];
+	const options = await fixture(t, {
+		'index.md': names.map((name) => '## ::: sdk.' + name).join('\n\n'),
+		'../src/sdk/__init__.py': [
+			'from outside import Foreign',
+			'from core import Shadow, Loop',
+			'from core.both import Ambiguous',
+			'from core.absent import Missing',
+			'from Core import WrongCase'
+		].join('\n'),
+		'../src/core/__init__.py':
+			'from sdk import Loop\nclass Shadow: pass\nShadow = None\nclass absent:\n    class Missing: pass\nclass WrongCase: pass',
+		'../src/core/both.py': 'class Ambiguous: pass',
+		'../src/core/both/__init__.py': 'class Ambiguous: pass',
+		'outside/__init__.py': 'class Foreign: pass'
+	});
+	options.config = { pythonPackages: { sdk: '../src/sdk', core: '../src/core' } };
+	const result = await compileDocs(options);
+	assert.deepEqual(
+		result.contentIssues.map((i) => i.target),
+		names.map((name) => 'sdk.' + name)
+	);
+	assert.doesNotMatch(result.html.get('/'), /class /);
+});
+
 test('package listings discover local named re-exports, aliases and source links', async (t) => {
 	const options = await fixture(t, {
 		'index.md':
