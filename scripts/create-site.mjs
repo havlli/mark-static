@@ -163,13 +163,14 @@ function formatChoices(choices) {
 function helpText() {
 	return `Usage:
   mark-static dev [directory] [--port 5173] [--host localhost]
-  mark-static build [directory] [--out-dir directory] [--base /docs] [--strict | --review]
+  mark-static build [directory] [--out-dir directory] [--base /docs] [--strict | --review [--website https://docs.example.org/]]
   mark-static check [directory]
   mark-static import [directory] [--guide] [--accept-repair id] [--dry-run | --write]
                      [--repository directory] [--repository-path subdirectory]
                      [--static-mdx] [--generated-docs directory] [--verify-api https://host]
                      [--accept-external-links] [--repair-link id=destination]
                      [--repair-group id=destination] [--review-file file] [--json]
+                     [--website https://docs.example.org/] [--verify-website]
   mark-static preview [directory] [--port number] [--host localhost] [--legacy]
   mark-static preview --review [--out-dir directory] [--port number] [--host localhost]
   mark-static migrate [project] [--dry-run | --apply | --rollback]
@@ -189,6 +190,7 @@ Commands:
                      unresolved targets marked and a mark-static-review.html report.
                      Review output includes source filenames and unresolved destinations.
                      Inspect project options and local repairs together in Guided recovery.
+                     Use --website to prefill the trusted HTTPS base in an automatic review.
                      Both support --name, --include-drafts, --theme, --background,
                      --config <file> and --no-config. Without a config, detect
                      common docs folders, GitHub links, images and example directories.
@@ -203,6 +205,8 @@ Commands:
                      Review detected URL prefixes that map missing links to local pages.
                      Repeat --accept-repair <id> to recheck selected fixes without prompting.
                      Recheck a selection with --review-file mark-static-repairs.json.
+                     Supply --website independently for website repairs. Use --json to list
+                     candidates or add --verify-website to check selected pages online.
                      Use --repair-link <id>=<destination> for an individual link or image.
                      Repeat --repair-group <id>=<destination> to fix shared destinations.
                      Only --write creates markstatic.config.js. Existing files are protected.

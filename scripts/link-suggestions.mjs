@@ -1,5 +1,6 @@
 import { hash } from 'node:crypto';
 import path from 'node:path';
+import { websitePath, websiteTarget } from '../src/lib/review-website.js';
 import { generatedMarkers } from '../src/lib/markdown/metadata.js';
 import { isPublicPath, sourceOf } from './compile-docs.mjs';
 import { isLandingFile, stripOrderPrefix } from './generate-content.mjs';
@@ -237,9 +238,36 @@ function suggest(links, context) {
 	}
 }
 
+// Derive the public path from the compiler's source-relative resolution, not
+// the review site's deployment base. Never send a query or a template value.
+function websiteChoice(items, id, base) {
+	const { kind, url, file, source, severity } = items[0];
+	if (kind !== 'link' || !isPublicPath(source)) return;
+	const [raw, fragment] = url.split(/#(.*)/s);
+	const tail = url.replace(/^(?:\/|(?:\.\.?\/)+)/, '');
+	if (!websitePath(tail)) return;
+	const ext = path.posix.extname(file);
+	if (ext && !/^\.(?:mdx?|html?|txt|xml|rss|atom)$/i.test(ext)) return;
+	let pathname = file + (raw.endsWith('/') ? '/' : '');
+	if (/\.mdx?$/i.test(file))
+		pathname = file.replace(/(^|\/)index\.mdx?$/i, '$1').replace(/\.mdx?$/i, '');
+	// A legacy reference outside the source tree has no trustworthy mount.
+	// Offer an empty field for HTML pages, never a path containing traversal.
+	const outside = file.startsWith('../') && /\.html?$/i.test(file);
+	const proposed = outside ? '' : pathname + (fragment === undefined ? '' : '#' + fragment);
+	if (!outside && !websitePath(proposed)) return;
+	const scope = [id, severity, items.map((item) => item.label).sort(), proposed];
+	const to = websiteTarget(base, proposed);
+	return {
+		id: hash('sha256', JSON.stringify(scope)).slice(0, 20),
+		path: proposed,
+		...(to && { to })
+	};
+}
+
 // Keep separate articles, fragments and queries independent. A reference
 // definition used several times in one article needs only one decision.
-export function individualLinks(content, compiled, anchors) {
+export function individualLinks(content, compiled, anchors, website) {
 	const resources = compiled.unresolvedLinks.filter(({ canRepair }) => canRepair);
 	if (!resources.length) return [];
 	const context = {
@@ -307,6 +335,10 @@ export function individualLinks(content, compiled, anchors) {
 				id: hash('sha256', JSON.stringify(scope)).slice(0, 20),
 				...choice
 			};
+		}
+		if (website !== undefined) {
+			const candidate = websiteChoice(items, id, website);
+			if (candidate) link.website = candidate;
 		}
 		links.push(link);
 	}

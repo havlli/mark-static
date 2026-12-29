@@ -1,5 +1,6 @@
 import { hash } from 'node:crypto';
 import fs from 'node:fs/promises';
+import { websiteBase, websitePath, websiteTarget } from '../src/lib/review-website.js';
 import { sourceOf } from './compile-docs.mjs';
 
 export async function readReview(file) {
@@ -10,23 +11,79 @@ export async function readReview(file) {
 	} catch {
 		throw new Error('Invalid review file. Download the selected repairs as JSON.');
 	}
-	const { version, repairs, recovery } = review ?? {};
+	const { version, repairs, recovery, website } = review ?? {};
 	const valid = (ids, pattern) =>
 		Array.isArray(ids) && ids.every((id) => typeof id === 'string' && pattern.test(id));
+	if (version === 3 && !validWebsite(website))
+		throw new Error(
+			'Invalid review file. Expected an HTTPS website and selected IDs with optional relative paths.'
+		);
+	const fields = Object.keys(review ?? {}).length;
+	const format =
+		(version === 1 && fields === 2) ||
+		(valid(recovery, /^(?:mdx|generated|mapping)-[a-f0-9]{20}$/) &&
+			((version === 2 && fields === 3) || (version === 3 && fields === 4)));
 	if (
+		!format ||
 		!valid(repairs, /^[a-f0-9]{20}$/) ||
-		!(
-			(version === 1 && Object.keys(review).length === 2 && repairs.length) ||
-			(version === 2 &&
-				Object.keys(review).length === 3 &&
-				valid(recovery, /^(?:mdx|generated|mapping)-[a-f0-9]{20}$/) &&
-				(repairs.length || recovery.length))
-		)
+		!(repairs.length || recovery?.length || website)
 	)
 		throw new Error('Invalid review file. Expected a selection of review IDs.');
 	if (recovery && new Set(recovery).size !== recovery.length)
 		throw new Error('Duplicate recovery option. Download the selected repairs again.');
 	return review;
+}
+
+function validWebsite(value) {
+	return (
+		value &&
+		Object.keys(value).length === 2 &&
+		typeof value.base === 'string' &&
+		websiteBase(value.base) === value.base &&
+		Array.isArray(value.links) &&
+		value.links.length > 0 &&
+		value.links.every(
+			(entry) =>
+				typeof entry?.id === 'string' &&
+				/^[a-f0-9]{20}$/.test(entry.id) &&
+				(Object.keys(entry).length === 1 ||
+					(Object.keys(entry).length === 2 && websitePath(entry.path)))
+		)
+	);
+}
+
+export function trustedWebsite(value) {
+	if (value === undefined) return;
+	const base = websiteBase(value);
+	if (!base)
+		throw new Error(
+			'Use --website with a public HTTPS base such as https://docs.example.org/guide/ without credentials, a port, a query or a fragment.'
+		);
+	return base;
+}
+
+// Recompute eligibility and scope after applying project options. The author
+// supplies the trust boundary independently of the reviewer's download.
+export function reviewedWebsiteLinks(links, website, base) {
+	if (!website) return [];
+	if (!base || website.base !== base)
+		throw new Error(
+			'Supply the same trusted HTTPS base with --website as in the review. Check it independently before importing.'
+		);
+	const current = new Map(
+		links.filter((link) => link.website).map((link) => [link.website.id, link])
+	);
+	return website.links.map(({ id, path }) => {
+		const link = current.get(id);
+		if (!link)
+			throw new Error(
+				'Unknown, stale or duplicate website repair. Rebuild the review site and select links again.'
+			);
+		current.delete(id);
+		const to = websiteTarget(base, path ?? link.website.path);
+		if (!to) throw new Error('Invalid website repair path.');
+		return { id: link.id, to };
+	});
 }
 
 function token(kind, scope) {

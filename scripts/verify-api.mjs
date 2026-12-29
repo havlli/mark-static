@@ -1,6 +1,7 @@
 import { Parser } from 'htmlparser2';
 import { URL } from 'node:url';
 import { TextDecoder } from 'node:util';
+import { websiteBase, websitePath } from '../src/lib/review-website.js';
 
 const maxPages = 32;
 const maxBytes = 2 * 1024 * 1024;
@@ -40,13 +41,13 @@ async function inspectPage(body, fragments) {
 		parser.write(decoder.decode(chunk, { stream: true }));
 	}
 	parser.end(decoder.decode());
-	if (titles.some((text) => /\b(?:404|not found|page missing)\b/i.test(text))) return;
+	if (!bytes || titles.some((text) => /\b(?:404|not found|page missing)\b/i.test(text))) return;
 	return { anchors, titles };
 }
 
 const route = (url) => url.pathname.toLowerCase().replace(/\.html$|\/$/, '');
 
-async function checkPage(url, fragments, deadline) {
+async function checkPage(url, fragments, deadline, base) {
 	const signal = globalThis.AbortSignal.any([deadline, globalThis.AbortSignal.timeout(8000)]);
 	let current = url;
 	for (let redirects = 0; redirects <= 3; redirects++) {
@@ -55,10 +56,16 @@ async function checkPage(url, fragments, deadline) {
 			credentials: 'omit',
 			signal
 		});
-		if (
-			response.status === 200 &&
-			/^text\/html(?:;|$)/i.test(response.headers.get('content-type'))
-		) {
+		const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+		if (base && response.status === 200 && /\.(?:txt|xml|rss|atom)$/i.test(current.pathname)) {
+			await response.body?.cancel();
+			const valid = /\.txt$/i.test(current.pathname)
+				? type === 'text/plain'
+				: /^(?:application\/(?:rss\+|atom\+)?xml|text\/xml)$/.test(type);
+			if (valid && !fragments.size) return { url: current.href };
+			return;
+		}
+		if (response.status === 200 && type === 'text/html') {
 			const page = await inspectPage(response.body, fragments);
 			if (page) return { ...page, url: current.href };
 			return;
@@ -72,6 +79,7 @@ async function checkPage(url, fragments, deadline) {
 		if (
 			!next ||
 			next.origin !== url.origin ||
+			(base && !next.href.startsWith(base)) ||
 			next.username ||
 			next.password ||
 			/[?#]/.test(next.href) ||
@@ -80,6 +88,41 @@ async function checkPage(url, fragments, deadline) {
 			return;
 		current = next;
 	}
+}
+
+// Website checks are opt-in and all-or-nothing. Share a bounded page read
+// across every selected occurrence and fragment of the same destination.
+export async function verifyWebsite(links, base) {
+	if (
+		!base ||
+		websiteBase(base) !== base ||
+		links.some(({ to }) => !to.startsWith(base) || !websitePath(to.slice(base.length)))
+	)
+		throw new Error('All website destinations must be under the trusted HTTPS base.');
+	const pages = Map.groupBy(links, ({ to }) => to.split('#')[0]);
+	if (pages.size > maxPages)
+		throw new Error('Use --verify-website with at most ' + maxPages + ' distinct pages at once.');
+	const deadline = globalThis.AbortSignal.timeout(30000);
+	const failed = [];
+	const queue = pages.entries();
+	async function worker() {
+		for (const [address, entries] of queue) {
+			const fragments = new Set(entries.map(({ to }) => new URL(to).hash.slice(1)).filter(Boolean));
+			const page =
+				!deadline.aborted &&
+				(await checkPage(new URL(address), fragments, deadline, base).catch(() => undefined));
+			for (const { to } of entries) {
+				const fragment = new URL(to).hash.slice(1);
+				if (!page || (fragment && !page.anchors.has(fragment))) failed.push(to);
+			}
+		}
+	}
+	await Promise.all([worker(), worker(), worker()]);
+	if (failed.length)
+		throw new Error(
+			'Could not verify website destinations or exact anchors. Check the paths and connectivity before saving.\n' +
+				[...new Set(failed)].join('\n')
+		);
 }
 
 function confirmed(page, { example, url }) {

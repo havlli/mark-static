@@ -119,6 +119,7 @@ export async function runSite(command, args) {
 			...(build
 				? {
 						strict: { type: 'boolean' },
+						website: { type: 'string' },
 						base: { type: 'string' }
 					}
 				: {
@@ -153,6 +154,15 @@ export async function runSite(command, args) {
 	}
 	const project = await loadProject(values, positionals[0]);
 	const { content, root, config, autoRepair } = project;
+	let website;
+	if (values.website !== undefined) {
+		if (!review || !autoRepair || values['include-drafts'])
+			throw new Error(
+				'Use --website with build --review and automatic detection on published content.'
+			);
+		const { trustedWebsite } = await import('./review-recovery.mjs');
+		website = trustedWebsite(values.website);
+	}
 	const serveBuild =
 		command === 'preview' &&
 		!values.legacy &&
@@ -214,6 +224,7 @@ export async function runSite(command, args) {
 			const { planReview } = await import('./import.mjs');
 			try {
 				recovery = await planReview(project);
+				recovery.website = website;
 			} catch (error) {
 				// Optional import analysis must not block a valid review site.
 				console.warn('Could not plan project recovery:', error.message);

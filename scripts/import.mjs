@@ -27,13 +27,17 @@ import {
 	repositoryFlags
 } from './repository-recovery.mjs';
 import { configSource, resolveContent, resolveRepositoryContent } from './project.mjs';
-import { readReview, reviewRecovery } from './review-recovery.mjs';
-import { apiReview } from './verify-api.mjs';
+import {
+	readReview,
+	reviewRecovery,
+	reviewedWebsiteLinks,
+	trustedWebsite
+} from './review-recovery.mjs';
+import { apiReview, verifyWebsite } from './verify-api.mjs';
 
 const filename = 'markstatic.config.js';
 
-// Reviewers can only select a current local proposal. Reconstruct the
-// destination from the renderer, never from a downloaded path or URL.
+// Always reconstruct local destinations from current renderer proposals.
 function reviewedLinksById(links, ids) {
 	const choices = new Map(
 		links.filter((link) => link.suggestion).map((link) => [link.suggestion.id, link])
@@ -73,7 +77,16 @@ export async function planImport(
 	repairIds = [],
 	repository,
 	reviewApi = apiReview(),
-	{ linkRepairs = [], groupRepairs = [], reviewIds = [], recovery, onManifest } = {}
+	{
+		linkRepairs = [],
+		groupRepairs = [],
+		reviewIds = [],
+		recovery,
+		website,
+		websiteBase,
+		checkWebsite,
+		onManifest
+	} = {}
 ) {
 	const detected = detectRepository(content, repository);
 	const { config, frameworks, repositoryRoot, homepage, major, packages } = detected;
@@ -209,7 +222,10 @@ export async function planImport(
 		compiled = await validateImport(options);
 		anchors = sourceAnchors(compiled);
 	}
-	let unresolvedLinks = individualLinks(content, compiled, anchors);
+	let unresolvedLinks = individualLinks(content, compiled, anchors, websiteBase);
+	const selectedWebsite = reviewedWebsiteLinks(unresolvedLinks, website, websiteBase);
+	if (selectedWebsite.length)
+		linkRepairs = [...selectedWebsite.map(({ id, to }) => id + '=' + to), ...linkRepairs];
 	if (reviewIds.length)
 		linkRepairs = [...reviewedLinksById(unresolvedLinks, reviewIds), ...linkRepairs];
 	if (linkRepairs.length || groupRepairs.length) {
@@ -222,7 +238,18 @@ export async function planImport(
 		);
 		compiled = await validateImport(options);
 		anchors = sourceAnchors(compiled);
-		unresolvedLinks = individualLinks(content, compiled, anchors);
+		unresolvedLinks = individualLinks(content, compiled, anchors, websiteBase);
+		if (selectedWebsite.length) {
+			if (checkWebsite) await verifyWebsite(selectedWebsite, websiteBase);
+			const ids = new Set(selectedWebsite.map(({ id }) => id));
+			for (const repair of repairs.appliedRepairs) {
+				if (repair.setting !== 'linkRepairs' || !ids.has(repair.id)) continue;
+				repair.verified = !!checkWebsite;
+				repair.evidence = checkWebsite
+					? 'Checked website destination and any exact anchor'
+					: 'Selected website destination (unverified)';
+			}
+		}
 		// An individual override may have resolved the last occurrence of a
 		// broader suggestion. Keep only choices that still apply and can be replayed.
 		const pending = new Set(repairs.repairSuggestions.map(({ id }) => id));
@@ -333,13 +360,19 @@ export async function planImport(
 // import config, generated Markdown, checkout paths or diagnostics into it.
 export async function planReview({ root, content, repository }) {
 	const inspect = (recovery, mdx = false) =>
-		planImport(root, content, mdx, false, undefined, [], repository, undefined, { recovery });
+		planImport(root, content, mdx, false, undefined, [], repository, undefined, {
+			recovery,
+			websiteBase: ''
+		});
 	const recovery = reviewRecovery();
 	const plan = await inspect(recovery);
 	const { options, hint } = recovery;
 	const { images = 0, examples = 0, links = 0 } = plan.repositoryRecovery ?? {};
 	const summary = {
 		options,
+		websites: plan.unresolvedLinks
+			.filter((link) => link.website)
+			.map(({ source, url, website, occurrences }) => ({ source, url, website, occurrences })),
 		hint,
 		images,
 		examples,
@@ -524,14 +557,16 @@ function printReport(plan, source, guide, interactive, reviewFile = false) {
 	const { repairSuggestions, appliedRepairs } = plan;
 	if (appliedRepairs.length) {
 		console.log('Applied ' + count(appliedRepairs.length, 'reviewed repair') + '.');
-		// A review download contains opaque IDs. Show the author every
-		// destination, including any page-only choices, before saving.
+		// Show every selected destination, including page-only choices, before saving.
 		printRepairs(reviewFile ? appliedRepairs : appliedRepairs.slice(0, 5));
 	}
 	printIssues(plan);
 	if (
 		plan.externalLinkSuggestions.some((item) => !item.verified) ||
-		plan.config.linkRepairs?.some(({ to }) => /^https:\/\//i.test(to))
+		appliedRepairs.some(
+			({ setting, to, verified }) =>
+				setting === 'linkRepairs' && !verified && /^https:\/\//i.test(to)
+		)
 	)
 		console.log('Check unverified external URLs before publishing.');
 	if (plan.unresolvedLinks.length && !interactive) {
@@ -610,6 +645,8 @@ export async function importDocs(args) {
 			guide: { type: 'boolean' },
 			'accept-repair': { type: 'string', multiple: true, default: [] },
 			'review-file': { type: 'string' },
+			website: { type: 'string' },
+			'verify-website': { type: 'boolean' },
 			'repair-link': { type: 'string', multiple: true, default: [] },
 			'repair-group': { type: 'string', multiple: true, default: [] },
 			'generated-docs': { type: 'string' },
@@ -625,6 +662,11 @@ export async function importDocs(args) {
 	const reviewApi = apiReview(values['verify-api']);
 	const selection =
 		values['review-file'] === undefined ? undefined : await readReview(values['review-file']);
+	const websiteBase = trustedWebsite(values.website);
+	if (values['verify-website'] && !selection?.website)
+		throw new Error(
+			'Use --verify-website with --website and a review file containing website selections.'
+		);
 	const reviewIds = selection?.repairs ?? [];
 	const recovery = selection?.recovery && reviewRecovery(selection.recovery);
 	if (selection?.recovery?.some((id) => id.startsWith('mdx-'))) values['static-mdx'] = true;
@@ -661,6 +703,9 @@ export async function importDocs(args) {
 	let plan = await buildPlan(ids, {
 		reviewIds,
 		recovery,
+		websiteBase,
+		website: selection?.website,
+		checkWebsite: values['verify-website'],
 		linkRepairs: values['repair-link'],
 		groupRepairs: values['repair-group'],
 		onManifest(value) {

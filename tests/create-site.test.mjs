@@ -153,6 +153,7 @@ test('published package contains the scaffold CLI template payload', async () =>
 	assert.equal(files.has('scripts/deploy.mjs'), true);
 	assert.equal(files.has('scripts/import.mjs'), true);
 	assert.equal(files.has('scripts/review-recovery.mjs'), true);
+	assert.equal(files.has('src/lib/review-website.js'), true);
 	assert.equal(files.has('scripts/automatic-repairs.mjs'), true);
 	assert.equal(files.has('scripts/link-suggestions.mjs'), true);
 	assert.equal(files.has('scripts/import-repairs.mjs'), true);
@@ -1344,6 +1345,319 @@ test('a descriptive reference to the same section can rescue a generic cross-pag
 		true
 	);
 	await assert.rejects(inspect('--review-file', file), /stale or duplicate/);
+});
+
+test('trusted website recovery normalizes the mount and accepts only literal relative paths', async () => {
+	const { websiteBase, websitePath, websiteTarget } = await import('../src/lib/review-website.js');
+	const base = websiteBase('https://DOCS.example.org/Guide/v1');
+	assert.equal(base, 'https://docs.example.org/Guide/v1/');
+	assert.equal(
+		websiteTarget(base, 'api/@scope/lib/#client.run'),
+		base + 'api/@scope/lib/#client.run'
+	);
+	for (const url of [
+		null,
+		'',
+		'file:///etc',
+		'http://example.org',
+		'https://user:pass@example.org',
+		'https://127.0.0.1',
+		'https://[::1]',
+		'https://host.local',
+		'https://localhost',
+		'https://example.org:443',
+		base + '?key=x',
+		base + '#hash',
+		base + '.hidden',
+		base + '../escape',
+		base + '%2e%2e',
+		base + '//other',
+		base + 'a\\b',
+		base + '\n'
+	]) {
+		assert.equal(websiteBase(url), undefined, String(url));
+	}
+	for (const value of [
+		null,
+		'',
+		'#only',
+		'/absolute',
+		'//other.org',
+		'https://other.org',
+		'a:foo',
+		'javascript:alert(1)',
+		'admin?key=secret',
+		'%2e%2e/escape',
+		'a/%2f/secret',
+		'../out',
+		'a/../b',
+		'a//b',
+		'a/.git/config',
+		'node_modules/foo',
+		'a\\b',
+		'x#one#two',
+		'x#abc?secret',
+		'x#',
+		'a\n',
+		'x\u202edoc',
+		'{{secret}}',
+		'a'.repeat(2049)
+	]) {
+		assert.equal(websitePath(value), false, String(value));
+	}
+});
+
+test('website candidates respect source directories, hidden content and the original fragment', async (t) => {
+	const { run, inspect } = await importFixture(t, {
+		'docs/index.md':
+			'# Manual\n\n[Draft](draft.md) [Query](/private?token=abc) ![Image](/file.png) [Heading](#missing) [Asset](out.zip) [Hidden](.secret/index.md) [Unsafe](../notes.txt) [Public](/api/@scope/name.html#method) [Template]({{secret}}) [Escaped](%2e%2e/escape.html)',
+		'docs/draft.md': '---\ndraft: true\n---\n# Hidden\n\n[Secret](/private)',
+		'docs/guides/start.md':
+			'# Start\n\n[Client](../api/client/index.md#Client.get) [Usage](local.md) [Legacy](../../class/Old.html#use)'
+	});
+	const base = 'https://docs.example.org/site/';
+	assert.ok((await inspect()).unresolvedLinks.every((link) => !link.website));
+	const plan = await inspect('--website', base);
+	const urls = Object.fromEntries(
+		plan.unresolvedLinks.filter((l) => l.website).map((l) => [l.url, l.website.to])
+	);
+	assert.deepEqual(urls, {
+		'/api/@scope/name.html#method': base + 'api/@scope/name.html#method',
+		'../api/client/index.md#Client.get': base + 'api/client/#Client.get',
+		'local.md': base + 'guides/local',
+		'../../class/Old.html#use': undefined
+	});
+	assert.equal(plan.config.linkRepairs, undefined);
+	await assert.rejects(run('build', '--website', base), /build --review/);
+	await assert.rejects(
+		run('build', '--review', '--no-config', '--website', base),
+		/automatic detection/
+	);
+	await assert.rejects(
+		run('build', '--review', '--include-drafts', '--website', base),
+		/published content/
+	);
+	await assert.rejects(
+		run('build', '--review', '--website', 'http://docs.example.org/'),
+		/public HTTPS/
+	);
+	await assert.rejects(inspect('--verify-website', '--website', base), /review file/);
+});
+
+test('website repair downloads reject mismatched trust, injected URLs, stale references and conflicts before writing', async (t) => {
+	const { readReview } = await import('../scripts/review-recovery.mjs');
+	const home = '# Manual\n\n[Install](old/install.md) [Start](/archive/a) [Other](/archive/b)';
+	const { cwd, inspect } = await importFixture(t, {
+		'docs/index.md': home,
+		'docs/install.md': '# Install',
+		'docs/a.md': '# A',
+		'docs/b.md': '# B'
+	});
+	const base = 'https://docs.example.org/guide/';
+	const file = path.join(cwd, 'choice.json');
+	const args = ['--review-file', file, '--write'];
+	const trust = ['--website', base];
+	const plan = await inspect(...trust);
+	const local = plan.unresolvedLinks.find((l) => l.url === 'old/install.md');
+	const { id } = local.website;
+	const save = (links, options = {}) =>
+		fs.writeFile(
+			file,
+			JSON.stringify({
+				version: 3,
+				repairs: [],
+				recovery: [],
+				website: { base, links },
+				...options
+			})
+		);
+	for (const entry of [
+		{ id, to: 'https://other.example.org/' },
+		{ id, path: '../private' },
+		{ id, path: 'https://other.example.org' },
+		{ id, path: '//other.example.org' },
+		{ id, path: 'x%2fy' },
+		{ id, path: 'x?query' },
+		{ id, path: 3 },
+		null
+	]) {
+		await save([entry]);
+		await assert.rejects(readReview(file), /Invalid review/);
+	}
+	for (const extra of [
+		{ settings: {} },
+		{ website: { base, links: [] } },
+		{ website: { base, links: [{ id }], extra: 1 } },
+		{ website: { base: 'http://evil.example.org/', links: [{ id }] } },
+		{ version: 2 }
+	]) {
+		await save([{ id }], extra);
+		await assert.rejects(readReview(file), /Invalid review/);
+	}
+	await save([{ id }]);
+	await assert.rejects(inspect(...args), /same trusted HTTPS base/);
+	await assert.rejects(inspect(...args, '--website', base + 'other/'), /same trusted HTTPS base/);
+	await assert.rejects(
+		inspect(...args, '--website', 'https://other.example.org/guide/'),
+		/same trusted HTTPS base/
+	);
+	await save([{ id }, { id, path: 'elsewhere' }]);
+	await assert.rejects(inspect(...args, ...trust), /duplicate website/);
+	await save([{ id }], { repairs: [local.suggestion.id] });
+	await assert.rejects(inspect(...args, ...trust), /duplicate link/);
+	const { planReview } = await import('../scripts/import.mjs');
+	const report = await planReview({ root: cwd, content: path.join(cwd, 'docs') });
+	const prefix = report.options.find((o) => o.setting === 'urlPrefixes');
+	const mapped = plan.unresolvedLinks.find((l) => l.url === '/archive/a');
+	await save([{ id: mapped.website.id }], { recovery: [prefix.id] });
+	await assert.rejects(inspect(...args, ...trust), /stale/);
+	await save([{ id }]);
+	for (const content of [home.replace('Install', 'Guide'), home + ' [Another](old/install.md)']) {
+		await fs.writeFile(path.join(cwd, 'docs/index.md'), content);
+		await assert.rejects(inspect(...args, ...trust), /stale/);
+	}
+	await fs.writeFile(path.join(cwd, 'docs/index.md'), home);
+	await fs.mkdir(path.join(cwd, 'docs/old'));
+	await fs.writeFile(path.join(cwd, 'docs/old/install.md'), '# Recovered');
+	await assert.rejects(inspect(...args, ...trust), /stale/);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+});
+
+test('website verification checks only selected pages and exact anchors before writing a mixed review', async (t) => {
+	const { planReview } = await import('../scripts/import.mjs');
+	const { cwd, inspect } = await importFixture(t, {
+		'docs/index.md':
+			'# Manual\n\n[Install](old/install.md) [Start](/archive/a) [Other](/archive/b) [API](/api#open) [Read](/api#read) [Missing](/bad) [Other](/ignore)',
+		'docs/install.md': '# Install',
+		'docs/a.md': '# A',
+		'docs/b.md': '# B',
+		'mock.mjs': `
+			import { appendFileSync } from 'node:fs';
+			globalThis.fetch = async (url,options)=>{
+				appendFileSync('requests',[url,options.redirect,options.credentials].join(' ')+'\\n');
+				return new Response('<title>API</title><a name="read"></a><h2 id="open"></h2><script id="bad"></script>',{headers:{'content-type':'text/html'}});
+			};
+		`
+	});
+	const base = 'https://docs.example.org/v1/';
+	const file = path.join(cwd, 'choice.json');
+	const args = ['--website', base.slice(0, -1), '--review-file', file];
+	const report = await planReview({ root: cwd, content: path.join(cwd, 'docs') });
+	const initial = await inspect('--website', base);
+	const local = initial.unresolvedLinks.find((l) => l.url === 'old/install.md');
+	const links = report.websites
+		.filter((l) => l.url.startsWith('/api'))
+		.map((l) => ({ id: l.website.id }));
+	const edited = { id: report.websites.find((l) => l.url === '/bad').website.id, path: 'api#bad' };
+	links.push(edited);
+	const save = () =>
+		fs.writeFile(
+			file,
+			JSON.stringify({
+				version: 3,
+				repairs: [local.suggestion.id],
+				recovery: [report.options.find((o) => o.setting === 'urlPrefixes').id],
+				website: { base, links }
+			})
+		);
+	await save();
+	const run = async (...extra) =>
+		JSON.parse(
+			(
+				await execFileAsync(
+					process.execPath,
+					['--import', './mock.mjs', createSiteScript, 'import', '--json', ...args, ...extra],
+					{ cwd }
+				)
+			).stdout
+		);
+	const requests = path.join(cwd, 'requests');
+	const offline = await run('--dry-run');
+	assert.equal(offline.errors.length, 1);
+	assert.match(offline.errors[0], /ignore/);
+	assert.equal(
+		offline.appliedRepairs.filter((r) => r.verified === false && r.setting === 'linkRepairs')
+			.length,
+		3
+	);
+	assert.equal(await exists(requests), false);
+	await assert.rejects(run('--verify-website', '--write'), /api#bad/);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	edited.path = 'api#read';
+	await save();
+	const saved = await run('--verify-website', '--write');
+	assert.equal(
+		saved.appliedRepairs.filter((r) => r.verified && r.setting === 'linkRepairs').length,
+		3
+	);
+	assert.equal(saved.config.linkRepairs.find((r) => r.from === '/bad').to, base + 'api#read');
+	assert.equal(
+		saved.config.linkRepairs.find((r) => r.from === 'old/install.md').to,
+		'/content/install'
+	);
+	assert.deepEqual(saved.config.urlPrefixes, { '/archive/': '/' });
+	assert.equal(await fs.readFile(requests, 'utf8'), (base + 'api manual omit\n').repeat(2));
+});
+
+test('website verification bounds requests and rejects unsafe redirects and unsupported responses', async (t) => {
+	const { verifyWebsite } = await import('../scripts/verify-api.mjs');
+	const base = 'https://docs.example.org/guide/';
+	const calls = [];
+	t.mock.method(globalThis, 'fetch', async (url) => {
+		calls.push(url.href);
+		const path = url.href.slice(base.length);
+		const redirect = {
+			cross: 'https://other.example.org/guide/cross',
+			outside: '/GUIDE/outside',
+			login: '/guide/login-page',
+			section: 'section#new',
+			page: 'page/'
+		};
+		if (redirect[path])
+			return new globalThis.Response(null, { status: 302, headers: { location: redirect[path] } });
+		const types = {
+			'feed.xml': 'application/rss+xml',
+			'llms.txt': 'text/plain',
+			other: 'text/plain',
+			'fake.xml': 'text/html'
+		};
+		const body =
+			path === 'soft'
+				? '<title>Page not found</title>'
+				: '<h1>Title</h1><template><a id="hidden"></a></template>';
+		return new globalThis.Response(body, {
+			headers: { 'content-type': types[path] ?? 'text/html' }
+		});
+	});
+	const check = (...paths) =>
+		verifyWebsite(
+			paths.map((path) => ({ to: base + path })),
+			base
+		);
+	await assert.rejects(check(...Array.from({ length: 33 }, (_, i) => 'page' + i)), /32 distinct/);
+	await assert.rejects(verifyWebsite([{ to: 'https://elsewhere.org/guide/' }], base), /trusted/);
+	assert.deepEqual(calls, []);
+	await check('page', 'llms.txt', 'feed.xml');
+	assert.deepEqual(
+		calls.sort(),
+		['page', 'page/', 'llms.txt', 'feed.xml'].map((p) => base + p).sort()
+	);
+	calls.length = 0;
+	const blocked = [
+		'cross',
+		'outside',
+		'login',
+		'section',
+		'soft',
+		'other',
+		'fake.xml',
+		'llms.txt#frag',
+		'guide#hidden'
+	];
+	await assert.rejects(check(...blocked), (error) =>
+		blocked.every((item) => error.message.includes(base + item))
+	);
+	assert.deepEqual(calls.sort(), blocked.map((p) => base + p.split('#')[0]).sort());
 });
 
 test('review recovery replays checked import options and local links together, with no draft or checkout paths', async (t) => {
