@@ -948,6 +948,66 @@ test('checkout recovery keeps conflicting relative and absolute source links unr
 	assert.equal(plan.errors.length, 2);
 });
 
+test('checkout recovery confirms outside directory and example links before exporting exact destinations', async (t) => {
+	const source = 'packaging/linux/README.md';
+	const directory = '../../../extras/packaging/linux/?tab=readme#usage';
+	const file = '../../../examples/hello%20world.py#L5';
+	const page = `# Packaging\n\n[Linux](${directory}) [See also](${directory}) [Example](${file})`;
+	const { cwd, run, inspect } = await importFixture(t, {
+		['copy/' + source]: page,
+		['repo/docs/' + source]: page,
+		'repo/.git/config': '[remote "origin"]\nurl = https://github.com/acme/manual.git',
+		'repo/extras/packaging/linux/Makefile': 'private',
+		'repo/examples/hello world.py': 'private',
+		'repo/examples/config.json': 'private',
+		'outside/file.py': 'private'
+	});
+	const args = ['copy', '--repository', 'repo'];
+	const plan = await inspect(...args);
+	assert.deepEqual(plan.errors, []);
+	assert.equal(plan.repositoryRecovery.links, 3);
+	assert.deepEqual(plan.config.linkRepairs, [
+		{
+			source,
+			kind: 'link',
+			from: directory,
+			to: 'https://github.com/acme/manual/tree/HEAD/extras/packaging/linux?tab=readme#usage'
+		},
+		{
+			source,
+			kind: 'link',
+			from: file,
+			to: 'https://github.com/acme/manual/blob/HEAD/examples/hello%20world.py#L5'
+		}
+	]);
+	assert.match((await run('check', ...args)).stdout, /2 source links/);
+	await run('export', ...args, '--out-dir', 'portable');
+	const exported = path.join(cwd, 'portable');
+	const files = await fs.readdir(exported, { recursive: true });
+	assert.ok(!files.some((file) => /Makefile|world\.py/.test(file)));
+	await fs.symlink(path.join(cwd, 'outside'), path.join(cwd, 'repo/linked'), 'junction');
+	const rejected = [
+		'../../../linked/',
+		'../../../linked/file.py',
+		'../../../../outside/file.py',
+		'../../../extras/../examples/hello%20world.py',
+		'../../../examples%2Fhello%20world.py',
+		'../../../examples/missing.py',
+		'../../../examples/config.json',
+		'../../../examples/hello%20world.py/'
+	];
+	await fs.writeFile(
+		path.join(cwd, 'copy/packaging/linux/unsafe.md'),
+		'# Links\n\n' + rejected.map((url) => '[Link](' + url + ')').join(' ')
+	);
+	const unsafe = await inspect(...args);
+	assert.equal(unsafe.errors.length, rejected.length);
+	assert.deepEqual(unsafe.config.linkRepairs, plan.config.linkRepairs);
+	await assert.rejects(run('check', ...args), /Found 8 documentation issue/);
+	await fs.rename(path.join(cwd, 'repo'), path.join(cwd, 'gone'));
+	await runCli(['check'], { cwd: exported });
+});
+
 test('checkout recovery preserves local examples and skips unsafe and unused companions', async (t) => {
 	const page =
 		'# Start\n\n{* docs_src/demo.py *}\n\n![Logo](/logo.png) ![Hidden](/bad.png) ![SVG](/file.svg)';

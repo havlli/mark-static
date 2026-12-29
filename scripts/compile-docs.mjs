@@ -561,6 +561,24 @@ function repositoryLink(repository, file, suffix) {
 	return repository + '/' + kind + '/HEAD/' + encoded + suffix;
 }
 
+// Only offer a destination to the repair pass. It must still verify the
+// target in the checkout before saving a source-specific link.
+function checkoutLink({ repository, repositoryPath }, { absolute, file, raw, suffix }) {
+	if (!repository || !repositoryPath || absolute || !file.startsWith('../')) return;
+	const directory = raw.endsWith('/');
+	if (!directory && !/\.(?:html?|py|rs|go|sh)$/i.test(file)) return;
+	if (!raw.startsWith('../') || !referenceTail(raw.replace(/\/$/, ''))) return;
+	if (/[\\\p{Cc}\p{Bidi_Control}]/u.test(suffix)) return;
+	const target = path.posix.join(repositoryPath, file);
+	if (!isPublicPath(target) || target === repositoryPath || target.startsWith(repositoryPath + '/'))
+		return;
+	return {
+		target,
+		directory,
+		href: repositoryLink(repository, directory ? target + '/' : target, suffix)
+	};
+}
+
 // Only explicitly mapped repository paths may stand in for missing files
 // and directories. Never probe outside the Markdown tree for examples.
 function repositoryLinks(entries = {}) {
@@ -760,7 +778,8 @@ function resolveLocalResource(
 				context.report('error', kind, message, source, target, hash);
 				return { reason: 'Invalid repair destination', severity: 'error', href: null };
 			}
-			if (canInfer(context, resource, heading))
+			const checkout = kind === 'link' && canRepair && checkoutLink(context, resource);
+			if (checkout || canInfer(context, resource, heading))
 				context.onMissing?.({
 					source,
 					url,
@@ -770,6 +789,7 @@ function resolveLocalResource(
 					kind,
 					severity,
 					canRepair,
+					...(checkout && { checkout }),
 					...(heading
 						? { target, headings: context.prepared.get(target).headings }
 						: { key, asset, absolute, prefixMatches })
@@ -1589,6 +1609,7 @@ export function repairReport(repairs) {
 	for (const [key, label] of Object.entries({
 		fallbackTitles: 'title',
 		repositoryLinks: 'repository link',
+		linkRepairs: 'source link',
 		redirects: 'redirect',
 		fragmentAliases: 'heading mapping'
 	})) {

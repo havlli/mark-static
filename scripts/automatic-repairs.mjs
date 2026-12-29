@@ -134,7 +134,22 @@ export function localRepairs(content, detected, compiled, notes, watchFile) {
 	// Absolute and relative references can share one config key. Require
 	// exactly one confirmed destination across all spellings.
 	if (repositoryRoot && config.site?.repositoryPath) {
+		const outside = new Map();
 		for (const [file, references] of Map.groupBy(compiled.missing, (item) => item.file)) {
+			// A path above the Markdown root cannot be a repositoryLinks key.
+			// Keep the exact article, spelling, query and fragment instead.
+			if (file.startsWith('../')) {
+				for (const { source, url, checkout } of references) {
+					if (!checkout) continue;
+					const { target, directory, href } = checkout;
+					const entry = publicEntry(repositoryRoot, target);
+					if (watchFile && !directory && (entry?.isFile() || absent(repositoryRoot, target)))
+						watchFile(path.join(repositoryRoot, target));
+					if (directory ? !entry?.isDirectory() : !entry?.isFile()) continue;
+					outside.set(JSON.stringify([source, url]), { source, kind: 'link', from: url, to: href });
+				}
+				continue;
+			}
 			const targets = new Set(
 				references.map((item) =>
 					repositoryLink(repositoryRoot, config.site.repositoryPath, item, watchFile)
@@ -146,6 +161,7 @@ export function localRepairs(content, detected, compiled, notes, watchFile) {
 				);
 			else if (!targets.has(undefined)) links.set(file, targets.values().next().value);
 		}
+		if (outside.size) settings.linkRepairs = [...outside.values()];
 	}
 	const images = new Set(
 		compiled.images
