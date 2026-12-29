@@ -755,7 +755,7 @@ function resolveResource(context, page, resource) {
 		return resolved;
 	const source = sourceOf(page);
 	const reason = key === 'src' ? 'Invalid image URL' : 'Invalid link URL';
-	context.report('error', 'url', `${source}: ${reason}: ${resolved}`, source, resolved);
+	context.report('linkError', 'url', `${source}: ${reason}: ${resolved}`, source, resolved);
 	return context.preview ? { reason, severity: 'error', href: null, destination: resolved } : null;
 }
 
@@ -776,9 +776,10 @@ function resolveLocalResource(
 	const route = absolute
 		? '/' + file
 		: path.posix.resolve(landing ? page.route : path.posix.dirname(page.route), pathname);
-	// Validation is identical in both modes. Only a live preview replaces a
-	// broken destination with a marker. Keep intentional page fallbacks usable.
-	function problem(severity, kind, reason, target, fallback) {
+	// Live and static previews mark broken destinations. A page fallback
+	// remains usable, and configuration and output errors still block builds.
+	function problem(level, kind, reason, target, fallback = null) {
+		const severity = level === 'linkWarning' ? 'warning' : 'error';
 		const heading = kind === 'heading';
 		const type = kind === 'repository' ? 'link' : kind;
 		if (
@@ -822,20 +823,13 @@ function resolveLocalResource(
 		// A warning with a working page fallback still leaves a usable link.
 		if (!error && key === 'href')
 			context.record(source, fallback === null ? 'removed-link' : 'page-fallback', url);
-		context.report(
-			error ? 'error' : 'linkWarning',
-			kind,
-			`${source}: ${reason}: ${url}`,
-			source,
-			target,
-			hash
-		);
+		context.report(level, kind, `${source}: ${reason}: ${url}`, source, target, hash);
 		return context.preview ? { reason, severity, href: error ? null : fallback } : fallback;
 	}
-	const issue = (kind, reason, target, fallback = null) =>
-		problem('error', kind, reason, target, fallback);
+	const missing = (kind, reason, target, fallback) =>
+		problem('linkError', kind, reason, target, fallback);
 	const warn = (kind, reason, target, href = null) =>
-		problem('warning', kind, reason, target, href);
+		problem('linkWarning', kind, reason, target, href);
 
 	function pageLink(target) {
 		const destination = raw ? basePath + target.route : '';
@@ -867,7 +861,7 @@ function resolveLocalResource(
 				destination + suffix.split('#')[0]
 			);
 		if (!id)
-			return issue(
+			return missing(
 				'heading',
 				'heading link target not found',
 				sourceOf(target),
@@ -934,7 +928,13 @@ function resolveLocalResource(
 	if (resolved) {
 		const href = publishAsset(context, resolved.output, resolved.file);
 		if (!href)
-			return issue('image', 'different image files share an output path', resolved.output, url);
+			return problem(
+				'error',
+				'image',
+				'different image files share an output path',
+				resolved.output,
+				url
+			);
 		return href + suffix;
 	}
 
@@ -950,7 +950,8 @@ function resolveLocalResource(
 		const mapped = context.repositoryLinks.get(file);
 		if (mapped && !/\.mdx?$/i.test(file) && canInfer(context, resource)) {
 			if (context.repository) return repositoryLink(context.repository, mapped, suffix);
-			return issue(
+			return problem(
+				'error',
 				'repository',
 				'repositoryLinks requires a GitHub site.repositoryUrl',
 				'site.repositoryUrl'
@@ -1014,8 +1015,8 @@ function resolveLocalResource(
 
 	if (shortcode && absolute && !isDraftPath(context, asset))
 		return warn('link', 'Hugo reference outside the imported site, removed link', file);
-	if (key === 'src') return issue('image', 'Image target not found', asset, url);
-	return issue('link', 'link target not found', file, url);
+	if (key === 'src') return missing('image', 'Image target not found', asset, url);
+	return missing('link', 'link target not found', file, url);
 }
 
 // A dev server owns one cache. Invalidate the parent listing for additions
@@ -1235,6 +1236,7 @@ function resolvePages(
 	{ manifest, contentRoot, routeDirectories, documentsByRoute, prepared, draftPaths, stats }
 ) {
 	const errors = [],
+		reviewErrors = [],
 		warnings = [];
 	const contentIssues = new Map();
 	function record(source, kind, target, occurrences = 1, details) {
@@ -1254,6 +1256,10 @@ function resolvePages(
 	// Report the resolved destination while it's still available. Keep the
 	// same ordering and deduplication as the plain check/build diagnostics.
 	function report(level, kind, message, source, target, hash) {
+		// Only explicitly marked resource failures can be left for reviewers.
+		// Every other error is fatal even if the live preview can display it.
+		if (level === 'error') reviewErrors.push(message);
+		if (level === 'linkError') level = 'error';
 		if (level === 'error') errors.push(message);
 		else if (level === 'warning') warnings.push(message);
 		else {
@@ -1621,6 +1627,7 @@ function resolvePages(
 		assets: context.assets,
 		repositoryImages: context.repositoryImages,
 		errors,
+		reviewErrors,
 		warnings,
 		linkWarnings: [...linkWarnings],
 		stats

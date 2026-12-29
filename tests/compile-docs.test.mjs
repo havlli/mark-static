@@ -341,6 +341,7 @@ test('validates rendered URLs after sanitization and reference resolution in bot
 	assert.deepEqual(normal.warnings, []);
 	const preview = await compileDocs({ ...options, preview: true });
 	assert.deepEqual(preview.errors, normal.errors);
+	assert.deepEqual(preview.reviewErrors, []);
 	assert.equal(preview.unresolved.get('/').issues.length, 3);
 	assert.match(preview.html.get('/'), /data-ms-unresolved="link"[^>]*><strong>Bad link<\/strong>/);
 	assert.match(innerText(parseDocument(preview.html.get('/'))), /Missing image — Logo/);
@@ -365,7 +366,8 @@ test('rejects undecodable HTML anchors before prerendering, even without inbound
 		].join('\n\n')
 	});
 	for (const preview of [true, false]) {
-		const { errors } = await compileDocs({ ...options, preview });
+		const { errors, reviewErrors } = await compileDocs({ ...options, preview });
+		assert.deepEqual(reviewErrors, errors);
 		assert.deepEqual(errors, [
 			'index.md: Invalid percent encoding in anchor: percent%',
 			'index.md: Invalid percent encoding in anchor: bad%FF'
@@ -629,6 +631,42 @@ test('live preview marks unresolved resources without changing validation, asset
 		JSON.stringify(preview.manifest.searchIndex),
 		/target not found|Missing image/
 	);
+});
+
+test('review builds only tolerate unresolved resources after the final repair pass', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Manual',
+			'[client.send()](api.md#send) [Old](api.md#gone) [Missing](lost.md) ![Image](lost.png)',
+			'[Local](#gone) [Example](example.js)',
+			'{{#include index.md}}'
+		].join('\n\n'),
+		'api.md': '# API\n\n## client.send(body: string) {#send-body}',
+		'example.js': 'secret'
+	});
+	const diagnostics = [];
+	const result = await compileDocs({
+		...options,
+		preview: true,
+		autoRepair: { projectRoot: options.rootDir },
+		onDiagnostic: (issue) => diagnostics.push(issue)
+	});
+	assert.deepEqual(
+		result.errors,
+		diagnostics.filter((d) => d.severity === 'error').map((d) => d.message)
+	);
+	assert.equal(result.errors.length, 4);
+	assert.equal(result.reviewErrors.length, 1);
+	assert.match(result.reviewErrors[0], /circular include/);
+	assert.match(result.html.get('/'), /href="\/manual\/content\/api#send-body"/);
+	assert.equal(result.unresolved.get('/').issues.length, 5);
+	const configured = await compileDocs({
+		...options,
+		preview: true,
+		config: { fragmentAliases: { 'api.md#gone': '#missing' } }
+	});
+	assert.equal(configured.reviewErrors.length, 2);
+	assert.match(configured.reviewErrors.join(), /Invalid fragment alias/);
 });
 
 test('live preview reuses marked pages and follows additions, renames and deletions', async (t) => {
@@ -2672,6 +2710,7 @@ test('individual repairs reject unsafe, missing and conflicting destinations', a
 		true
 	);
 	assert.equal(preview.unresolved.get('/').issues.length, 1);
+	assert.match(preview.reviewErrors.join(), /Invalid linkRepairs destination/);
 	assert.match(preview.html.get('/'), /src="https:\/\/cdn.example.org\/logo.png"/);
 });
 
