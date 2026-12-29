@@ -7,7 +7,8 @@
 			"825ffb5f4da69f79d438",
 			"50e3c3479cf95067533c",
 			"af2aeb6d0623becc0ba0",
-			"138699f4f123c9406619"
+			"138699f4f123c9406619",
+			"35e278473665efa9081b"
 		],
 		"scripts/generate-content.mjs": [
 			"5b431ca131ac4cb7acf1",
@@ -100,6 +101,7 @@
 	},
 	"optionalFiles": {
 		"scripts/automatic-repairs.mjs": ["aa7eb8c349cf81ea52b7"],
+		"scripts/url-prefixes.mjs": ["318d7672bd96835830c2"],
 		"scripts/plugins.mjs": ["0d56b85b20f281aac57e"],
 		"src/routes/+page.server.js": ["55a7bf3d179ef411b7d7"],
 		"src/lib/shared/ThemeSlot.svelte": ["defd4562ec58aeb0411f"],
@@ -114,7 +116,8 @@
 			"092e31e8866ac99fa462",
 			"895dc6a785f749dc8c44",
 			"f6334077341e804ddf6b",
-			"a12dd44c264c3c92b9ff"
+			"a12dd44c264c3c92b9ff",
+			"8bf2e8a23debd20887ce"
 		],
 		"scripts/link-suggestions.mjs": [
 			"46a300e07b50bf872b72",
