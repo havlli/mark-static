@@ -198,7 +198,7 @@ export function resolveWithRepairs(options, content, resolve, titles) {
 		return { evidence, result, diagnostics, assets };
 	}
 	let pass = check();
-	const detected = { ...autoRepair, config, source: content };
+	const detected = { source: content, ...autoRepair, config };
 	const local = localRepairs(content, detected, pass.evidence, new Set(), watchImage);
 	Object.assign(settings, local.settings);
 	if (Object.keys(settings).length) {

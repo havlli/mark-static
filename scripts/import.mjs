@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { compileDocs } from './compile-docs.mjs';
-import { commonJSConfig, defaultDirectory, detectImport, relativeDir } from './detect-import.mjs';
+import { commonJSConfig, detectImport, relativeDir } from './detect-import.mjs';
 import { collectReferences, localRepairs } from './automatic-repairs.mjs';
 import { suggestExternalLinks } from './external-link-suggestions.mjs';
 import { planGeneratedDocs } from './generated-docs.mjs';
@@ -23,13 +23,11 @@ import {
 } from './import-repairs.mjs';
 import {
 	detectRepository,
-	matchRepository,
 	recoveryReport,
-	repositoryDocs,
 	repositoryHint,
-	repositoryOptions
+	repositoryFlags
 } from './repository-recovery.mjs';
-import { configSource, resolveContent } from './project.mjs';
+import { configSource, resolveContent, resolveRepositoryContent } from './project.mjs';
 import { apiReview } from './verify-api.mjs';
 
 const filename = 'markstatic.config.js';
@@ -531,8 +529,7 @@ export async function importDocs(args) {
 			'repair-link': { type: 'string', multiple: true, default: [] },
 			'repair-group': { type: 'string', multiple: true, default: [] },
 			'generated-docs': { type: 'string' },
-			repository: { type: 'string' },
-			'repository-path': { type: 'string' },
+			...repositoryFlags,
 			'accept-external-links': { type: 'boolean' },
 			'verify-api': { type: 'string' },
 			'static-mdx': { type: 'boolean' }
@@ -542,25 +539,7 @@ export async function importDocs(args) {
 	if (values.write && values['dry-run']) throw new Error('Choose --write or --dry-run.');
 	const root = process.cwd();
 	const reviewApi = apiReview(values['verify-api']);
-	const checkout = repositoryOptions(values.repository, values['repository-path']);
-	const content = await resolveContent(
-		positionals[0]
-			? path.resolve(positionals[0])
-			: checkout
-				? repositoryDocs(checkout)
-				: defaultDirectory(root)
-	);
-	const repository =
-		checkout &&
-		(await matchRepository(content, checkout, async () => {
-			const { pages } = await validateImport({
-				rootDir: root,
-				contentDir: content,
-				config: { staticMdx: values['static-mdx'] },
-				includeDrafts: false
-			});
-			return [...pages.keys()];
-		}));
+	const { content, repository } = await resolveRepositoryContent(root, positionals[0], values);
 	const mirror =
 		values['generated-docs'] === undefined
 			? undefined

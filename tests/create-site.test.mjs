@@ -652,6 +652,19 @@ test('repository recovery keeps edited Markdown and exports only referenced comp
 	const before = await inspect('copy');
 	assert.match(before.notes.join(' '), /source links.*code examples.*site images.*--repository/);
 	const args = ['copy', '--repository', 'upstream'];
+	const check = await run('check', ...args);
+	assert.match(check.stdout, /Using repository files from upstream\/docs \(matched index.md\)/);
+	assert.match(check.stdout, /Checked 3 documentation pages/);
+	assert.match((await run('check', '--repository', 'upstream')).stdout, /Checked 3/);
+	await run('export', ...args, '--out-dir', 'portable');
+	assert.match(
+		await fs.readFile(path.join(cwd, 'portable/static/content/guide.md'), 'utf8'),
+		/My edits/
+	);
+	assert.doesNotMatch(
+		await fs.readFile(path.join(cwd, 'portable/markstatic.config.js'), 'utf8'),
+		/upstream|autoRepair/
+	);
 	const { stdout } = await run('import', ...args, '--guide', '--dry-run');
 	assert.match(stdout, /Recovered 2 example files, 1 image and 2 repository links/);
 	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
@@ -691,6 +704,74 @@ test('repository recovery keeps edited Markdown and exports only referenced comp
 	assert.ok(!files.some((file) => /other\.png|private\.py|extra\.md/.test(file)));
 	await fs.rename(path.join(cwd, 'upstream'), path.join(cwd, 'removed'));
 	await runCli(['check'], { cwd: exported });
+	await runCli(['check'], { cwd: path.join(cwd, 'portable') });
+});
+
+test('a detached copy can use the current checkout without flags, even after local edits', async (t) => {
+	const readme = '# Start\n\n[Project](../README.md) ![Chart](/chart.png)';
+	const { cwd } = await importFixture(t, {
+		'original/.git/config': '[remote "origin"]\nurl = git@github.com:acme/manual.git',
+		'original/documentation/index.md': readme,
+		'original/documentation/example.md': '# Example',
+		'original/documentation/guide.md': '# Original',
+		'original/documentation/other.md': '# Upstream only',
+		'original/README.md': '# Project',
+		'original/public/chart.png': 'chart',
+		'edited/index.md': readme,
+		'edited/example.md': '# Example',
+		'edited/guide.md': '# Edited locally'
+	});
+	const root = path.join(cwd, 'original');
+	const run = (...args) => runCli(args, { cwd: root });
+	const { stdout } = await run('check', '../edited');
+	assert.match(stdout, /Using repository files from documentation/);
+	assert.match(stdout, /Checked 3/);
+	const plan = JSON.parse((await run('import', '../edited', '--json')).stdout);
+	assert.equal(plan.repositoryRecovery.path, 'documentation');
+	assert.equal(plan.repositoryRecovery.links, 1);
+	assert.equal(plan.repositoryRecovery.images, 1);
+	assert.equal(plan.config.content.dir, '../edited');
+	await assert.rejects(run('check', '../edited', '--no-config'), /Image target not found/);
+	await run('eject', 'exported', '--from', '../edited');
+	const snapshot = await fs.readFile(path.join(root, 'exported/markstatic.config.js'), 'utf8');
+	assert.match(snapshot, /repositoryPath: 'documentation'/);
+	assert.equal(await exists(path.join(root, 'markstatic.config.js')), false);
+	assert.equal(await exists(path.join(root, 'exported/static/content/other.md')), false);
+	assert.equal(
+		await fs.readFile(path.join(root, 'exported/static/content/guide.md'), 'utf8'),
+		'# Edited locally'
+	);
+});
+
+test('automatic matching respects ownership, ambiguity, drafts and repeated boilerplate', async (t) => {
+	const { cwd } = await importFixture(t, {
+		'original/.git/config': '[remote "origin"]\nurl = https://github.com/acme/manual',
+		'original/docs/index.md': '# Guide',
+		'original/docs/repeated.md': '# Guide',
+		'original/docs/private.md': '---\ndraft: true\n---\n# Hidden',
+		'original/docs/intro.md': '# Intro',
+		'original/docs/LICENSE.md': '# License'
+	});
+	const root = path.join(cwd, 'original');
+	const copy = path.join(cwd, 'copy');
+	await fs.cp(path.join(root, 'docs'), copy, { recursive: true });
+	await fs.writeFile(path.join(copy, 'intro.md'), '# Edits');
+	const inspect = async (...extra) =>
+		JSON.parse((await runCli(['import', '../copy', '--json', ...extra], { cwd: root })).stdout);
+	assert.equal((await inspect()).repositoryRecovery, undefined);
+	assert.equal((await inspect('--repository', '.')).repositoryRecovery.path, 'docs');
+	await fs.writeFile(path.join(copy, 'intro.md'), '# Intro');
+	await fs.cp(path.join(root, 'docs'), path.join(root, 'website/docs'), { recursive: true });
+	assert.equal((await inspect()).repositoryRecovery, undefined);
+	await fs.mkdir(path.join(root, 'website/.git'));
+	assert.equal((await inspect()).repositoryRecovery.path, 'docs');
+	await fs.rename(path.join(root, 'website'), path.join(root, 'other'));
+	await fs.mkdir(path.join(copy, '.git'));
+	await fs.writeFile(
+		path.join(copy, '.git/config'),
+		'[remote "origin"]\nurl = https://github.com/acme/fork'
+	);
+	assert.equal((await inspect()).config.site.repositoryUrl, 'https://github.com/acme/fork');
 });
 
 test('repository document imports use only published snippets and export them outside static', async (t) => {
@@ -776,7 +857,7 @@ test('repository documents respect checkout boundaries, local sources and litera
 });
 
 test('repository matching rejects ambiguous, stale and unsafe checkout sources before writing', async (t) => {
-	const { cwd, inspect } = await importFixture(t, {
+	const { cwd, inspect, run } = await importFixture(t, {
 		'copy/intro.md': '# Guide',
 		'copy/private.md': '---\ndraft: true\n---\n# Hidden',
 		'upstream/docs/intro.md': '# Guide',
@@ -786,6 +867,13 @@ test('repository matching rejects ambiguous, stale and unsafe checkout sources b
 		'upstream/package.json': '{"name":"manual","version":"1.0.0"}'
 	});
 	const args = ['copy', '--repository', 'upstream'];
+	await assert.rejects(run('check', ...args), /Multiple checkout directories match/);
+	await assert.rejects(run('build', 'copy', '--repository-path', 'docs'), /requires --repository/);
+	await assert.rejects(run('dev', ...args, '--no-config'), /--repository.*--no-config/);
+	await assert.rejects(
+		run('preview', ...args, '--repository-path', 'other'),
+		/No matching published/
+	);
 	await assert.rejects(inspect(...args, '--write'), /Multiple checkout directories match/);
 	const plan = await inspect(...args, '--repository-path', 'website/docs');
 	assert.equal(plan.repositoryRecovery.path, 'website/docs');
@@ -806,7 +894,10 @@ test('repository matching rejects ambiguous, stale and unsafe checkout sources b
 	);
 	await fs.writeFile(path.join(cwd, 'copy/package.json'), '{"name":"manual","version":"2.0.0"}');
 	await assert.rejects(inspect(...args, '--repository-path', 'docs', '--write'), /same release/);
+	await assert.rejects(run('check', ...args, '--repository-path', 'docs'), /same release/);
 	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	await fs.writeFile(path.join(cwd, 'markstatic.config.js'), 'throw new Error("never execute")');
+	await assert.rejects(run('check', ...args), /--repository.*project config/);
 });
 
 test('nested MkDocs recovers declared snippets without a GitHub origin and respects checkout boundaries', async (t) => {
@@ -825,6 +916,8 @@ test('nested MkDocs recovers declared snippets without a GitHub origin and respe
 		'copy/index.md': article
 	});
 	const args = ['--repository', 'project', '--repository-path', 'docs/en/docs'];
+	assert.match((await run('check', ...args)).stdout, /Checked 1/);
+	assert.match((await run('check', 'copy', ...args)).stdout, /Checked 1/);
 	const local = await inspect(...args);
 	assert.equal(local.config.content.dir, 'project/docs/en/docs');
 	assert.equal(local.config.site.repositoryUrl, undefined);

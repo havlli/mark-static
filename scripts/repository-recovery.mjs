@@ -3,6 +3,22 @@ import path from 'node:path';
 import { isPublicPath, publicEntry } from './content-paths.mjs';
 import { defaultDirectory, detectImport, docsDirectories, relativeDir } from './detect-import.mjs';
 
+export const repositoryFlags = {
+	repository: { type: 'string' },
+	'repository-path': { type: 'string' }
+};
+
+export function reportMatch({ root, detected }) {
+	if (!detected?.matchedSource) return;
+	const source = relativeDir(root, detected.source);
+	console.log(
+		`Using repository files from ${source} (matched ${detected.matchedSource}).`.replace(
+			/[\p{Cc}\p{Bidi_Control}]/gu,
+			' '
+		)
+	);
+}
+
 function directory(root, name) {
 	if (name === '.') return root;
 	if (publicEntry(root, name)?.isDirectory()) return path.join(root, name);
@@ -23,22 +39,27 @@ export function repositoryOptions(value, subdir) {
 	return { root, subdir };
 }
 
-export function repositoryDocs({ root, subdir }) {
-	const name = subdir ?? relativeDir(root, defaultDirectory(root));
-	const docs = directory(root, name);
-	if (docs) return docs;
-	const books = ['src', 'guide/src'].filter(
+function bookDirectories(root) {
+	return ['src', 'guide/src'].filter(
 		(dir) =>
 			publicEntry(root, path.posix.join(path.posix.dirname(dir), 'book.toml'))?.isFile() &&
 			directory(root, dir)
 	);
+}
+
+export function repositoryDocs({ root, subdir }) {
+	const name = subdir ?? relativeDir(root, defaultDirectory(root));
+	const docs = directory(root, name);
+	if (docs) return docs;
+	const books = bookDirectories(root);
 	if (books.length === 1) return directory(root, books[0]);
 	throw new Error('Cannot identify the documentation directory. Specify --repository-path.');
 }
 
 // Only compare published pages under known documentation directories. A common
 // filename alone is insufficient and a copied folder may contain local edits.
-function matchingSource(content, candidate, pages) {
+function matchingSource(content, candidate, pages, automatic) {
+	let first;
 	for (const source of pages) {
 		// Shared project instructions and licenses often appear verbatim in
 		// both source and documentation trees.
@@ -52,27 +73,81 @@ function matchingSource(content, candidate, pages) {
 		if (!file?.isFile() || !file.size || file.size > 1024 * 1024) continue;
 		if (publicEntry(content, source)?.size !== file.size) continue;
 		const bytes = readFileSync(path.join(content, source));
-		if (bytes.toString().trim() && bytes.equals(readFileSync(path.join(candidate, source))))
-			return source;
+		if (!bytes.toString().trim() || !bytes.equals(readFileSync(path.join(candidate, source))))
+			continue;
+		if (!automatic) return source;
+		// An unrelated project may share a boilerplate index or several
+		// copies of the same page. Require two different published documents
+		// before using a checkout the user didn't explicitly select.
+		if (!first) first = { source, bytes };
+		else if (!first.bytes.equals(bytes)) return first.source;
 	}
 }
 
-export async function matchRepository(content, { root, subdir }, publishedSources) {
+// A copied guide may be a subtree of a larger documentation site. Only try
+// these extra locations when comparing actual pages, never as defaults.
+const guideDirectories = ['doc', 'site/content', 'docs/guide', 'packages/guide'];
+
+// Use the renderer's publication rules without loading config or plugins
+// from either project. Drafts never count as evidence.
+async function publishedSources(rootDir, contentDir, staticMdx) {
+	const { createContentManifest } = await import('./generate-content.mjs');
+	const { sourceOf } = await import('./compile-docs.mjs');
+	const manifest = await createContentManifest({
+		rootDir,
+		contentDir,
+		config: { staticMdx },
+		includeDrafts: false
+	});
+	return manifest.pages.map(sourceOf);
+}
+
+function nestedCheckout(root, source) {
+	for (let dir = source; dir !== root; dir = path.dirname(dir)) {
+		if (lstatSync(path.join(dir, '.git'), { throwIfNoEntry: false })) return true;
+	}
+	return false;
+}
+
+export async function matchRepository(content, checkout, workingDir, staticMdx = false) {
+	const automatic = !checkout;
+	const { root, subdir } = checkout ?? { root: workingDir };
 	const local = relativeDir(root, content);
-	if ((local === '.' || isPublicPath(local)) && (subdir === undefined || local === subdir))
+	if (automatic) {
+		// The invocation directory is the only implicit checkout. Never
+		// search siblings or replace a folder's own repository metadata.
+		if (
+			local === '.' ||
+			docsDirectories.includes(local) ||
+			guideDirectories.includes(local) ||
+			(!local.startsWith('../') && (!isPublicPath(local) || local.includes('/'))) ||
+			!lstatSync(path.join(root, '.git'), { throwIfNoEntry: false })?.isDirectory()
+		)
+			return;
+		const { projectRoot, config } = detectImport(content);
+		if (projectRoot ? projectRoot !== root : config.site.repositoryUrl) return;
+	} else if ((local === '.' || isPublicPath(local)) && (subdir === undefined || local === subdir))
 		return { root, source: content };
 	const candidates =
 		subdir === undefined
-			? new Set([...docsDirectories, path.basename(content), 'src', 'guide/src'])
+			? new Set([
+					...docsDirectories,
+					...guideDirectories,
+					...(automatic ? bookDirectories(root) : [path.basename(content), 'src', 'guide/src'])
+				])
 			: [subdir];
-	const pages = await publishedSources();
+	let pages;
 	const matches = [];
 	for (const name of candidates) {
 		const source = directory(root, name);
-		if (!source) continue;
-		const matchedSource = matchingSource(content, source, pages);
+		if (!source || (automatic && (source === content || source.startsWith(content + path.sep))))
+			continue;
+		if (automatic && nestedCheckout(root, source)) continue;
+		pages ??= await publishedSources(workingDir, content, staticMdx);
+		const matchedSource = matchingSource(content, source, pages, automatic);
 		if (matchedSource) matches.push({ root, source, matchedSource });
 	}
+	if (automatic && matches.length !== 1) return;
 	if (matches.length > 1)
 		throw new Error(
 			'Multiple checkout directories match. Choose --repository-path from ' +

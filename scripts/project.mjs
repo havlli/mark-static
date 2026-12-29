@@ -4,7 +4,13 @@ import { findPackageJSON } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { inspect, parseArgs } from 'node:util';
-import { defaultDirectory, detectImport } from './detect-import.mjs';
+import { defaultDirectory } from './detect-import.mjs';
+import {
+	detectRepository,
+	matchRepository,
+	repositoryDocs,
+	repositoryOptions
+} from './repository-recovery.mjs';
 
 const components = { header: 'Header', sidebar: 'Sidebar', search: 'SearchModal' };
 
@@ -71,21 +77,37 @@ export async function resolveContent(dir) {
 	return content;
 }
 
+export async function resolveRepositoryContent(root, directory, values) {
+	const checkout = repositoryOptions(values.repository, values['repository-path']);
+	const content = await resolveContent(
+		directory !== undefined
+			? path.resolve(directory)
+			: checkout
+				? repositoryDocs(checkout)
+				: defaultDirectory(root)
+	);
+	const repository = await matchRepository(content, checkout, root, values['static-mdx']);
+	return { content, repository };
+}
+
 export async function loadProject(values, directory) {
 	if (values.config && values['no-config']) throw new Error('Choose --config or --no-config.');
 	const configFile = path.resolve(values.config ?? 'markstatic.config.js');
 	const useConfig = !values['no-config'] && (values.config || existsSync(configFile));
 	const root = useConfig ? path.dirname(configFile) : process.cwd();
+	const auto = !useConfig && !values['no-config'];
+	if (!auto && (values.repository !== undefined || values['repository-path'] !== undefined))
+		throw new Error(
+			'--repository cannot be combined with a project config or --no-config. Run import --repository <directory> --json to review settings for an existing config.'
+		);
 	let config = useConfig ? (await import(pathToFileURL(configFile).href)).default : {};
 	if (!config || typeof config !== 'object' || Array.isArray(config))
 		throw new Error('The project config must export a default object.');
-	const auto = !useConfig && !values['no-config'];
-	const configuredContent =
-		auto && directory === undefined
-			? defaultDirectory(root)
-			: path.resolve(root, config.content?.dir ?? 'docs');
-	const content = await resolveContent(path.resolve(directory ?? configuredContent));
-	const detected = auto && detectImport(content);
+	const configuredContent = path.resolve(root, config.content?.dir ?? 'docs');
+	const { content, repository } = auto
+		? await resolveRepositoryContent(root, directory, values)
+		: { content: await resolveContent(path.resolve(directory ?? configuredContent)) };
+	const detected = auto && detectRepository(content, repository);
 	if (detected) config = detected.config;
 	const theme = {
 		preset: values.theme ?? config.theme?.preset ?? 'default',
@@ -112,10 +134,11 @@ export async function loadProject(values, directory) {
 		!!useConfig &&
 		existsSync(path.join(root, 'scripts/generate-content.mjs')) &&
 		existsSync(path.join(root, 'src/routes'));
-	// A detached folder may have no checkout. Only consider companion
-	// directories inside the CLI project, never a sibling of the project.
+	// Without a known checkout, limit companion lookups to the CLI project
+	// or to the supplied directory if it is outside that project.
 	const insideProject = content === root || content.startsWith(root + path.sep);
 	const autoRepair = detected && {
+		source: detected.source,
 		repositoryRoot: detected.repositoryRoot,
 		projectRoot: detected.projectRoot ?? (insideProject ? root : content)
 	};

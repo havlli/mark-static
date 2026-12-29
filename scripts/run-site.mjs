@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadProject, applyTheme, copyApp, normalizeBase } from './project.mjs';
+import { reportMatch, repositoryFlags } from './repository-recovery.mjs';
 
 const packageRoot = path.resolve(import.meta.dirname, '..');
 const marker = '.mark-static-build';
@@ -99,6 +100,7 @@ export async function runSite(command, args) {
 			config: { type: 'string' },
 			'no-config': { type: 'boolean' },
 			legacy: { type: 'boolean' },
+			...(command !== 'generate' && repositoryFlags),
 			'include-drafts': { type: 'boolean' },
 			...(build
 				? {
@@ -119,8 +121,13 @@ export async function runSite(command, args) {
 	}
 	const project = await loadProject(values, positionals[0]);
 	const { content, root, config, autoRepair } = project;
-	const serveBuild = command === 'preview' && !values.legacy && !positionals.length;
+	const serveBuild =
+		command === 'preview' &&
+		!values.legacy &&
+		!positionals.length &&
+		values.repository === undefined;
 	if (project.detected && !serveBuild) {
+		reportMatch(project);
 		const hints = [...project.detected.frameworks, config.site.repositoryUrl];
 		if (config.includeRoots)
 			hints.push('includeRoots ' + Object.values(config.includeRoots).join(', '));

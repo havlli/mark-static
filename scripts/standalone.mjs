@@ -7,6 +7,7 @@ import { configureDeployment, deployTargets } from './deploy.mjs';
 import { writeContentManifest, slugify } from './generate-content.mjs';
 import { pluginEntries } from './plugins.mjs';
 import { applyTheme, configSource, copyApp, loadProject, normalizeBase } from './project.mjs';
+import { reportMatch, repositoryFlags } from './repository-recovery.mjs';
 
 const projectRoot = path.resolve(import.meta.dirname, '..');
 const defaultPackageManager = 'pnpm@10.28.0';
@@ -336,6 +337,7 @@ export async function eject(args) {
 		allowPositionals: true,
 		options: {
 			from: { type: 'string' },
+			...repositoryFlags,
 			'out-dir': { type: 'string' },
 			deploy: { type: 'string', default: 'static' },
 			config: { type: 'string' },
@@ -357,6 +359,7 @@ export async function eject(args) {
 		values,
 		values.from ?? (values['out-dir'] ? positionals[0] : undefined)
 	);
+	reportMatch(project);
 	await ensureEmptyTarget(output);
 	const target = await resolveTarget(path.resolve(output));
 	const inputs = [project.content, project.themeDir];
