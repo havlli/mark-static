@@ -67,11 +67,8 @@ test('review suggestions stay in the edition and leave generated sections to imp
 	assert.match(report, /href="\/manual\/content\/guide\/install"/);
 });
 
-test('the review download includes only checked IDs and keeps selections while filtering', async () => {
-	const script = await fs.readFile(
-		new URL('../src/lib/review-selection.js', import.meta.url),
-		'utf8'
-	);
+test('the review download keeps compatible selections across filters and clears edited destinations', async () => {
+	const { bindReview } = await import('../src/lib/review-selection.js');
 	const handlers = {};
 	const listen = (event, fn) => {
 		handlers[event] = fn;
@@ -94,7 +91,8 @@ test('the review download includes only checked IDs and keeps selections while f
 		}
 	};
 	const document = {
-		querySelector: () => ({ querySelector: (key) => controls[key] }),
+		querySelector: (key) =>
+			key === '#selection' ? { querySelector: (key) => controls[key] } : null,
 		querySelectorAll: (key) => (key === 'section' ? [section] : items),
 		documentElement: { classList: { add() {} } },
 		addEventListener: listen,
@@ -114,7 +112,7 @@ test('the review download includes only checked IDs and keeps selections while f
 	controls.select.addEventListener = (_, fn) => {
 		handlers.filter = fn;
 	};
-	runInNewContext(script, { document, window });
+	bindReview(document, window);
 	assert.ok(controls.button.disabled);
 	handlers.click();
 	assert.equal(downloaded, undefined);
@@ -136,7 +134,7 @@ test('the review download includes only checked IDs and keeps selections while f
 		classList: { contains: (name) => name === 'project' }
 	};
 	items.push(project);
-	runInNewContext(script, { document, window });
+	bindReview(document, window);
 	assert.equal(project.disabled, true);
 	items[0].checked = false;
 	handlers.change();
@@ -159,6 +157,94 @@ test('the review download includes only checked IDs and keeps selections while f
 		repairs: [items[1].value],
 		recovery: [project.value]
 	});
+	// Reuse the same download control with a third-party website selected
+	// alongside the existing local and project choices.
+	function field(value) {
+		return {
+			value,
+			defaultValue: value,
+			setAttribute() {},
+			addEventListener(event, fn) {
+				this[event] = fn;
+			}
+		};
+	}
+	const base = field('');
+	const path = field('news/feed.xml');
+	const preview = {
+		removeAttribute(name) {
+			delete this[name];
+		}
+	};
+	const groupButton = field();
+	const websiteChoices = [items[0], project, null].map((conflict, i) => ({
+		value: 'abcdef1234567890123' + i,
+		dataset: { conflicts: conflict?.value ?? '' }
+	}));
+	const group = {
+		querySelector: (key) =>
+			({ 'input[type="text"]': path, button: groupButton, a: preview, span: {} })[key],
+		querySelectorAll: () => websiteChoices
+	};
+	const list = { querySelectorAll: () => [group] };
+	const panel = {
+		querySelector: (key) =>
+			({ '#website-base': base, details: list, 'p[role="alert"]': {}, '#website-command': {} })[key]
+	};
+	const command = {};
+	const toolbar = document.querySelector('#selection');
+	document.querySelector = (key) =>
+		({ '#selection': toolbar, '#website': panel, '#review-command': command })[key];
+	bindReview(document, window);
+	assert.equal(list.hidden, true);
+	base.value = 'https://docs.example.org/v1';
+	base.input();
+	assert.equal(list.hidden, false);
+	assert.equal(preview.href, 'https://docs.example.org/v1/news/feed.xml');
+	assert.ok(websiteChoices[1].disabled);
+	groupButton.click();
+	assert.equal(controls.output.textContent, '4 selected');
+	handlers.click();
+	assert.deepEqual(downloaded, {
+		version: 3,
+		repairs: [items[1].value],
+		recovery: [project.value],
+		website: {
+			base: base.value + '/',
+			links: [{ id: websiteChoices[0].value }, { id: websiteChoices[2].value }]
+		}
+	});
+	assert.match(command.textContent, /--website https:\/\/docs.example.org\/v1\//);
+	path.value = '//other.example.org';
+	path.input();
+	assert.equal(preview.href, undefined);
+	assert.ok(groupButton.disabled);
+	assert.equal(controls.output.textContent, '2 selected');
+	assert.doesNotMatch(command.textContent, /--website/);
+	project.checked = false;
+	handlers.change();
+	path.value = 'new#section';
+	path.input();
+	groupButton.click();
+	assert.ok(project.disabled);
+	assert.ok(items[0].disabled);
+	controls.select.value = 'error';
+	handlers.filter();
+	assert.ok(panel.hidden);
+	handlers.click();
+	assert.deepEqual(
+		downloaded.website.links,
+		websiteChoices.map(({ value }) => ({ id: value, path: path.value }))
+	);
+	groupButton.click();
+	assert.equal(items[0].disabled, false);
+	groupButton.click();
+	base.value = 'https://example.org/';
+	base.input();
+	assert.equal(controls.output.textContent, '1 selected');
+	assert.equal(websiteChoices[0].checked, false);
+	handlers.click();
+	assert.equal(downloaded.version, 2);
 });
 
 test('automatic repairs track changed targets without reparsing or rerendering unchanged pages', async (t) => {

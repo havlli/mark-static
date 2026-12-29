@@ -625,6 +625,57 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			assert.equal(await fs.readFile(path.join(docs, 'index.md'), 'utf8'), index);
 		}
 	);
+	await t.test(
+		'repairs grouped website links from a packaged report under a different deployment base',
+		async () => {
+			const cwd = path.join(fixture, 'trusted website');
+			const docs = path.join(cwd, 'docs');
+			await fs.mkdir(docs, { recursive: true });
+			const index = '# Manual\n\n[Feed](/blog/feed.xml) [Again](/blog/feed.xml)';
+			await fs.writeFile(path.join(docs, 'index.md'), index);
+			await fs.writeFile(
+				path.join(docs, 'other.md'),
+				'# Other\n\n[Feed](/blog/feed.xml) [API](api/sdk/index.md#sdk.Widget) [Legacy](../class/Client.html#old)'
+			);
+			const run = (...args) => runNode([cli, ...args], { cwd });
+			const base = 'https://docs.example.org/guide/';
+			await run('build', 'docs', '--review', '--base', '/book', '--website', base);
+			const read = (file) => fs.readFile(path.join(cwd, 'build-review', file), 'utf8');
+			const report = await read('mark-static-review.html');
+			assert.match(report, /4 website repair options/);
+			assert.doesNotMatch(report, /local repair option|project option/);
+			assert.match(report, /id="website-base"[^>]+value="https:\/\/docs.example.org\/guide\/"/);
+			assert.match(report, /Select all 2 sources/);
+			assert.match(report, /value="api\/sdk\/#sdk.Widget"/);
+			assert.match(report, /Enter a replacement path/);
+			assert.match(await read('mark-static-review.js'), /review-website\.js/);
+			assert.match(await read('review-website.js'), /websitePath/);
+			const links = Array.from(
+				report.matchAll(/name="website" value="([a-f0-9]{20})".*?· <code>(.*?)<\/code>/g),
+				([, id, target]) => {
+					assert.ok(report.includes('href="#website-' + id + '"'));
+					return target.includes('Client.html') ? { id, path: 'reference/client#new' } : { id };
+				}
+			);
+			assert.equal(links.length, 4);
+			await fs.writeFile(
+				path.join(cwd, 'review.json'),
+				JSON.stringify({ version: 3, repairs: [], recovery: [], website: { base, links } })
+			);
+			await run('import', 'docs', '--review-file', 'review.json', '--website', base, '--write');
+			await run('build', '--strict', '--base', '/book');
+			const built = (file) => fs.readFile(path.join(cwd, 'build', file), 'utf8');
+			assert.equal(
+				(await built('index.html')).split('href="' + base + 'blog/feed.xml"').length - 1,
+				2
+			);
+			const other = await built('content/other.html');
+			for (const url of ['api/sdk/#sdk.Widget', 'blog/feed.xml', 'reference/client#new'])
+				assert.ok(other.includes('href="' + base + url + '"'));
+			assert.equal(await exists(path.join(cwd, 'build/review-website.js')), false);
+			assert.equal(await fs.readFile(path.join(docs, 'index.md'), 'utf8'), index);
+		}
+	);
 	await t.test('builds automatic homepages with edition and deployment paths', async () => {
 		const cwd = path.join(fixture, 'automatic home');
 		const content = path.join(cwd, 'docs');
@@ -1318,6 +1369,8 @@ async function exerciseReviewBuild(cli, fixture) {
 		report.replace(script, ''),
 		/<script|HIDDEN_DRAFT_MARKER|static review\/docs/
 	);
+	assert.match(report, /id="website-base"[^>]+value=""/);
+	assert.match(report, /Try the trusted website/);
 	assert.match(report, /4 local repair options · 1 page-only option/);
 	assert.match(report, /Use page without section/);
 	assert.match(report, /Include repair for all 2 occurrences/);

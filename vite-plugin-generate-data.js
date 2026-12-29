@@ -202,7 +202,16 @@ export default function dataGenerator(options) {
 				{ ...evidence, manifest, assets },
 				sourceAnchors(evidence)
 			);
-			if (config.recovery?.options?.length || links.some((link) => link.suggestion)) {
+			if (
+				config.recovery?.options?.length ||
+				config.recovery?.websites?.length ||
+				links.some((link) => link.suggestion)
+			) {
+				await fs.copyFile(
+					path.join(rootDir, 'src/lib/review-website.js'),
+					path.join(rootDir, publicDir, 'review-website.js'),
+					fs.constants.COPYFILE_EXCL
+				);
 				await fs.copyFile(
 					path.join(rootDir, 'src/lib/review-selection.js'),
 					path.join(rootDir, publicDir, selectionFile),

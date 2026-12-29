@@ -124,13 +124,44 @@ ${conflicts ? '<small>Choose this option or the individual repairs it covers.</s
 	return `<section><h2>Project options</h2><ul>${items.join('\n')}</ul></section>`;
 }
 
-function selection(choices, errors, projectCount) {
-	if (!choices.length && !projectCount) return '';
+function websiteOptions(links, base, byReference) {
+	if (!links.length) return '';
+	const groups = Map.groupBy(links, (link) => link.website.path || link.website.id);
+	const items = [];
+	for (const members of groups.values()) {
+		const { path } = members[0].website;
+		const choices = members.map(({ website, source, url, suggestion, occurrences }) => {
+			const project = byReference.get(JSON.stringify([source, url]));
+			const conflicts = [project?.id, suggestion?.id].filter(Boolean).join(' ');
+			return `<label id="website-${website.id}"><input type="checkbox" name="website" value="${website.id}" data-conflicts="${conflicts}"> ${code(source)} · ${code(url)}${repeats(occurrences)}</label>`;
+		});
+		items.push(`<li class="proposal suggestion website">
+<label>${path ? 'Path under this website' : 'This link leaves the docs folder. Enter a replacement path.'} <input type="text" value="${escapeHtml(path)}" spellcheck="false" autocomplete="off"></label>
+<a rel="noopener noreferrer" target="_blank"></a><span role="alert" hidden>Enter a relative path, optionally with a section. Omit the domain, initial slash and query.</span>
+${members.length > 1 ? `<button type="button">Select all ${members.length} sources</button>` : ''}
+${choices.join('\n')}</li>`);
+	}
+	return `<div id="website" class="controls">
+<h2>Trusted website</h2>
+<p>Find missing pages on the original documentation site. Enter its public HTTPS address, including any base path. The report only contacts that site when you open a link.</p>
+<label>Website URL <input id="website-base" type="url" autocomplete="off" spellcheck="false" placeholder="https://docs.example.org/guide/" value="${escapeHtml(base ?? '')}"></label>
+<p role="alert" hidden>Use a public HTTPS address without credentials, a port, a query or a section.</p>
+<details hidden><summary>Review ${count(groups.size, 'website destination')}</summary>
+<p>Open each proposed link to check its page and section. Edit the path if needed, then select the affected sources. Choose one repair per link. Changing the website or path clears the affected selections.</p>
+<section><ul>${items.join('\n')}</ul></section>
+</details>
+<p id="website-command" hidden>Confirm the website independently and inspect every path before saving. To check the selected website pages and sections online, append <code>--verify-website</code> to the import command above.</p>
+</div>`;
+}
+
+function selection(choices, errors, projectCount, websites) {
+	if (!choices.length && !projectCount && !websites) return '';
 	const fallbacks = choices.filter((link) => link.suggestion.pageOnly).length;
 	const counts = [
 		projectCount && count(projectCount, 'project option'),
 		choices.length && count(choices.length, 'local repair option'),
-		fallbacks && count(fallbacks, 'page-only option')
+		fallbacks && count(fallbacks, 'page-only option'),
+		websites && count(websites, 'website repair option')
 	].filter(Boolean);
 	return `<h2>Guided recovery</h2>
 <p><strong>${counts.join(' · ')}</strong></p>
@@ -138,11 +169,11 @@ function selection(choices, errors, projectCount) {
 <p class="controls">Download your selection and send the JSON file to the author. Nothing is saved on this site.</p>
 <details><summary>How to check selected repairs</summary>
 <p>From the project directory, replace <code>./docs</code> with your Markdown folder and keep the same repository options.</p>
-<code>npx mark-static import ./docs --review-file mark-static-repairs.json --dry-run</code>
+<code id="review-command">npx mark-static import ./docs --review-file mark-static-repairs.json --dry-run</code>
 <p>Inspect the settings and remaining issues. Use <code>--write</code> in place of <code>--dry-run</code> to create a new config. If you have a config, merge the settings you want by hand.</p>
 </details>
 <div id="selection" class="controls">
-<label>Show <select><option value="all">All issues</option><option value="suggestion">Repair options</option>${projectCount ? '<option value="project">Project options</option>' : ''}${errors ? '<option value="error">Build errors</option>' : ''}</select></label>
+<label>Show <select><option value="all">All issues</option><option value="suggestion">Repair options</option>${projectCount ? '<option value="project">Project options</option>' : ''}${websites ? '<option value="website">Website options</option>' : ''}${errors ? '<option value="error">Build errors</option>' : ''}</select></label>
 <output aria-live="polite"></output>
 <button type="button" disabled>Download selection</button>
 </div>
@@ -162,6 +193,12 @@ export function reviewHtml(unresolved, base, siteName, otherWarnings, repairs, r
 	const byTarget = new Map(repairs.map((link) => [key(link.source, link), link]));
 	const choices = repairs.filter((link) => link.suggestion);
 	const options = recovery?.options ?? [];
+	// The importer can also handle legacy HTML outside the docs tree. Only
+	// offer its candidates when the same link is missing in this snapshot.
+	const candidates = new Map(
+		(recovery?.websites ?? []).map((link) => [JSON.stringify([link.source, link.url]), link])
+	);
+	const websites = [];
 	const byReference = new Map();
 	for (const item of options)
 		for (const entry of item.links ?? []) byReference.set(JSON.stringify(entry), item);
@@ -177,14 +214,22 @@ export function reviewHtml(unresolved, base, siteName, otherWarnings, repairs, r
 			const href = path + '#' + encodeURIComponent(issue.id);
 			const label = issue.severity === 'error' ? 'Build error' : 'Warning';
 			const link = byTarget.get(key(page.source, issue));
-			const option =
-				issue.kind !== 'image' && byReference.get(JSON.stringify([page.source, issue.url]));
+			const reference = JSON.stringify([page.source, issue.url]);
+			const candidate = issue.kind === 'link' && candidates.get(reference);
+			if (candidate) {
+				websites.push({ ...candidate, suggestion: link?.suggestion });
+				candidates.delete(reference);
+			}
+			const option = issue.kind !== 'image' && byReference.get(reference);
 			const project = option
 				? `<div><a href="#proposal-${option.id}">Review project option · ${option.setting}</a></div>`
 				: '';
+			const website = candidate
+				? `<a class="controls" href="#website-${candidate.website.id}">Try the trusted website</a>`
+				: '';
 			const classes = issue.severity + (link?.suggestion || option ? ' suggestion' : '');
 			return `<li class="${classes}"><strong>${label}</strong> · <a href="${href}"><code><bdi>${escapeHtml(issue.url)}</bdi></code></a>${repeats(issue.count)}<br>${escapeHtml(issue.reason)}
-${project}${nextStep(issue, link, base, option)}</li>`;
+${project}${nextStep(issue, link, base, option)}${website}</li>`;
 		});
 		const content = review.map((item) => {
 			const text = [labels[item.kind], item.option, item.target, item.limit]
@@ -226,7 +271,7 @@ li.error > strong { color: light-dark(#a42a14, #ffae99); }
 small { display: block; margin-top: .35rem; }
 .proposal { margin-block: .5rem; padding: .6rem 1rem; border-left: .2rem solid var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .controls { display: none; }
-.interactive .controls { display: block; }
+.interactive .controls:not([hidden]) { display: block; }
 .interactive #selection { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; background: Canvas; padding-block: .85rem; border-bottom: 1px solid var(--line); }
 @media (min-width: 38rem) and (min-height: 28rem) {
   #selection { position: sticky; top: 0; z-index: 1; }
@@ -237,7 +282,13 @@ output { margin-left: auto; }
 button, select { font: inherit; border: 1px solid var(--line); border-radius: .4rem; padding: .35rem .7rem; }
 button { color: Canvas; background: var(--accent); font-weight: 600; }
 label:has(input:disabled), button:disabled { opacity: .55; cursor: default; }
-input { accent-color: var(--accent); width: 1.1rem; height: 1.1rem; vertical-align: middle; }
+input[type="checkbox"] { accent-color: var(--accent); width: 1.1rem; height: 1.1rem; vertical-align: middle; }
+#website { border-top: 1px solid var(--line); margin-top: 1rem; }
+#website label { display: block; }
+#website input:not([type="checkbox"]) { display: block; font: inherit; width: 100%; margin-top: .25rem; padding: .5rem; border: 1px solid var(--line); border-radius: .4rem; box-sizing: border-box; }
+#website [role="alert"] { color: light-dark(#a42a14, #ffae99); }
+.website button { display: block; margin-top: .6rem; font-size: .9rem; }
+#website label:target { outline: 2px solid var(--accent); }
 .proposal label { padding-block: .4rem; font-weight: 600; }
 .proposal:has(:target) { outline: 2px solid var(--accent); }
 </style></head>
@@ -248,8 +299,9 @@ input { accent-color: var(--accent); width: 1.1rem; height: 1.1rem; vertical-ali
 <p>${total ? count(total, 'link or content issue') + ' across ' + count(affected.length, 'page') + '. Select a target to jump to its first occurrence.' : 'No link or content issues found.'}</p>
 <p>Run <code>mark-static import --guide</code> to review repairs and <code>mark-static check</code> for all validation results before publishing.</p>
 ${recoveryAdvice(recovery)}
-${selection(choices, errors, options.length)}
+${selection(choices, errors, options.length, websites.length)}
 ${projectOptions(options, local)}
+${websiteOptions(websites, recovery?.website, byReference)}
 ${sections.join('\n')}
 </main></body></html>`;
 }
