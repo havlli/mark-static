@@ -1602,6 +1602,34 @@ test('counts actual link removals, page fallbacks and include placeholders once 
 	assert.deepEqual(restored.contentIssues, [expected[1]]);
 });
 
+test('hides leading imports only for fully supported component anchors', async (t) => {
+	const declaration = "import Reference from '@site/src/components/reference';";
+	const other = "import Other from '@site/src/components/other';";
+	const reference = '<Reference id="count">Count</Reference>';
+	const options = await fixture(t, {
+		'api.md': [declaration, '# API', reference, '~~~js\n' + declaration + '\n~~~'].join('\n\n'),
+		'page.mdx': [declaration + '\n' + other, '# Page', reference].join('\n\n')
+	});
+	const compile = createDocsCompiler({ ...options, config: { staticMdx: true } });
+	const result = await compile();
+	assert.doesNotMatch(result.html.get('/content/api'), /<p>import Reference/);
+	assert.match(result.html.get('/content/api'), /<pre><code[^]*@site\/src\/components\/reference/);
+	assert.doesNotMatch(result.html.get('/content/page'), /import Reference/);
+	assert.match(result.html.get('/content/page'), /import Other/);
+	assert.deepEqual(result.contentIssues, [
+		{ source: 'page.mdx', kind: 'mdx-import', occurrences: 1 }
+	]);
+	const page = path.join(options.rootDir, 'docs/page.mdx');
+	await fs.writeFile(
+		page,
+		[declaration, '# Page', reference, '<Reference id={prop} />'].join('\n\n')
+	);
+	const mixed = await compile([page]);
+	assert.match(mixed.html.get('/content/page'), /import Reference/);
+	assert.match(mixed.html.get('/content/page'), /<span id="count">Count<\/span>/);
+	assert.deepEqual(mixed.contentIssues, result.contentIssues);
+});
+
 test('rechecks static MDX imports and template calls after edits without diagnosing supported tabs', async (t) => {
 	const options = await fixture(t, {
 		'page.mdx': [
