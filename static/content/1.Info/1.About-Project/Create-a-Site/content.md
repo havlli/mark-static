@@ -29,6 +29,21 @@ Open **Unresolved links and images** above the article. The panel is called **Co
 
 Run `npx mark-static check ./docs` for all diagnostics and `npx mark-static import ./docs --guide` to review suggested repairs. Production builds still fail on missing local pages, assets and cross-page headings. Add `--strict` to fail on warnings as well. After a successful build, run `npx mark-static preview` without a directory to serve the built site.
 
+## Share a static preview
+
+To share the current state of a migration, build a review site and serve the saved files locally.
+
+```bash
+npx mark-static build ./docs --review
+npx mark-static preview --review
+```
+
+Upload `build-review/` to a static host to share the snapshot. The production directory `build/` stays separate. For a deployment under `/manual`, add `--base /manual` to the build. The preview remembers that path. If you choose a custom `--out-dir`, use it for both commands.
+
+Select **View full report** above any article. The report groups repeated targets by source, links to the first occurrence of each and lists other warnings. Review sites request `noindex`. Source filenames and unresolved destinations are visible to readers, so use a private host for sensitive material.
+
+Rebuild after editing. Review mode allows unresolved links and warnings, including on projects with `strict: true`. Invalid configuration, conflicting routes and include errors still block the build. Run `npx mark-static check ./docs` and build without `--review` for production.
+
 ## Recover missing examples and images
 
 If you edited a copy of the docs, run these commands from the original Git checkout. Your copy supplies the articles. The checkout can supply missing examples, images, project documents, Python API source and GitHub links.

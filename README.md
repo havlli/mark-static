@@ -24,6 +24,8 @@ npx mark-static build ./docs
 
 Publish the resulting `build/` directory on a [static host](#deployment). Run `npx mark-static preview` to serve the last build locally. With a folder, `npx mark-static preview ./docs` starts a live preview just like `dev`.
 
+To share a snapshot while links still need work, use [`build --review`](#share-a-static-preview).
+
 Both `dev` and `build` default to `./docs`. Pass `.` explicitly to use the current directory. This example builds a handbook for a GitHub Pages project at `/handbook`.
 
 ```bash
@@ -90,9 +92,26 @@ Run `npx mark-static dev ./docs` to start browsing before you finish the import.
 
 Open **Unresolved links and images** above the article to see the affected source file, build errors and warnings. The panel is called **Content and link issues** when there are also incomplete articles, unavailable includes or unexpanded expressions. Select a link target to jump to its first occurrence, or follow a source filename to another affected page. Counts include repeated references. The report lists up to 20 link targets and 20 content issues on this page, plus the 10 other pages with the most issues. It disappears when you resolve the last issue.
 
-Run `npx mark-static check ./docs` for the complete validation report or `npx mark-static import ./docs --guide` to review suggested repairs. The markers only appear during live preview. Missing pages, files, images and cross-page headings still stop a production build. Use `build --strict` to fail on warnings too.
+Run `npx mark-static check ./docs` for the complete validation report or `npx mark-static import ./docs --guide` to review suggested repairs. Missing pages, files, images and cross-page headings still stop a production build. Use `build --strict` to fail on warnings too.
 
 During development, the compiler caches Markdown and rendered pages in memory. An edit updates navigation and search, checks links against the new headings and routes, and reuses unchanged HTML. Changing a slug also updates pages linking to it. Only new or changed content assets need copying. Restarting the server or running a production build starts fresh.
+
+### Share a static preview
+
+Give reviewers a snapshot they can browse while you fix missing links, images and headings.
+
+```bash
+npx mark-static build ./docs --review
+npx mark-static preview --review
+```
+
+The first command writes `build-review/` and leaves `build/` alone. The second serves the saved snapshot locally, even if the Markdown has moved. Rebuild to pick up edits. To share it, upload the entire review directory to a static host. For a site at `/manual`, add `--base /manual` when building. To change the output directory, pass the same `--out-dir` to both commands.
+
+The build applies the usual repairs, then marks unresolved destinations in place. Working links, images, search and navigation stay available. Select **View full report** on any article to open `mark-static-review.html`. The report lists all affected pages, groups repeated targets, links to their first occurrences and includes other validation warnings.
+
+Review sites request `noindex` and expose source filenames and unresolved destinations. Check them before sharing and restrict access on your host for private content. Drafts stay excluded unless you enable `--include-drafts`.
+
+`--review` allows warnings even with `strict: true`. Choose either `--review` or `--strict` on the command line. Invalid configuration, conflicting routes and include errors still stop the build. Production and review builds each replace only their own output. Run `npx mark-static check ./docs` and build without `--review` before publishing.
 
 ### Check content fidelity
 
