@@ -1326,7 +1326,7 @@ test('review suggestions replay only selected current destinations and preserve 
 		'[Quick start](/old/quick-start?mode=all#setup) [Again](/old/quick-start?mode=all#setup)',
 		'[Install](guide.md#gone) [Installation](guide.md#instalation)',
 		'![Wrong](lost/logo.png) ![Existing](img/logo.png)',
-		'[Troubleshooting](old.md)'
+		'[Troubleshooting](old.md) [Retired chapter](guide.md#retired)'
 	].join('\n\n');
 	const { cwd, run, inspect } = await importFixture(t, {
 		'docs/index.md': home,
@@ -1360,9 +1360,12 @@ test('review suggestions replay only selected current destinations and preserve 
 		/duplicate link ID/
 	);
 	await select(...plan.unresolvedLinks.map((link) => link.suggestion.id));
+	const { stdout } = await run('import', ...args, '--dry-run');
+	for (const { id } of plan.unresolvedLinks) assert.ok(stdout.includes('[' + id + '] linkRepairs'));
+	assert.match(stdout, /removes the missing section from the destination\. See index\.md/);
 	const saved = await inspect(...args, '--write');
 	assert.deepEqual([...saved.errors, ...saved.warnings, ...saved.unresolvedLinks], []);
-	assert.equal(saved.appliedRepairs.length, 5);
+	assert.equal(saved.appliedRepairs.length, 6);
 	assert.ok(
 		saved.appliedRepairs.some((item) => item.evidence.includes('removes the missing section'))
 	);

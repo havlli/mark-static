@@ -405,7 +405,7 @@ function printRepairs(items, numbered) {
 			setting === 'imageRoot' || kind === 'image' ? 'image' : 'link'
 		);
 		console.log(line(`  ${prefix}[${id}] ${setting}  ${mapping} (${affected})`));
-		console.log(line(`    ${evidence}. See ${source}.`));
+		console.log(line(`    ${evidence.replace(/\.$/, '')}. See ${source}.`));
 		if (setting === 'urlPrefixes') {
 			for (const { url, target, fragment } of matches.slice(0, 3))
 				console.log(line('    ' + url + ' → ' + target + (fragment ? '#' + fragment : '')));
@@ -415,7 +415,7 @@ function printRepairs(items, numbered) {
 	}
 }
 
-function printReport(plan, source, guide, interactive) {
+function printReport(plan, source, guide, interactive, reviewFile = false) {
 	console.log(
 		line(`Found ${count(plan.pages, 'documentation page')} in ${plan.config.content.dir}.`)
 	);
@@ -483,7 +483,9 @@ function printReport(plan, source, guide, interactive) {
 	const { repairSuggestions, appliedRepairs } = plan;
 	if (appliedRepairs.length) {
 		console.log('Applied ' + count(appliedRepairs.length, 'reviewed repair') + '.');
-		printRepairs(appliedRepairs.slice(0, 5));
+		// A review download contains opaque IDs. Show the author every
+		// destination, including any page-only choices, before saving.
+		printRepairs(reviewFile ? appliedRepairs : appliedRepairs.slice(0, 5));
 	}
 	printIssues(plan);
 	if (
@@ -639,7 +641,7 @@ export async function importDocs(args) {
 		plan.written = filename;
 	}
 	if (values.json) return console.log(JSON.stringify(plan, null, 2));
-	if (!interactive) printReport(plan, source, values.guide, false);
+	if (!interactive) printReport(plan, source, values.guide, false, reviewIds.length > 0);
 	if (values.write)
 		console.log('Created ' + filename + '. Run mark-static check to validate the site.');
 	else if (lstatSync(filename, { throwIfNoEntry: false }))
