@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.4.11 - 2026-12-30
 
 - Detect local URL prefix replacements during import and in review builds. Preview matching pages and headings before approving a rule such as `/docs/` → `/latest/`.
 
