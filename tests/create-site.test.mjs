@@ -152,6 +152,7 @@ test('published package contains the scaffold CLI template payload', async () =>
 	assert.equal(files.has('scripts/create-site.mjs'), true);
 	assert.equal(files.has('scripts/deploy.mjs'), true);
 	assert.equal(files.has('scripts/import.mjs'), true);
+	assert.equal(files.has('scripts/review-recovery.mjs'), true);
 	assert.equal(files.has('scripts/automatic-repairs.mjs'), true);
 	assert.equal(files.has('scripts/link-suggestions.mjs'), true);
 	assert.equal(files.has('scripts/import-repairs.mjs'), true);

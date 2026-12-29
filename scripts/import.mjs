@@ -143,7 +143,7 @@ export async function planImport(
 	const { settings, roots, redirects } = localRepairs(content, detected, compiled, notes);
 	Object.assign(config, settings);
 	const generated = await planGeneratedDocs(content, mirror, compiled, notes, redirects);
-	const generatedRepairs = recovery?.generated(generated) ?? generated.generatedRepairs;
+	const generatedRepairs = recovery?.generated(generated, compiled) ?? generated.generatedRepairs;
 	if (generatedRepairs.length) config.generatedDocs = generated.generatedDocs;
 
 	// Report exactly what check will see after saving. Keep the rest of the
@@ -354,13 +354,16 @@ export async function planReview({ root, content, repository }) {
 		try {
 			const preview = await inspect(trial, true);
 			const mdx = trial.options.find((item) => item.setting === 'staticMdx');
-			if (mdx)
+			if (mdx) {
+				const remaining = new Set(trial.missing.map((entry) => JSON.stringify(entry)));
 				options.unshift({
 					...mdx,
+					links: recovery.missing.filter((entry) => !remaining.has(JSON.stringify(entry))),
 					errors: preview.errors.length,
 					warnings: preview.warnings.length,
 					before: plan.errors.length
 				});
+			}
 		} catch {
 			// A conflicting MDX route must not prevent sharing the Markdown snapshot.
 			summary.mdxConflict = true;

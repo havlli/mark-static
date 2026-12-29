@@ -207,7 +207,20 @@ export async function runSite(command, args) {
 	const workspace = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), 'mark-static-app-')));
 	let server;
 	try {
-		await prepareApp(workspace, { ...config, autoRepair, review });
+		let recovery;
+		// Import skips plugins and drafts. Only offer project-wide changes
+		// when this snapshot uses the same automatic detection as import.
+		if (review && autoRepair && !values['include-drafts']) {
+			const { planReview } = await import('./import.mjs');
+			try {
+				recovery = await planReview(project);
+			} catch (error) {
+				// Optional import analysis must not block a valid review site.
+				console.warn('Could not plan project recovery:', error.message);
+				recovery = { unavailable: true };
+			}
+		}
+		await prepareApp(workspace, { ...config, autoRepair, review, recovery });
 		const watchTheme = await applyTheme(workspace, project);
 		process.env.MARK_STATIC_SOURCE = content;
 		process.env.MARK_STATIC_PROJECT = root;
@@ -253,6 +266,10 @@ export async function runSite(command, args) {
 					'Use mark-static build --review to share a static preview with unresolved links.'
 				);
 		}
+		if (review && project.detected && !project.repository && /include/i.test(error.message))
+			console.error(
+				'For a copied folder, retry build --review with --repository <local-checkout> to recover project documents and examples.'
+			);
 		if (project.detected && /documentation issue|No Markdown content pages/.test(error.message))
 			console.error(importHint);
 		throw error;

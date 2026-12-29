@@ -129,6 +129,36 @@ test('the review download includes only checked IDs and keeps selections while f
 	handlers.click();
 	assert.equal(anchor.download, 'mark-static-repairs.json');
 	assert.deepEqual(downloaded, { version: 1, repairs: [items[0].value] });
+
+	const project = {
+		value: 'mapping-01234567890123456789',
+		dataset: { covers: items[0].value },
+		classList: { contains: (name) => name === 'project' }
+	};
+	items.push(project);
+	runInNewContext(script, { document, window });
+	assert.equal(project.disabled, true);
+	items[0].checked = false;
+	handlers.change();
+	assert.equal(project.disabled, false);
+	project.checked = true;
+	handlers.change();
+	assert.equal(items[0].disabled, true);
+	handlers.click();
+	assert.deepEqual(downloaded, { version: 2, repairs: [], recovery: [project.value] });
+	items[1].checked = true;
+	handlers.change();
+	controls.select.value = 'project';
+	handlers.filter();
+	assert.ok(items[1].hidden);
+	assert.equal(project.hidden, false);
+	assert.equal(controls.output.textContent, '2 selected');
+	handlers.click();
+	assert.deepEqual(downloaded, {
+		version: 2,
+		repairs: [items[1].value],
+		recovery: [project.value]
+	});
 });
 
 test('automatic repairs track changed targets without reparsing or rerendering unchanged pages', async (t) => {

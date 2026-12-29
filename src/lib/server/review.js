@@ -16,12 +16,13 @@ function key(source, { kind, url }) {
 	return JSON.stringify([source, kind === 'repository' ? 'link' : kind, url]);
 }
 
-function nextStep(issue, link, base) {
+function nextStep(issue, link, base, option) {
 	const suggestion = link?.suggestion;
 	const manual = link
 		? `<small>Manual repair · <code>--repair-link ${link.id}=destination</code></small>`
 		: '';
 	if (!suggestion) {
+		if (option) return manual;
 		const kind = /\{[{%][^{}]*[%}]\}/.test(issue.url) ? 'template' : issue.kind;
 		return `<div>${escapeHtml(link?.action ?? actions[kind] ?? 'Check the destination in the source.')}</div>${manual}`;
 	}
@@ -34,29 +35,121 @@ function nextStep(issue, link, base) {
 </div>${manual}`;
 }
 
-function selection(choices, errors) {
-	if (!choices.length) return '';
+function recoveryAdvice(recovery) {
+	if (!recovery) return '';
+	if (recovery.unavailable)
+		return '<p>Project recovery could not be checked. Run <code>mark-static import ./docs --dry-run</code> to inspect the cause.</p>';
+	const notes = [];
+	if (recovery.hint) {
+		notes.push(`<h2>Recover from the original repository</h2>
+<p>${escapeHtml(recovery.hint)}</p>
+<code>npx mark-static build ./docs --review --repository ../upstream</code>
+<p>Use a trusted checkout of the same release. For nested docs add <code>--repository-path docs/en</code> with the original folder. Review the rebuilt snapshot before selecting fixes. Only the author chooses the checkout.</p>`);
+	}
+	const recovered = [
+		[recovery.examples, 'example file'],
+		[recovery.images, 'image'],
+		[recovery.documents, 'project document'],
+		[recovery.python, 'Python API reference'],
+		[recovery.links, 'repository link']
+	]
+		.filter(([n]) => n)
+		.map(([n, name]) => count(n, name));
+	if (recovery.matched || recovered.length) {
+		notes.push(`<h2>Repository recovery</h2>
+<p>${recovered.length ? 'The import found ' + recovered.join(', ') + '.' : 'The documentation matches the supplied checkout.'}
+${recovery.links ? 'Open repository links to check whether readers need a running example or the source files.' : ''}
+${recovery.matched ? 'Keep the same checkout and repository options when importing.' : 'Keep the original source files available when building.'}</p>`);
+	}
+	if (recovery.mirror)
+		notes.push(
+			'<p>For remaining template markers, compare rendered Markdown from the same release with <code>mark-static import ./docs --generated-docs ../rendered --dry-run</code>. Inspect the generated sections before saving.</p>'
+		);
+	if (recovery.mdxConflict)
+		notes.push(
+			'<p>The static MDX trial failed. Run <code>mark-static import ./docs --static-mdx --dry-run</code> to inspect the conflict before including these files.</p>'
+		);
+	return notes.join('\n');
+}
+
+function code(value) {
+	return '<code><bdi>' + escapeHtml(value) + '</bdi></code>';
+}
+
+function describeOption(item) {
+	const { setting, from, to, source, occurrences, evidence } = item;
+	if (setting === 'staticMdx')
+		return `<strong>Include MDX as static Markdown</strong>
+<div>Include ${count(item.sources.length, 'published MDX file')}. JSX components will not run.</div>
+<div>Import trial using default settings · ${count(item.before, 'error')} before · ${count(item.errors, 'error')} and ${count(item.warnings, 'warning')} with MDX</div>
+<details><summary>Review included files</summary>${item.sources.map(code).join('<br>')}</details>`;
+	if (setting === 'generatedDocs')
+		return `<strong>Reconstruct generated sections</strong> · ${code(source)}
+<div>${evidence.map(escapeHtml).join(' · ')}</div>
+<div>Save a static snapshot for this page. Check its content after rebuilding, especially any interactive examples.</div>`;
+	const hosted = setting === 'externalLinks';
+	const title = hosted
+		? item.hostedApi
+			? 'Hosted API reference'
+			: 'External link mapping'
+		: 'Remove a URL prefix';
+	const target = hosted
+		? `<a href="${escapeHtml(to)}" rel="noopener noreferrer" target="_blank">${code(to)}</a>`
+		: code(to);
+	const caution = !hosted
+		? 'Matching URLs will use local pages under the site root.'
+		: 'Unverified HTTPS destination. Check the page and section before publishing.' +
+			(from.endsWith('/*')
+				? ' This also forwards future missing paths, queries and fragments under this prefix.'
+				: '');
+	return `<strong>${title}</strong> · ${count(occurrences, 'link')}
+<div>${code(from)} → ${target}</div>
+<div>${escapeHtml(evidence)}. See ${code(source)}.</div>
+<div>${caution}</div>`;
+}
+
+function projectOptions(options, local) {
+	if (!options.length) return '';
+	const items = options.map((item) => {
+		const covered = (item.links ?? []).flatMap(
+			([source, url]) => local.get(JSON.stringify([source, url])) ?? []
+		);
+		const conflicts = [...new Set(covered)].join(' ');
+		return `<li class="project suggestion proposal">
+<div id="proposal-${item.id}">${describeOption(item)}</div>
+<label class="controls"><input type="checkbox" name="repair" value="${item.id}" data-covers="${conflicts}" aria-describedby="proposal-${item.id}"> Include project option</label>
+${conflicts ? '<small>Choose this option or the individual repairs it covers.</small>' : ''}
+</li>`;
+	});
+	return `<section><h2>Project options</h2><ul>${items.join('\n')}</ul></section>`;
+}
+
+function selection(choices, errors, projectCount) {
+	if (!choices.length && !projectCount) return '';
 	const fallbacks = choices.filter((link) => link.suggestion.pageOnly).length;
-	const note = fallbacks ? ' · ' + count(fallbacks, 'page-only option') : '';
-	return `<h2>${count(choices.length, 'local repair option')}${note}</h2>
-<p>Suggested destinations open in a new tab. Each choice covers one target in one source file.${fallbacks ? ' Page-only options discard the missing section.' : ''}</p>
+	const counts = [
+		projectCount && count(projectCount, 'project option'),
+		choices.length && count(choices.length, 'local repair option'),
+		fallbacks && count(fallbacks, 'page-only option')
+	].filter(Boolean);
+	return `<h2>Guided recovery</h2>
+<p><strong>${counts.join(' · ')}</strong></p>
+<p>Check proposed destinations in a new tab.${choices.length ? ' Each local repair covers one target in one file.' : ''}${fallbacks ? ' Page-only options discard the missing section.' : ''}</p>
 <p class="controls">Download your selection and send the JSON file to the author. Nothing is saved on this site.</p>
 <details><summary>How to check selected repairs</summary>
-<p>From the project directory, replace <code>./docs</code> with your Markdown folder and keep the same import options.</p>
+<p>From the project directory, replace <code>./docs</code> with your Markdown folder and keep the same repository options.</p>
 <code>npx mark-static import ./docs --review-file mark-static-repairs.json --dry-run</code>
 <p>Inspect the settings and remaining issues. Use <code>--write</code> in place of <code>--dry-run</code> to create a new config. If you have a config, merge the settings you want by hand.</p>
 </details>
 <div id="selection" class="controls">
-<label>Show <select><option value="all">All issues</option><option value="suggestion">Repair options</option>${errors ? '<option value="error">Build errors</option>' : ''}</select></label>
+<label>Show <select><option value="all">All issues</option><option value="suggestion">Repair options</option>${projectCount ? '<option value="project">Project options</option>' : ''}${errors ? '<option value="error">Build errors</option>' : ''}</select></label>
 <output aria-live="polite"></output>
 <button type="button" disabled>Download selection</button>
 </div>
 <script type="module" src="./${selectionFile}"></script>`;
 }
 
-// All destinations and advice are readable without JavaScript. Only link to
-// published routes and generated markers, never to unresolved URLs.
-export function reviewHtml(unresolved, base, siteName, otherWarnings, repairs) {
+export function reviewHtml(unresolved, base, siteName, otherWarnings, repairs, recovery) {
 	const { affected, total } = issueSummary(unresolved);
 	let errors = 0;
 	for (const page of affected) {
@@ -68,6 +161,15 @@ export function reviewHtml(unresolved, base, siteName, otherWarnings, repairs) {
 	affected.sort((a, b) => b.errors - a.errors);
 	const byTarget = new Map(repairs.map((link) => [key(link.source, link), link]));
 	const choices = repairs.filter((link) => link.suggestion);
+	const options = recovery?.options ?? [];
+	const byReference = new Map();
+	for (const item of options)
+		for (const entry of item.links ?? []) byReference.set(JSON.stringify(entry), item);
+	const local = new Map(
+		choices
+			.filter((link) => link.kind !== 'image')
+			.map((link) => [JSON.stringify([link.source, link.url]), link.suggestion.id])
+	);
 	const sections = affected.map((page) => {
 		const { issues, review = [] } = unresolved.get(page.route);
 		const path = escapeHtml(base + page.route);
@@ -75,9 +177,14 @@ export function reviewHtml(unresolved, base, siteName, otherWarnings, repairs) {
 			const href = path + '#' + encodeURIComponent(issue.id);
 			const label = issue.severity === 'error' ? 'Build error' : 'Warning';
 			const link = byTarget.get(key(page.source, issue));
-			const classes = issue.severity + (link?.suggestion ? ' suggestion' : '');
+			const option =
+				issue.kind !== 'image' && byReference.get(JSON.stringify([page.source, issue.url]));
+			const project = option
+				? `<div><a href="#proposal-${option.id}">Review project option · ${option.setting}</a></div>`
+				: '';
+			const classes = issue.severity + (link?.suggestion || option ? ' suggestion' : '');
 			return `<li class="${classes}"><strong>${label}</strong> · <a href="${href}"><code><bdi>${escapeHtml(issue.url)}</bdi></code></a>${repeats(issue.count)}<br>${escapeHtml(issue.reason)}
-${nextStep(issue, link, base)}</li>`;
+${project}${nextStep(issue, link, base, option)}</li>`;
 		});
 		const content = review.map((item) => {
 			const text = [labels[item.kind], item.option, item.target, item.limit]
@@ -122,16 +229,17 @@ small { display: block; margin-top: .35rem; }
 .interactive .controls { display: block; }
 .interactive #selection { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; background: Canvas; padding-block: .85rem; border-bottom: 1px solid var(--line); }
 @media (min-width: 38rem) and (min-height: 28rem) {
-  #selection { position: sticky; top: 0; }
+  #selection { position: sticky; top: 0; z-index: 1; }
   html { scroll-padding-top: 6rem; }
 }
 summary, button, label { cursor: pointer; }
 output { margin-left: auto; }
 button, select { font: inherit; border: 1px solid var(--line); border-radius: .4rem; padding: .35rem .7rem; }
 button { color: Canvas; background: var(--accent); font-weight: 600; }
-button:disabled { opacity: .55; cursor: default; }
+label:has(input:disabled), button:disabled { opacity: .55; cursor: default; }
 input { accent-color: var(--accent); width: 1.1rem; height: 1.1rem; vertical-align: middle; }
 .proposal label { padding-block: .4rem; font-weight: 600; }
+.proposal:has(:target) { outline: 2px solid var(--accent); }
 </style></head>
 <body><main>
 <a href="${escapeHtml(base)}/">← ${escapeHtml(siteName)}</a>
@@ -139,7 +247,9 @@ input { accent-color: var(--accent); width: 1.1rem; height: 1.1rem; vertical-ali
 <p><strong>${count(errors, 'build error')} · ${count(total - errors + otherWarnings.length, 'warning')}</strong></p>
 <p>${total ? count(total, 'link or content issue') + ' across ' + count(affected.length, 'page') + '. Select a target to jump to its first occurrence.' : 'No link or content issues found.'}</p>
 <p>Run <code>mark-static import --guide</code> to review repairs and <code>mark-static check</code> for all validation results before publishing.</p>
-${selection(choices, errors)}
+${recoveryAdvice(recovery)}
+${selection(choices, errors, options.length)}
+${projectOptions(options, local)}
 ${sections.join('\n')}
 </main></body></html>`;
 }

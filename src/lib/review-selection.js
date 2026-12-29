@@ -4,21 +4,32 @@ const toolbar = document.querySelector('#selection');
 const download = toolbar.querySelector('button');
 const status = toolbar.querySelector('output');
 const filter = toolbar.querySelector('select');
-const choices = document.querySelectorAll('input[name="repair"]');
+const choices = Array.from(document.querySelectorAll('input[name="repair"]'));
+const projects = choices.filter((input) => input.dataset?.covers !== undefined);
+const byId = new Map(choices.map((input) => [input.value, input]));
 
-function selectedIds() {
-	return Array.from(choices)
-		.filter((input) => input.checked)
-		.map((input) => input.value);
+function selectedIds(inputs) {
+	return inputs.filter((input) => input.checked).map((input) => input.value);
 }
 
 function update() {
-	const count = selectedIds().length;
+	for (const input of choices) input.disabled = false;
+	for (const project of projects) {
+		for (const id of project.dataset.covers.split(' ')) {
+			const local = byId.get(id);
+			if (!local) continue;
+			if (project.checked) {
+				local.checked = false;
+				local.disabled = true;
+			} else if (local.checked) project.disabled = true;
+		}
+	}
+	const count = selectedIds(choices).length;
 	download.disabled = !count;
 	status.textContent = count + ' selected';
 }
 
-filter.addEventListener('change', () => {
+function filterIssues() {
 	for (const section of document.querySelectorAll('section')) {
 		let visible = false;
 		for (const item of section.querySelectorAll('li')) {
@@ -27,14 +38,23 @@ filter.addEventListener('change', () => {
 		}
 		section.hidden = !visible;
 	}
-});
+}
 
+filter.addEventListener('change', filterIssues);
+document.addEventListener('click', (event) => {
+	if (filter.value === 'error' && event.target.closest('a[href^="#proposal-"]')) {
+		filter.value = 'all';
+		filterIssues();
+	}
+});
 document.addEventListener('change', update);
 window.addEventListener('pageshow', update);
 download.addEventListener('click', () => {
-	const repairs = selectedIds();
-	if (!repairs.length) return;
-	const json = JSON.stringify({ version: 1, repairs }, null, 2);
+	const repairs = selectedIds(choices.filter((input) => input.dataset?.covers === undefined));
+	const recovery = selectedIds(projects);
+	if (!repairs.length && !recovery.length) return;
+	const selection = projects.length ? { version: 2, repairs, recovery } : { version: 1, repairs };
+	const json = JSON.stringify(selection, null, 2);
 	const link = document.createElement('a');
 	link.download = 'mark-static-repairs.json';
 	link.href = window.URL.createObjectURL(new window.Blob([json], { type: 'application/json' }));

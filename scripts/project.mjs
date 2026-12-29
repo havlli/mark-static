@@ -146,6 +146,7 @@ export async function loadProject(values, directory) {
 		root,
 		content,
 		detected,
+		repository,
 		autoRepair,
 		configuredContent,
 		standalone,

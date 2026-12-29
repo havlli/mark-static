@@ -73,18 +73,22 @@ export function reviewRecovery(ids) {
 			options.push({ id, setting: 'staticMdx', sources });
 			pending?.delete(id);
 		},
-		generated({ generatedDocs, generatedRepairs }) {
+		generated({ generatedDocs, generatedRepairs }, { fragments }) {
 			const groups = Map.groupBy(generatedRepairs, (entry) => entry.source);
+			const references = Map.groupBy(fragments, (link) => link.target);
 			for (const [source, value] of Object.entries(generatedDocs)) {
 				const id = token('generated', [source, value]);
 				const evidence = [...new Set(groups.get(source).map((entry) => entry.evidence))];
-				options.push({ id, setting: 'generatedDocs', source, evidence });
+				const links = (references.get(source) ?? []).map((link) => [link.source, link.url]);
+				options.push({ id, setting: 'generatedDocs', source, evidence, links });
 				if (pending && !pending.delete(id)) delete generatedDocs[source];
 			}
 			return generatedRepairs.filter(({ source }) => Object.hasOwn(generatedDocs, source));
 		},
 		mappings(compiled, suggestions, external) {
 			const selected = [];
+			if (!pending) this.missing = compiled.missing.map(({ source, url }) => [source, url]);
+			if (!suggestions.length && !pending?.size) return selected;
 			const scopes = mappingScope(compiled);
 			const hosted = new Set(external.filter((item) => item.hostedApi).map((item) => item.pattern));
 			for (const item of suggestions) {

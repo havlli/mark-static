@@ -202,7 +202,7 @@ export default function dataGenerator(options) {
 				{ ...evidence, manifest, assets },
 				sourceAnchors(evidence)
 			);
-			if (links.some((link) => link.suggestion)) {
+			if (config.recovery?.options?.length || links.some((link) => link.suggestion)) {
 				await fs.copyFile(
 					path.join(rootDir, 'src/lib/review-selection.js'),
 					path.join(rootDir, publicDir, selectionFile),
@@ -216,7 +216,8 @@ export default function dataGenerator(options) {
 					options.basePath,
 					site?.name || 'Documentation',
 					otherWarnings,
-					links
+					links,
+					config.recovery
 				),
 				{ flag: 'wx' }
 			);

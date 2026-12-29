@@ -556,6 +556,75 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			await exerciseReviewBuild(cli, fixture);
 		}
 	);
+	await t.test(
+		'replays project recovery and local repairs from one packaged review report',
+		async () => {
+			const cwd = path.join(fixture, 'project recovery');
+			const docs = path.join(cwd, 'docs');
+			await fs.mkdir(docs, { recursive: true });
+			const index = [
+				'# Manual',
+				'[Mode](ref.md#further-reading) [API](api/classes/Client.md#open-) [Guide](guide.mdx)',
+				'[A](https://docs.example.org/a.html) [B](https://docs.example.org/b.html)',
+				'[Install](old/install.md) ![Logo](/logo.png)'
+			].join('\n\n');
+			for (const [file, text] of Object.entries({
+				'index.md': index,
+				'typedoc.json': '{}',
+				'a.md': '# A',
+				'b.md': '# B',
+				'guide.mdx': '# Guide\n\nMDX_BODY_MARKER',
+				'hidden.mdx': '---\ndraft: true\n---\n# Hidden',
+				'install.md': '# Install',
+				'ref.md': '---\nfurther_reading: [https://example.com/start]\n---\n# Reference'
+			}))
+				await fs.writeFile(path.join(docs, file), text);
+			const run = (...args) => runNode([cli, ...args], { cwd });
+			const report = () =>
+				fs.readFile(path.join(cwd, 'build-review/mark-static-review.html'), 'utf8');
+			await run('build', 'docs', '--review', '--base', '/book');
+			const before = await report();
+			assert.match(before, /recover site images/);
+			assert.match(before, /build .\/docs --review --repository/);
+			const repo = path.join(cwd, 'private-checkout');
+			// Framework metadata comes from the chosen checkout.
+			await fs.cp(docs, path.join(repo, 'docs'), { recursive: true });
+			await fs.mkdir(path.join(repo, 'public'));
+			await fs.writeFile(path.join(repo, 'public/logo.png'), 'image');
+			const args = ['docs', '--repository', 'private-checkout'];
+			await run('build', ...args, '--review', '--base', '/book');
+			const html = await report();
+			assert.match(html, /Repository recovery/);
+			assert.match(html, /1 image/);
+			assert.match(html, /3 project options · 1 local repair option/);
+			assert.match(html, /Hosted API reference/);
+			assert.match(html, /Unverified HTTPS destination/);
+			assert.match(html, /href="https:\/\/docs.example.org\/api\/classes\/Client.html#open-"/);
+			assert.match(html, /Reconstruct generated sections/);
+			assert.match(html, /Include MDX as static Markdown/);
+			assert.match(html, /JSX components will not run/);
+			assert.doesNotMatch(html, /hidden\.mdx|MDX_BODY_MARKER|private-checkout|project recovery/);
+			const ids = Array.from(html.matchAll(/name="repair" value="([^"]+)"/g), (match) => match[1]);
+			const recovery = ids.filter((id) => id.includes('-'));
+			const repairs = ids.filter((id) => !id.includes('-'));
+			assert.equal(recovery.length, 3);
+			for (const id of recovery) assert.ok(html.includes('href="#proposal-' + id + '"'));
+			assert.equal(repairs.length, 1);
+			await fs.writeFile(
+				path.join(cwd, 'review.json'),
+				JSON.stringify({ version: 2, repairs, recovery })
+			);
+			await run('import', ...args, '--review-file', 'review.json', '--write');
+			await run('build', '--base', '/book', '--strict');
+			const output = await fs.readFile(path.join(cwd, 'build/index.html'), 'utf8');
+			assert.match(output, /href="\/book\/content\/guide"/);
+			assert.match(output, /href="\/book\/content\/ref#further-reading"/);
+			assert.match(output, /href="https:\/\/docs.example.org\/api\/classes\/Client.html#open-"/);
+			assert.match(output, /href="\/book\/content\/install"/);
+			assert.doesNotMatch(output, /Guided recovery|mark-static-review/);
+			assert.equal(await fs.readFile(path.join(docs, 'index.md'), 'utf8'), index);
+		}
+	);
 	await t.test('builds automatic homepages with edition and deployment paths', async () => {
 		const cwd = path.join(fixture, 'automatic home');
 		const content = path.join(cwd, 'docs');
