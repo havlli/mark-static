@@ -147,17 +147,18 @@
 </main>
 
 <style>
+	/* Ship both faces with the homepage CSS so the first layout has the final metrics. */
 	@font-face {
 		font-family: 'Geist';
 		font-weight: 100 900;
-		src: url('./fonts/geist.woff2') format('woff2');
-		font-display: swap;
+		src: url('./fonts/geist.woff2?inline') format('woff2');
+		font-display: optional;
 	}
 	@font-face {
 		font-family: 'Instrument Serif';
 		font-style: italic;
-		src: url('./fonts/instrument-serif-italic.woff2') format('woff2');
-		font-display: swap;
+		src: url('./fonts/instrument-serif-italic.woff2?inline') format('woff2');
+		font-display: optional;
 	}
 	.landing,
 	:global(.masthead) {

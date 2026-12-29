@@ -132,6 +132,9 @@
 		border-radius: 9px;
 	}
 	kbd {
+		/* Keep the search button in place when Ctrl changes to ⌘ on Apple devices. */
+		min-width: 46px;
+		text-align: center;
 		font:
 			12px 'Geist',
 			sans-serif;
