@@ -46,7 +46,7 @@ Rebuild after editing. Review mode allows unresolved links and warnings, includi
 
 ### Review and return selected repairs
 
-Open **Guided recovery** in the report. Choose **Project options** to review changes that affect multiple links or pages. Automatic detection can offer these choices on published content without a project config. With a custom config, `--no-config` or `--include-drafts`, you can still review individual repairs.
+Open **Guided recovery** in the report. Choose **Project options** to review changes that affect multiple links or pages. Project and website choices require automatic detection on published content without a project config. With a custom config, `--no-config` or `--include-drafts`, you can still review individual repairs.
 
 - Check the MDX trial results and filenames before including all published MDX as static Markdown. JSX components do not run.
 - Choose which pages to reconstruct from local evidence, such as a generated API index or a reading list. Check the static replacement after rebuilding.
@@ -55,9 +55,9 @@ Open **Guided recovery** in the report. Choose **Project options** to review cha
 
 Choose **Repair options** to include local suggestions. Open the proposed page, heading or image to verify it. Choose **Use page without section** only if readers can find what they need from the top of that page.
 
-Check the repairs you want and choose **Download selection**. Each individual choice applies to every use of that target and resource kind in the same article. A project rule and the local repairs it covers cannot be selected together. Send `mark-static-repairs.json` to the author. The file contains just the format version and selected IDs.
+Check the repairs you want and choose **Download selection**. Each individual choice applies to every use of that target and resource kind in the same article. Choose one destination per link. A project rule disables conflicting individual choices. Send `mark-static-repairs.json` to the author.
 
-Check the selection from the project directory with the original Markdown folder and repository options.
+Check local and project choices from the project directory with the original Markdown folder and repository options. If you selected website links, include the website address as shown below.
 
 ```bash
 npx mark-static import ./docs --review-file mark-static-repairs.json --dry-run
@@ -66,6 +66,24 @@ npx mark-static import ./docs --review-file mark-static-repairs.json --dry-run
 Import looks up the current destinations and checks the result. Stale or repeated IDs stop the import. Use `--write` in place of `--dry-run` to create a new config. If you have a config, inspect `--json` and merge the selected settings by hand. Run `npx mark-static check` before publishing.
 
 The links and advice stay readable without JavaScript. You can also use `npx mark-static import ./docs --guide` and enter `!` to choose a suggested destination for an individual link.
+
+### Restore links to the original website
+
+If your copy lacks pages from the public site, choose **Website options** in the review report. Enter the trusted HTTPS base, including any path prefix. To prefill the field, run the following command.
+
+```bash
+npx mark-static build ./docs --review --website https://docs.example.org/guide/
+```
+
+Open the suggested links to check each destination and section. Edit paths relative to the website base. For example, enter `reference/client#open` for `https://docs.example.org/guide/reference/client#open`. Select the affected articles individually or as a group. Changing the path or website clears the affected selections.
+
+Choose **Download selection**. A selection with website links includes the base URL and any edited paths alongside the IDs. The author must independently confirm the website and pass the same base to import. Inspect the proposed destinations before saving.
+
+```bash
+npx mark-static import ./docs --review-file mark-static-repairs.json --website https://docs.example.org/guide/ --dry-run
+```
+
+Import works offline by default. Add `--verify-website` to check up to 32 selected web pages and their exact static anchors online. A failed check blocks writing. Use `--write` in place of `--dry-run` to create the config with the selected links. Run `npx mark-static check` and rebuild before publishing.
 
 ## Recover missing examples and images
 

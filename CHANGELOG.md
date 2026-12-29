@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- Recover missing links from a trusted HTTPS website in the static review report. Edit proposed paths, select individual articles or groups and download the choices alongside project and local repairs.
+- Prefill the report with `build --review --website`. Confirm the same website with `import --review-file` and `--website`. Add `--verify-website` to check selected destinations and exact static anchors online before saving. Earlier review files still work.
+
 ## 0.4.6 - 2026-12-29
 
 - Review static MDX, generated sections, hosted API references, HTTPS mappings and URL prefixes alongside individual links in the static review report. Download one selection and recheck it with `import --review-file`. Earlier review downloads remain supported.

@@ -127,11 +127,11 @@ Open **View full report** and choose **Repair options**. Start with **Project op
 
 For a copied folder, the report can suggest a [trusted checkout](#recover-files-from-a-local-checkout). Run `npx mark-static build ./docs --review --repository ../upstream` and review the new snapshot. The report summarizes recovered files and references. Check whether links to source directories should lead to live demos. Only the author supplies local paths.
 
-Project options use automatic detection on published content. A custom config, `--no-config` or `--include-drafts` keeps the report limited to the current snapshot and individual repairs. The report can reveal MDX filenames and proposed external destinations. Inspect it before sharing.
+Project options and trusted website recovery use automatic detection on published content. A custom config, `--no-config` or `--include-drafts` keeps the report limited to the current snapshot and individual repairs. The report can reveal MDX filenames and proposed external destinations. Inspect it before sharing.
 
-Check the repairs you want, then choose **Download selection**. Filtering keeps your selections. Choose either a mapping or the individual repairs it covers. Without JavaScript you can still follow links, read advice and use the [individual link IDs](#fix-a-remaining-link-or-image).
+Check the repairs you want, then choose **Download selection**. Filtering keeps your selections. Choose one repair per link. Selecting a project rule disables the individual choices it covers. Without JavaScript you can still follow links, read advice and use the [individual link IDs](#fix-a-remaining-link-or-image).
 
-Give `mark-static-repairs.json` to the author. From the project directory, check the selection against the current Markdown before saving. Keep the same repository options you used to build the report.
+Give `mark-static-repairs.json` to the author. Keep the same repository options you used to build the report. For local repairs and project options, check the selection from the project directory before saving. If you also selected website links, [confirm the website](#recover-links-from-a-trusted-website) when importing.
 
 ```bash
 npx mark-static import ./docs --review-file mark-static-repairs.json --dry-run
@@ -139,9 +139,31 @@ npx mark-static import ./docs --review-file mark-static-repairs.json --write
 npx mark-static check
 ```
 
-The download contains a format version and selected IDs only. Reports with project options use version 2. Unchecked generated sections stay out of that import. Older version 1 selections still work. Import derives the destinations and content again. Unknown, changed or repeated choices stop the command before writing. If choices conflict, rebuild the report or review them separately with `import --guide`.
+Selections with only local and project options contain IDs. Import still accepts versions 1 and 2. Unchecked generated sections stay out of a project selection. Import derives the destinations and content again. Unknown, changed or repeated choices stop the command before writing. If choices conflict, rebuild the report or review them separately with `import --guide`.
 
 Only `--write` creates a new config. It can save partial repairs. For an existing config, use `--dry-run --json` and merge the desired settings by hand. Import skips your config and plugins, so a custom route may be available only in the review site.
+
+### Recover links from a trusted website
+
+When you have only part of a manual, the original site may still host its API reference, examples or feed. Choose **Website options** in the report and enter the public HTTPS address where the docs live. You can also prefill it when building the review.
+
+```bash
+npx mark-static build ./docs --review --website https://docs.example.org/guide/
+```
+
+Open each proposed destination to check the page and section. With this base, `/api/client/index.md#Client.run` becomes `https://docs.example.org/guide/api/client/#Client.run`. The website path is independent of the review site's `--base`. Edit the relative path if the published URL differs. Legacy HTML links outside the docs tree start blank. Images, drafts, missing sections on existing pages and URLs with queries are excluded.
+
+Select individual sources or all available sources for the same path. Editing the path clears those selections. Changing the website clears all website selections. **Download selection** includes these choices alongside other repairs. Version 3 adds the website base and any edited relative paths to the selected IDs.
+
+The author must independently confirm the website and supply the same base when importing. Inspect every destination before saving. The importer rejects a different base, absolute replacements, traversal and queries. Each accepted choice saves a source-specific `linkRepairs` entry. The Markdown stays unchanged.
+
+```bash
+npx mark-static import ./docs --review-file mark-static-repairs.json --website https://docs.example.org/guide/ --dry-run
+npx mark-static import ./docs --review-file mark-static-repairs.json --website https://docs.example.org/guide/ --verify-website --write
+npx mark-static check
+```
+
+Website recovery works offline by default. To list candidates without a download, use `import ./docs --website https://docs.example.org/guide/ --json`. With a selection, add `--verify-website` to either import command to check up to 32 distinct pages online. It checks HTTP responses and exact IDs or named anchors in static HTML up to 2 MiB. For text and XML feeds it checks the response type. Failed checks stop the import before writing. A successful response cannot confirm that the page is the one you intended.
 
 ### Check content fidelity
 
