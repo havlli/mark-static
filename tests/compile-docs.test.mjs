@@ -10,6 +10,9 @@ import { runInNewContext } from 'node:vm';
 import { parseDocument } from 'htmlparser2';
 import { findAll, findOne, innerText } from 'domutils';
 import { collectContentFiles, compileDocs, createDocsCompiler } from '../scripts/compile-docs.mjs';
+import { collectReferences } from '../scripts/automatic-repairs.mjs';
+import { individualLinks, sourceAnchors } from '../scripts/link-suggestions.mjs';
+import { reviewHtml } from '../src/lib/server/review.js';
 import { redirectHtml } from '../scripts/redirects.mjs';
 import { createSearch } from '../src/lib/search.js';
 import { load as loadExample } from '../src/website/home.server.js';
@@ -25,6 +28,108 @@ async function fixture(t, files) {
 	}
 	return { rootDir, contentDir: 'docs', basePath: '/manual', includeDrafts: false };
 }
+
+test('review suggestions stay in the edition and leave generated sections to import', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Start',
+			'[Install](old/install.md) [Hints](old/tips.md)',
+			'[Example](examples/index.md#modal)',
+			'[Read more](language.md#further-reading)'
+		].join('\n\n'),
+		'examples/index.md':
+			'---\ntitle: Examples\n---\n<ClientOnly>\n  <ExampleRepl />\n</ClientOnly>',
+		'language.md': '---\nfurther_reading: [https://example.com/learn]\n---\n# Language',
+		'guide/install.md': '# Install',
+		'fr/install.md': '# Installation',
+		'fr/tips.md': '# Tips'
+	});
+	const { evidence, hooks } = collectReferences();
+	const result = await compileDocs({
+		...options,
+		config: { locales: ['en', 'fr'] },
+		preview: true,
+		...hooks
+	});
+	const links = individualLinks(
+		path.join(options.rootDir, 'docs'),
+		{ ...result, ...evidence },
+		sourceAnchors(evidence)
+	);
+	assert.deepEqual(
+		links.filter((link) => link.suggestion).map((link) => link.suggestion.to),
+		['/content/guide/install']
+	);
+	assert.equal(links.filter((link) => link.action?.includes('generatedRepairs')).length, 2);
+	const report = reviewHtml(result.unresolved, '/manual', 'Docs', [], links);
+	assert.match(report, /inspect generatedRepairs/);
+	assert.doesNotMatch(report, /Use page without section|\/fr\//);
+	assert.match(report, /href="\/manual\/content\/guide\/install"/);
+});
+
+test('the review download includes only checked IDs and keeps selections while filtering', async () => {
+	const script = await fs.readFile(
+		new URL('../src/lib/review-selection.js', import.meta.url),
+		'utf8'
+	);
+	const handlers = {};
+	const listen = (event, fn) => {
+		handlers[event] = fn;
+	};
+	const controls = {
+		button: { addEventListener: listen },
+		select: { addEventListener: listen },
+		output: {}
+	};
+	const items = ['warning', 'error'].map((severity, i) => ({
+		value: '1234567890123456789' + i,
+		checked: false,
+		classList: { contains: (name) => name === severity }
+	}));
+	const section = { querySelectorAll: () => items };
+	let downloaded;
+	const anchor = {
+		click() {
+			downloaded = JSON.parse(anchor.href);
+		}
+	};
+	const document = {
+		querySelector: () => ({ querySelector: (key) => controls[key] }),
+		querySelectorAll: (key) => (key === 'section' ? [section] : items),
+		documentElement: { classList: { add() {} } },
+		addEventListener: listen,
+		createElement: () => anchor
+	};
+	const window = {
+		addEventListener: listen,
+		Blob: class {
+			constructor([json]) {
+				this.json = json;
+			}
+		},
+		URL: { createObjectURL: (blob) => blob.json },
+		setTimeout() {}
+	};
+	// Filter and checkbox changes have separate handlers.
+	controls.select.addEventListener = (_, fn) => {
+		handlers.filter = fn;
+	};
+	runInNewContext(script, { document, window });
+	assert.ok(controls.button.disabled);
+	handlers.click();
+	assert.equal(downloaded, undefined);
+	items[0].checked = true;
+	handlers.change();
+	assert.equal(controls.button.disabled, false);
+	assert.equal(controls.output.textContent, '1 selected');
+	controls.select.value = 'error';
+	handlers.filter();
+	assert.ok(items[0].hidden);
+	assert.equal(items[1].hidden, false);
+	handlers.click();
+	assert.equal(anchor.download, 'mark-static-repairs.json');
+	assert.deepEqual(downloaded, { version: 1, repairs: [items[0].value] });
+});
 
 test('automatic repairs track changed targets without reparsing or rerendering unchanged pages', async (t) => {
 	const signature = '## client.send(body: string) {#send-body}';

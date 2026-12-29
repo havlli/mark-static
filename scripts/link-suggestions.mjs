@@ -1,5 +1,6 @@
 import { hash } from 'node:crypto';
 import path from 'node:path';
+import { generatedMarkers } from '../src/lib/markdown/metadata.js';
 import { isPublicPath, sourceOf } from './compile-docs.mjs';
 import { isLandingFile, stripOrderPrefix } from './generate-content.mjs';
 
@@ -152,9 +153,8 @@ function imageIndex(content, assets) {
 	return images;
 }
 
-function headingChoice(links, page, anchors) {
-	const { source, target, hash } = links[0];
-	if (anchors.has(target + '#' + hash.toLowerCase())) return;
+function headingChoice(links, page) {
+	const { source, target } = links[0];
 	const heading = similarHeading(links);
 	if (heading)
 		return {
@@ -197,7 +197,7 @@ function pageChoice(links, names, pages) {
 
 function suggest(links, context) {
 	const { kind, source, target, url, asset } = links[0];
-	const { sources, editions, images, anchors, pages } = context;
+	const { sources, editions, images, pages } = context;
 	const origin = sources.get(source);
 	if (!origin || !isPublicPath(source) || kind === 'repository') return;
 	const raw = url.split(/[?#]/, 1)[0];
@@ -213,7 +213,7 @@ function suggest(links, context) {
 	}
 	if (kind === 'heading') {
 		const page = sources.get(target);
-		if (page?.edition === origin.edition) return headingChoice(links, page, anchors);
+		if (page?.edition === origin.edition) return headingChoice(links, page);
 	} else if (kind === 'link') {
 		return pageChoice(links, editions.get(origin.edition), pages);
 	}
@@ -227,9 +227,16 @@ export function individualLinks(content, compiled, anchors) {
 	const context = {
 		...pageIndex(compiled.manifest),
 		images: imageIndex(content, compiled.assets),
-		anchors,
 		pages: compiled.pages
 	};
+	// The importer can reconstruct generated indexes and reading lists.
+	// Dropping the fragment here would hide that recovery from the author.
+	const generated = new Set();
+	for (const target of new Set(compiled.fragments.map((item) => item.target))) {
+		const page = compiled.pages.get(target);
+		if (page.generatedSections || (!page.sections.length && generatedMarkers(page.body).length))
+			generated.add(target);
+	}
 	const grouped = Map.groupBy(resources, ({ source, kind, url, target }) =>
 		JSON.stringify([source, kind, url, target])
 	);
@@ -247,7 +254,17 @@ export function individualLinks(content, compiled, anchors) {
 			severity,
 			occurrences: items.length
 		};
-		const choice = suggest(items, context);
+		const fragment = items[0].hash;
+		if (kind === 'heading') {
+			if (anchors.has(target + '#' + fragment.toLowerCase())) link.action = actions.anchor;
+			else if (
+				generated.has(target) ||
+				(fragment === 'further-reading' && compiled.pages.get(target).furtherReading)
+			)
+				link.action =
+					'Run mark-static import --json and inspect generatedRepairs. Supply rendered Markdown with --generated-docs if needed.';
+		}
+		const choice = !link.action && suggest(items, context);
 		if (choice) {
 			// Bind replay to the reviewed destination and its scope. Neither the
 			// deployment base nor the order of unrelated articles affects an ID.

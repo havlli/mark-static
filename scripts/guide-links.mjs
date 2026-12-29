@@ -11,7 +11,7 @@ export function count(amount, noun) {
 function printLinks(links, start) {
 	for (const [
 		i,
-		{ id, source, kind, severity, label, url, occurrences, suggestion }
+		{ id, source, kind, severity, label, url, occurrences, suggestion, action }
 	] of links.entries()) {
 		const number = start === undefined ? '' : start + i + 1 + '. ';
 		const text = label ? ' “' + label + '”' : '';
@@ -21,6 +21,7 @@ function printLinks(links, start) {
 		);
 		if (suggestion)
 			console.log(line('    Suggested ' + suggestion.to + ' · ' + suggestion.evidence));
+		else if (action) console.log(line('    ' + action));
 	}
 }
 

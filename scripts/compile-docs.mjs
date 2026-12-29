@@ -756,7 +756,9 @@ function resolveResource(context, page, resource) {
 	const source = sourceOf(page);
 	const reason = key === 'src' ? 'Invalid image URL' : 'Invalid link URL';
 	context.report('linkError', 'url', `${source}: ${reason}: ${resolved}`, source, resolved);
-	return context.preview ? { reason, severity: 'error', href: null, destination: resolved } : null;
+	return context.preview
+		? { kind: 'url', reason, severity: 'error', href: null, destination: resolved }
+		: null;
 }
 
 function resolveLocalResource(
@@ -828,7 +830,7 @@ function resolveLocalResource(
 		if (!error && key === 'href')
 			context.record(source, fallback === null ? 'removed-link' : 'page-fallback', url);
 		context.report(level, kind, `${source}: ${reason}: ${url}`, source, target, hash);
-		return context.preview ? { reason, severity, href: error ? null : fallback } : fallback;
+		return context.preview ? { kind, reason, severity, href: error ? null : fallback } : fallback;
 	}
 	const missing = (kind, reason, target, fallback) =>
 		problem('linkError', kind, reason, target, fallback);
@@ -1587,7 +1589,9 @@ function resolvePages(
 				id = 'ms-unresolved-' + (i + 1);
 				while (result.anchors.has(id) || result.aliases.has(id)) id += '-';
 			}
-			unresolved.get(page.route).issues.push({ url: destination ?? url, reason, severity, id });
+			unresolved
+				.get(page.route)
+				.issues.push({ url: destination ?? url, kind: resolved.kind, reason, severity, id });
 			// Preserve the cached rendering when the same resource is still missing.
 			const previous = result.urls?.[i];
 			return previous?.reason === reason &&

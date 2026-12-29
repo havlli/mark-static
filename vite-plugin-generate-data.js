@@ -10,13 +10,15 @@ import {
 	resolveImageRoot,
 	sourceOf
 } from './scripts/compile-docs.mjs';
+import { collectReferences } from './scripts/automatic-repairs.mjs';
+import { individualLinks, sourceAnchors } from './scripts/link-suggestions.mjs';
 import { manifestModule } from './scripts/generate-content.mjs';
 import { publicDir } from './scripts/content-paths.mjs';
 import { resolvePythonPackages } from './scripts/python-api.mjs';
 import { resolveIncludeRoots, resolveRepositoryIncludes } from './scripts/includes.mjs';
 import { redirectHtml } from './scripts/redirects.mjs';
 import { reportFile } from './src/lib/preview.js';
-import { reviewHtml } from './src/lib/server/review.js';
+import { reviewHtml, selectionFile } from './src/lib/server/review.js';
 
 const contentId = 'virtual:mark-static/content';
 const pagesId = 'virtual:mark-static/pages';
@@ -127,8 +129,16 @@ export default function dataGenerator(options) {
 	// A checkout may contain the build, dependencies and unrelated work.
 	// Watch individual companion files, including missing images, only.
 	const images = new Set();
+	const references = reviewBuild && collectReferences();
+	const warningKinds = reviewBuild && new Map();
 	const compile = createDocsCompiler({
 		...options,
+		...references?.hooks,
+		onDiagnostic: reviewBuild
+			? ({ severity, message, kind }) => {
+					if (severity === 'warning') warningKinds.set(message, kind);
+				}
+			: options.onDiagnostic,
 		preview: options.preview || reviewBuild,
 		autoRepair: config.autoRepair,
 		watchImage: options.preview ? (file) => images.add(file) : undefined
@@ -183,10 +193,31 @@ export default function dataGenerator(options) {
 			// Link and content warnings have richer per-page entries. Keep the
 			// remaining checks (titles, duplicate headings, alt text) separate.
 			const covered = new Set(linkWarnings);
-			const otherWarnings = warnings.filter((message) => !covered.has(message));
+			const otherWarnings = warnings
+				.filter((message) => !covered.has(message))
+				.map((message) => ({ message, kind: warningKinds.get(message) }));
+			const { evidence } = references;
+			const links = individualLinks(
+				contentRoot,
+				{ ...evidence, manifest, assets },
+				sourceAnchors(evidence)
+			);
+			if (links.some((link) => link.suggestion)) {
+				await fs.copyFile(
+					path.join(rootDir, 'src/lib/review-selection.js'),
+					path.join(rootDir, publicDir, selectionFile),
+					fs.constants.COPYFILE_EXCL
+				);
+			}
 			await fs.writeFile(
 				path.join(rootDir, publicDir, reportFile),
-				reviewHtml(unresolved, options.basePath, site?.name || 'Documentation', otherWarnings),
+				reviewHtml(
+					unresolved,
+					options.basePath,
+					site?.name || 'Documentation',
+					otherWarnings,
+					links
+				),
 				{ flag: 'wx' }
 			);
 		}
