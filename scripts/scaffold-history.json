@@ -5,7 +5,8 @@
 		"scripts/compile-docs.mjs": [
 			"75e759f770343e4acc75",
 			"825ffb5f4da69f79d438",
-			"50e3c3479cf95067533c"
+			"50e3c3479cf95067533c",
+			"af2aeb6d0623becc0ba0"
 		],
 		"scripts/generate-content.mjs": [
 			"5b431ca131ac4cb7acf1",
@@ -39,12 +40,14 @@
 		"src/routes/+layout.svelte": [
 			"577ce92371226af96f1a",
 			"756964ebc132271ca3f3",
-			"321af4fa3f81b0917863"
+			"321af4fa3f81b0917863",
+			"dcb4d6cd69dc46853a81"
 		],
 		"src/routes/+page.svelte": [
 			"2b280de3ccfcdbe26812",
 			"5c44db96d57aef4dbb32",
-			"4aed09bf7d53250d90b1"
+			"4aed09bf7d53250d90b1",
+			"0108ec9c91104f92ea57"
 		],
 		"src/routes/404/+page.svelte": ["f7ebd8c68a8f64d27c57"],
 		"src/routes/DarkModeResolver.svelte": ["e37c9ca90c6f2064d010", "557dfa65e5b1eb0181d4"],
@@ -69,7 +72,8 @@
 			"b4c5ffa10a0096f0b754",
 			"443a21848cb1336d765b",
 			"b154b9012796c23f63a9",
-			"2280a52b343dafd2a9fa"
+			"2280a52b343dafd2a9fa",
+			"0492c4723dd2d96727c2"
 		],
 		"src/routes/content/[...slug]/ImageModal.svelte": [
 			"1647867a355d990d6259",
@@ -81,7 +85,8 @@
 			"84ad6213b1733f35693e",
 			"d6f435dfa0a78c3c1525",
 			"287fd7282debbe4c4364",
-			"3547977137e77387257d"
+			"3547977137e77387257d",
+			"8883b4c382403ea0a99f"
 		],
 		"vite.config.js": ["0524f6a285f43b70908a", "4eb37a7ca1bc92f82e32", "2fa177cfb2eff8c5e571"]
 	},
@@ -91,7 +96,10 @@
 		"src/routes/+page.server.js": ["55a7bf3d179ef411b7d7"],
 		"src/lib/shared/ThemeSlot.svelte": ["defd4562ec58aeb0411f"],
 		"scripts/includes.mjs": ["edbd347109da4044737d"],
-		"scripts/content-paths.mjs": ["3dc40fb3b771e41d0b55", "70b857d9b87d5f21447b"]
+		"scripts/content-paths.mjs": ["3dc40fb3b771e41d0b55", "70b857d9b87d5f21447b"],
+		"src/lib/server/article.js": ["d76e70a942b289c97032"],
+		"src/lib/shared/DocsHome.svelte": ["cff3ef3b1164b869caf8"],
+		"src/lib/shared/PreviewIssues.svelte": ["975594b6e69d81363d8e"]
 	},
 	"dependencies": {
 		"dom-serializer": "^3.1.1",
