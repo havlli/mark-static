@@ -2,10 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.4.9 - 2026-12-29
 
 - Use **Check selection** in a review report to see how many website destinations need checking and copy an online verification or offline review command.
 - Verify large website selections in automatic batches. The CLI reports failed URLs and reasons, blocks writing on any failed check and includes a verification summary with `--json`.
+- Apply the saved or system theme before the first paint. The public homepage loads both fonts with its styles and keeps the search shortcut in place.
 
 ## 0.4.8 - 2026-12-29
 
