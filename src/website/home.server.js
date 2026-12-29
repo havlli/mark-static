@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import hljs from 'highlight.js';
 import { compileDocs, assertValid } from '../../scripts/compile-docs.mjs';
+import { recoveryExample } from './recovery.server.js';
 
 // Run the same compiler as the CLI at prerender time. Only this small, trusted
 // example is sent to the browser. The public site's own search stays separate.
@@ -39,5 +40,10 @@ export async function load() {
 			};
 		})
 	);
-	return { files, searchIndex: manifest.searchIndex, version };
+	return {
+		files,
+		searchIndex: manifest.searchIndex,
+		version,
+		recovery: await recoveryExample(rootDir)
+	};
 }

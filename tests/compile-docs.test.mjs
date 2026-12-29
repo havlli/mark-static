@@ -505,6 +505,50 @@ test('public homepage pairs the example files with compiled articles and searcha
 	assert.match(gear.article, /Waterproof jacket/);
 });
 
+test('homepage recovery previews only the selected repairs and keeps navigation local', async () => {
+	const { recovery, files } = await loadExample();
+	assert.equal(recovery.source, 'index.md');
+	assert.deepEqual(recovery.link, { from: 'old-route.md', to: 'lake.md' });
+	assert.deepEqual(recovery.image, {
+		from: 'alpine.svg',
+		to: 'https://trailbook.example/alpine.svg'
+	});
+
+	for (const [html, issues, hasLink, hasImage] of [
+		[recovery.original, ['image', 'link'], false, false],
+		[recovery.linkOnly, ['image'], true, false],
+		[recovery.imageOnly, ['link'], false, true],
+		[recovery.repaired, [], true, true]
+	]) {
+		const nodes = parseDocument(html).children;
+		const markers = findAll((node) => node.attribs['data-example-issue'], nodes);
+		assert.deepEqual(
+			markers.map((node) => node.attribs['data-example-issue']),
+			issues
+		);
+		const links = findAll((node) => node.name === 'a', nodes);
+		assert.deepEqual(
+			links.map((node) => node.attribs.href),
+			hasLink ? ['#recovery-preview'] : []
+		);
+		const images = findAll((node) => node.name === 'img', nodes);
+		assert.deepEqual(
+			images.map((node) => node.attribs.src),
+			hasImage ? ['/content/alpine.svg'] : []
+		);
+		assert.doesNotMatch(html, /data-ms-unresolved|<h[12]\b|https?:/);
+	}
+	assert.match(recovery.destination, /<h3 [^>]+>Lake loop<\/h3>/);
+	assert.match(recovery.destination, /href="#recovery-preview">Back to the weekend guide/);
+	const ids = findAll(
+		(node) => node.attribs.id,
+		parseDocument(
+			files.find((file) => file.sourcePath === 'trails.md').article + recovery.destination
+		).children
+	).map((node) => node.attribs.id);
+	assert.equal(new Set(ids).size, ids.length);
+});
+
 test('resolves source files, folder landings, custom slugs, anchors and assets together', async (t) => {
 	const options = await fixture(t, {
 		'index.md':
