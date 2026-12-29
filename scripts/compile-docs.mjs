@@ -429,6 +429,20 @@ function cleanPage(context, file, asset, absolute) {
 	return match;
 }
 
+// A renamed copy can still use the original folder as a URL prefix, e.g.
+// /guide/index.html for packages/guide. Never shadow a local directory.
+function repositoryPage(context, { raw, file, asset, absolute }) {
+	const { repositoryPath, contentRoot, sources, routes } = context;
+	if (!absolute || !repositoryPath || repositoryPath === '.' || file !== asset) return;
+	const prefix = path.posix.basename(repositoryPath);
+	if (file !== prefix && !file.startsWith(prefix + '/')) return;
+	if (referenceTail(raw.replace(/\/$/, '')) !== file || !absent(contentRoot, prefix)) return;
+	if (isDraftPath(context, file.replace(/\.mdx?$/i, ''))) return;
+	if (file === prefix) return routes.get('/');
+	const local = file.slice(prefix.length + 1);
+	return sources.get(local) ?? cleanPage(context, local, local, true);
+}
+
 function resolveFragment({ anchors, headings, aliases }, hash) {
 	if (anchors.has(hash)) return hash;
 	// Tables of contents may slugify the original heading text differently.
@@ -956,7 +970,9 @@ function resolveLocalResource(
 					if (context.suggestPrefixes) prefixMatches = matchingPrefixes(context, path, hash);
 				}
 			}
-			const recovered = !repaired && missingLanding(context, raw, file, asset, absolute);
+			const recovered =
+				!repaired &&
+				(missingLanding(context, raw, file, asset, absolute) ?? repositoryPage(context, resource));
 			if (recovered) return pageLink(recovered);
 		}
 

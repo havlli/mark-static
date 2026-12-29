@@ -1485,6 +1485,26 @@ test('clean URLs keep assets and landings and never guess the first page in a di
 	assert.match(errors.join(), /Image target not found: \/docs\/topic/);
 });
 
+test('a renamed checkout copy preserves the original guide prefix unless a local folder owns it', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Home\n\n[Install](/guide/index.html?mode=all#install) [API](/guide/api.md)\n\n## Install',
+		'api.md': '# Reference'
+	});
+	options.config = { site: { repositoryPath: 'packages/guide' } };
+	const { errors, html } = await compileDocs(options);
+	assert.deepEqual(errors, []);
+	assert.match(html.get('/'), /href="\/manual\/\?mode=all#install">Install/);
+	assert.match(html.get('/'), /href="\/manual\/content\/api">API/);
+	const guide = path.join(options.rootDir, 'docs/guide');
+	await fs.mkdir(guide);
+	await fs.writeFile(path.join(guide, 'api.md'), '# Local');
+	const local = await compileDocs(options);
+	assert.match(local.html.get('/'), /href="\/manual\/content\/guide\/api">API/);
+	assert.equal(local.errors.length, 1);
+	assert.match(local.errors[0], /guide\/index\.html/);
+});
+
 test('resolves clean URLs and directory indexes through published pages and anchors', async (t) => {
 	const options = await fixture(t, {
 		'_index.md': [
