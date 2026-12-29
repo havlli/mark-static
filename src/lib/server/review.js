@@ -126,31 +126,47 @@ ${conflicts ? '<small>Choose this option or the individual repairs it covers.</s
 
 function websiteOptions(links, base, byReference) {
 	if (!links.length) return '';
-	const groups = Map.groupBy(links, (link) => link.website.path || link.website.id);
+	const groups = Map.groupBy(links, ({ website }) =>
+		JSON.stringify([website.asset, website.path || website.id])
+	);
 	const items = [];
 	for (const members of groups.values()) {
-		const { path } = members[0].website;
-		const choices = members.map(({ website, source, url, suggestion, occurrences }) => {
-			const project = byReference.get(JSON.stringify([source, url]));
+		const { path, asset } = members[0].website;
+		const choices = members.map(({ website, kind, source, url, suggestion, occurrences }) => {
+			const project = kind !== 'image' && byReference.get(JSON.stringify([source, url]));
 			const conflicts = [project?.id, suggestion?.id].filter(Boolean).join(' ');
-			return `<label id="website-${website.id}"><input type="checkbox" name="website" value="${website.id}" data-conflicts="${conflicts}"> ${code(source)} · ${code(url)}${repeats(occurrences)}</label>`;
+			const use = kind === 'image' ? 'Embed image' : asset ? 'Link to file' : '';
+			return `<label id="website-${website.id}"><input type="checkbox" name="website" value="${website.id}" data-conflicts="${conflicts}"> ${use} ${code(source)} · ${code(url)}${repeats(occurrences)}</label>`;
 		});
+		const format = asset === 'image' ? 'Image' : asset?.toUpperCase();
+		const label = format
+			? format + ' path'
+			: path
+				? 'Path under this website'
+				: 'This link leaves the docs folder. Enter a replacement path.';
+		const hint =
+			asset === 'image'
+				? 'Use an AVIF, GIF, JPEG, PNG, SVG or WebP path without a query or section.'
+				: asset
+					? 'Use a relative .' + asset + ' path without a query or section.'
+					: 'Enter a relative path, optionally with a section. Omit the domain, initial slash and query.';
 		items.push(`<li class="proposal suggestion website">
-<label>${path ? 'Path under this website' : 'This link leaves the docs folder. Enter a replacement path.'} <input type="text" value="${escapeHtml(path)}" spellcheck="false" autocomplete="off"></label>
-<a rel="noopener noreferrer" target="_blank"></a><span role="alert" hidden>Enter a relative path, optionally with a section. Omit the domain, initial slash and query.</span>
+<label>${label} <input type="text" value="${escapeHtml(path)}"${asset ? ' data-asset="' + asset + '"' : ''} spellcheck="false" autocomplete="off"></label>
+<a rel="noopener noreferrer" target="_blank"></a><span role="alert" hidden>${hint}</span>
 ${members.length > 1 ? `<button type="button">Select all ${members.length} sources</button>` : ''}
 ${choices.join('\n')}</li>`);
 	}
 	return `<div id="website" class="controls">
 <h2>Trusted website</h2>
-<p>Find missing pages on the original documentation site. Enter its public HTTPS address, including any base path. The report only contacts that site when you open a link.</p>
+<p>Find missing pages, images and files on the original documentation site. Enter its public HTTPS address, including any base path. The report only contacts that site when you open a link.</p>
+${links.some(({ kind }) => kind === 'image') ? '<p>Published pages will load selected images from this site when readers visit. No files are copied.</p>' : ''}
 <label>Website URL <input id="website-base" type="url" autocomplete="off" spellcheck="false" placeholder="https://docs.example.org/guide/" value="${escapeHtml(base ?? '')}"></label>
 <p role="alert" hidden>Use a public HTTPS address without credentials, a port, a query or a section.</p>
 <details hidden><summary>Review ${count(groups.size, 'website destination')}</summary>
-<p>Open each proposed link to check its page and section. Edit the path if needed, then select the affected sources. Choose one repair per link. Changing the website or path clears the affected selections.</p>
+<p>Check each proposed destination before selecting its sources. Edit paths relative to the website URL. Choose one repair per reference. Changing the website or path clears the affected selections.</p>
 <section><ul>${items.join('\n')}</ul></section>
 </details>
-<p id="website-command" hidden>Confirm the website independently and inspect every path before saving. To check the selected website pages and sections online, append <code>--verify-website</code> to the import command above.</p>
+<p id="website-command" hidden>Confirm the website independently and inspect every path before saving. To check selected pages, sections and file formats online, append <code>--verify-website</code> to the import command above.</p>
 </div>`;
 }
 
@@ -196,7 +212,7 @@ export function reviewHtml(unresolved, base, siteName, otherWarnings, repairs, r
 	// The importer can also handle legacy HTML outside the docs tree. Only
 	// offer its candidates when the same link is missing in this snapshot.
 	const candidates = new Map(
-		(recovery?.websites ?? []).map((link) => [JSON.stringify([link.source, link.url]), link])
+		(recovery?.websites ?? []).map((link) => [key(link.source, link), link])
 	);
 	const websites = [];
 	const byReference = new Map();
@@ -215,10 +231,12 @@ export function reviewHtml(unresolved, base, siteName, otherWarnings, repairs, r
 			const label = issue.severity === 'error' ? 'Build error' : 'Warning';
 			const link = byTarget.get(key(page.source, issue));
 			const reference = JSON.stringify([page.source, issue.url]);
-			const candidate = issue.kind === 'link' && candidates.get(reference);
+			// A single URL may be both a download and an embedded image.
+			const target = key(page.source, issue);
+			const candidate = candidates.get(target);
 			if (candidate) {
 				websites.push({ ...candidate, suggestion: link?.suggestion });
-				candidates.delete(reference);
+				candidates.delete(target);
 			}
 			const option = issue.kind !== 'image' && byReference.get(reference);
 			const project = option

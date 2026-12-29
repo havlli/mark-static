@@ -67,6 +67,48 @@ test('review suggestions stay in the edition and leave generated sections to imp
 	assert.match(report, /href="\/manual\/content\/guide\/install"/);
 });
 
+test('one website file can repair separate image and download references with distinct conflicts', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Manual\n\n![Logo](old/logo.svg) [Download](old/logo.svg) ![Current](assets/logo.svg)',
+		'assets/logo.svg': '<svg/>'
+	});
+	const { evidence, hooks } = collectReferences();
+	const result = await compileDocs({ ...options, preview: true, ...hooks });
+	const links = individualLinks(
+		path.join(options.rootDir, 'docs'),
+		{ ...result, ...evidence },
+		sourceAnchors(evidence),
+		''
+	);
+	const image = links.find((l) => l.kind === 'image');
+	const download = links.find((l) => l.kind === 'link');
+	const report = reviewHtml(result.unresolved, '/manual', 'Docs', [], links, {
+		websites: links,
+		options: [
+			{
+				id: 'mapping-123',
+				setting: 'externalLinks',
+				from: 'old/*',
+				to: 'https://docs.example.org/old/',
+				source: 'index.md',
+				occurrences: 1,
+				evidence: 'Example',
+				links: [['index.md', 'old/logo.svg']]
+			}
+		]
+	});
+	assert.match(report, /Review 1 website destination/);
+	assert.match(report, /data-asset="image"/);
+	assert.match(report, /Embed image/);
+	assert.match(report, /Link to file/);
+	assert.ok(
+		report.includes('value="' + image.website.id + '" data-conflicts="' + image.suggestion.id + '"')
+	);
+	assert.ok(report.includes('value="' + download.website.id + '" data-conflicts="mapping-123"'));
+	assert.doesNotMatch(report, /<img\b/i);
+});
+
 test('the review download keeps compatible selections across filters and clears edited destinations', async () => {
 	const { bindReview } = await import('../src/lib/review-selection.js');
 	const handlers = {};
@@ -245,6 +287,24 @@ test('the review download keeps compatible selections across filters and clears 
 	assert.equal(websiteChoices[0].checked, false);
 	handlers.click();
 	assert.equal(downloaded.version, 2);
+
+	path.dataset = { asset: 'image' };
+	path.defaultValue = 'images/demo.gif';
+	for (const value of ['book.pdf', 'guide#icon', 'demo.gif#frag', 'demo.gif?token=x']) {
+		path.value = value;
+		path.input();
+		assert.ok(groupButton.disabled);
+		assert.equal(preview.href, undefined);
+	}
+	path.value = 'media/demo.webp';
+	path.input();
+	assert.equal(preview.href, base.value + path.value);
+	groupButton.click();
+	handlers.click();
+	assert.deepEqual(
+		downloaded.website.links,
+		websiteChoices.map(({ value }) => ({ id: value, path: path.value }))
+	);
 });
 
 test('automatic repairs track changed targets without reparsing or rerendering unchanged pages', async (t) => {

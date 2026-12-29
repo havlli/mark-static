@@ -626,23 +626,28 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		}
 	);
 	await t.test(
-		'repairs grouped website links from a packaged report under a different deployment base',
+		'repairs grouped website links, images and downloads from a packaged report under a different base',
 		async () => {
 			const cwd = path.join(fixture, 'trusted website');
 			const docs = path.join(cwd, 'docs');
 			await fs.mkdir(docs, { recursive: true });
-			const index = '# Manual\n\n[Feed](/blog/feed.xml) [Again](/blog/feed.xml)';
+			const index =
+				'# Manual\n\n[Feed](/blog/feed.xml) [Again](/blog/feed.xml)\n\n![Logo](/logo.svg) [Download](/logo.svg) [Book](/book.pdf)';
 			await fs.writeFile(path.join(docs, 'index.md'), index);
 			await fs.writeFile(
 				path.join(docs, 'other.md'),
-				'# Other\n\n[Feed](/blog/feed.xml) [API](api/sdk/index.md#sdk.Widget) [Legacy](../class/Client.html#old)'
+				'# Other\n\n[Feed](/blog/feed.xml) [API](api/sdk/index.md#sdk.Widget) [Legacy](../class/Client.html#old)\n\n![Demo](images/demo.gif)'
 			);
 			const run = (...args) => runNode([cli, ...args], { cwd });
 			const base = 'https://docs.example.org/guide/';
-			await run('build', 'docs', '--review', '--base', '/book', '--website', base);
+			await run('build', 'docs', '--review', '--base', '/review', '--website', base);
 			const read = (file) => fs.readFile(path.join(cwd, 'build-review', file), 'utf8');
 			const report = await read('mark-static-review.html');
-			assert.match(report, /4 website repair options/);
+			assert.match(report, /8 website repair options/);
+			assert.match(report, /6 website destinations/);
+			assert.match(report, /value="images\/demo.gif" data-asset="image"/);
+			assert.match(report, /value="book.pdf" data-asset="pdf"/);
+			assert.doesNotMatch(report, /<img\b/i);
 			assert.doesNotMatch(report, /local repair option|project option/);
 			assert.match(report, /id="website-base"[^>]+value="https:\/\/docs.example.org\/guide\/"/);
 			assert.match(report, /Select all 2 sources/);
@@ -651,13 +656,16 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			assert.match(await read('mark-static-review.js'), /review-website\.js/);
 			assert.match(await read('review-website.js'), /websitePath/);
 			const links = Array.from(
-				report.matchAll(/name="website" value="([a-f0-9]{20})".*?· <code>(.*?)<\/code>/g),
+				report.matchAll(
+					/name="website" value="([a-f0-9]{20})".*?· <code><bdi>([^<]+)<\/bdi><\/code>/g
+				),
 				([, id, target]) => {
 					assert.ok(report.includes('href="#website-' + id + '"'));
+					if (target === '/logo.svg') return { id, path: 'media/logo.webp' };
 					return target.includes('Client.html') ? { id, path: 'reference/client#new' } : { id };
 				}
 			);
-			assert.equal(links.length, 4);
+			assert.equal(links.length, 8);
 			await fs.writeFile(
 				path.join(cwd, 'review.json'),
 				JSON.stringify({ version: 3, repairs: [], recovery: [], website: { base, links } })
@@ -670,6 +678,11 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 				2
 			);
 			const other = await built('content/other.html');
+			assert.ok(other.includes('src="' + base + 'images/demo.gif"'));
+			const home = await built('index.html');
+			for (const attr of ['src', 'href'])
+				assert.ok(home.includes(attr + '="' + base + 'media/logo.webp"'));
+			assert.ok(home.includes('href="' + base + 'book.pdf"'));
 			for (const url of ['api/sdk/#sdk.Widget', 'blog/feed.xml', 'reference/client#new'])
 				assert.ok(other.includes('href="' + base + url + '"'));
 			assert.equal(await exists(path.join(cwd, 'build/review-website.js')), false);

@@ -39,7 +39,7 @@ function bindWebsite(panel, byId, update) {
 	function render(group) {
 		const { path, preview, error, choices } = group;
 		group.value = path.value;
-		const url = websiteTarget(base, path.value);
+		const url = websiteTarget(base, path.value, path.dataset?.asset);
 		preview.textContent = url || '';
 		if (url) preview.href = url;
 		else preview.removeAttribute('href');
