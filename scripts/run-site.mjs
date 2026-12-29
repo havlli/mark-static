@@ -225,6 +225,11 @@ export async function runSite(command, args) {
 			if (review) {
 				console.log(`Built review site in ${output}`);
 				console.log('Review report: ' + path.join(output, reportFile));
+				console.log(
+					values['out-dir'] === undefined
+						? 'Run mark-static preview --review to serve this snapshot locally.'
+						: 'Run mark-static preview --review with the same --out-dir to serve this snapshot locally.'
+				);
 				console.log('Check source filenames and unresolved targets before sharing this directory.');
 			} else console.log(`Built documentation in ${output}`);
 		} else {

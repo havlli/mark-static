@@ -60,7 +60,7 @@
 		</div>
 	{/if}
 	{#if report.total}
-		<details class:mt-2={import.meta.env.MARK_STATIC_REVIEW}>
+		<details class={import.meta.env.MARK_STATIC_REVIEW ? 'mt-2' : undefined}>
 			<summary class="cursor-pointer font-semibold">
 				{report.hasContent ? 'Content and link issues' : 'Unresolved links and images'}
 				<span class="font-normal"> · {report.count} on this page · {report.total} in total</span>
