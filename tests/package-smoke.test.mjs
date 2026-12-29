@@ -550,6 +550,12 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 	await t.test('previews unresolved links live and keeps the previous build separate', async () => {
 		await exerciseSourcePreview(cli, fixture);
 	});
+	await t.test(
+		'shares a review build with marked targets, search and a complete report',
+		async () => {
+			await exerciseReviewBuild(cli, fixture);
+		}
+	);
 	await t.test('builds automatic homepages with edition and deployment paths', async () => {
 		const cwd = path.join(fixture, 'automatic home');
 		const content = path.join(cwd, 'docs');
@@ -986,7 +992,7 @@ async function exerciseManagedSite(cli, fixture) {
 		if (/\.(html|js|json|css)$/.test(file))
 			assert.doesNotMatch(
 				await read(file),
-				/HIDDEN_DRAFT_MARKER|PRIVATE_IMAGE_MARKER|data-ms-unresolved|Unresolved links and images/
+				/HIDDEN_DRAFT_MARKER|PRIVATE_IMAGE_MARKER|data-ms-unresolved|Unresolved links and images|mark-static-review\.html|Review build|noindex, nofollow/
 			);
 	}
 	const reference = path.join(docs, 'reference.md');
@@ -1179,6 +1185,99 @@ async function exerciseDevServer(cli, cwd, reference, header) {
 		await fs.writeFile(header, component);
 		await fs.writeFile(diagram, 'diagram');
 	}
+}
+
+async function exerciseReviewBuild(cli, fixture) {
+	const cwd = path.join(fixture, 'static review');
+	const docs = path.join(cwd, 'docs');
+	await fs.mkdir(docs, { recursive: true });
+	await fs.mkdir(path.join(cwd, 'build'));
+	await fs.writeFile(path.join(cwd, 'build/index.html'), 'Last good build');
+	await fs.writeFile(path.join(cwd, 'build/.mark-static-build'), 'mark-static\n');
+	const lost = Array.from({ length: 22 }, (_, i) => '[Link](lost-' + i + '.md)');
+	const home = [
+		'# Manual',
+		'[**One**](lost-0.md) [Guide](guide.md#start) [Missing section](guide.md#gone)',
+		'![Example](absent.png) ![Chart](/chart.png) [Draft](draft.md)',
+		'[Old](/old-guide) [Malformed](https://bad.example:port/)',
+		'<a href="missing&quot;&gt;&lt;script&gt;bad&lt;/script&gt;">Unsafe</a>',
+		lost.join(' ')
+	].join('\n\n');
+	const guide =
+		'---\nredirect_from: /old-guide\n---\n# Guide\n\n## Start\n\nSearchableMarker [Here](#old)\n\n{{ draw() }}';
+	await fs.writeFile(path.join(docs, 'index.md'), home);
+	await fs.writeFile(path.join(docs, 'guide.md'), guide);
+	await fs.writeFile(path.join(docs, 'draft.md'), '---\ndraft: true\n---\n# HIDDEN_DRAFT_MARKER');
+	await fs.mkdir(path.join(docs, 'public'));
+	await fs.writeFile(path.join(docs, 'public/chart.png'), 'chart');
+	const run = (...args) => runNode([cli, 'build', 'docs', ...args], { cwd });
+	await assert.rejects(run(), /link target not found/);
+	const { stdout, stderr } = await run('--review', '--base', '/book');
+	assert.match(stdout, /Built review site.*build-review/);
+	assert.match(stdout, /mark-static-review\.html/);
+	assert.match(stderr, /Review build · \d+ errors/);
+	const out = path.join(cwd, 'build-review');
+	const read = (file) => fs.readFile(path.join(out, file), 'utf8');
+	const page = await read('index.html');
+	const report = await read('mark-static-review.html');
+	assert.match(page, /Review build/);
+	assert.match(page, /name="robots" content="noindex, nofollow"/);
+	assert.match(page, /href="\/book\/mark-static-review\.html"/);
+	assert.match(page, /Showing 20 of \d+ targets/);
+	assert.match(page, /id="ms-unresolved-1" data-ms-unresolved="link"/);
+	assert.match(page, /<strong>One<\/strong>/);
+	assert.match(page, /Missing image.*Example/);
+	assert.match(page, /href="\/book\/content\/guide#start"/);
+	assert.match(page, /src="\/book\/content\/chart.png"/);
+	assert.doesNotMatch(
+		page,
+		/href="(?:lost-|https:\/\/bad)|src="absent|href="[^"]*#gone"|HIDDEN_DRAFT_MARKER/
+	);
+	assert.match(report, /href="\/book\/#ms-unresolved-1"/);
+	assert.match(report, /lost-0\.md.*× 2/);
+	assert.match(report, /lost-21\.md/);
+	assert.match(report, /href="\/book\/content\/guide#ms-unresolved-1"/);
+	assert.match(report, /Unexpanded template call draw/);
+	assert.match(report, /&lt;script&gt;/);
+	assert.doesNotMatch(report, /<script|HIDDEN_DRAFT_MARKER|static review\/docs/);
+	assert.equal(await exists(path.join(out, 'content/draft.html')), false);
+	assert.match(await read('old-guide.html'), /\/book\/content\/guide/);
+	const index = (await fs.readdir(out)).find((file) => file.startsWith('mark-static-search-'));
+	const search = await read(index);
+	assert.match(search, /SearchableMarker/);
+	assert.doesNotMatch(search, /lost-21|HIDDEN_DRAFT_MARKER|Missing image|ms-unresolved/);
+	assert.equal(await fs.readFile(path.join(docs, 'index.md'), 'utf8'), home);
+	await fs.writeFile(path.join(docs, 'index.md'), home + '\n\n{{#include index.md}}');
+	await assert.rejects(run('--review'), /circular include/);
+	assert.equal(await read('index.html'), page);
+	assert.equal(await read('mark-static-review.html'), report);
+	assert.equal(await fs.readFile(path.join(cwd, 'build/index.html'), 'utf8'), 'Last good build');
+
+	// Serve the snapshot without sources or a working project config.
+	await fs.rename(docs, path.join(cwd, 'moved'));
+	await fs.writeFile(path.join(cwd, 'markstatic.config.js'), 'throw Error("must skip config")');
+	await withServer(cli, cwd, ['preview', '--review'], async (request) => {
+		assert.equal(await (await request('/book/')).text(), page);
+		assert.equal(await (await request('/book/mark-static-review.html')).text(), report);
+		assert.equal(await (await request('/book/' + index)).text(), search);
+		assert.equal(await (await request('/book/content/chart.png')).text(), 'chart');
+		assert.match(await (await request('/book/content/guide')).text(), /Review build/);
+		assert.equal((await request('/book/content/draft.md')).status, 404);
+	});
+	await fs.rename(path.join(cwd, 'moved'), docs);
+	await fs.writeFile(path.join(cwd, 'markstatic.config.js'), 'export default { strict: true };');
+	await fs.writeFile(
+		path.join(docs, 'index.md'),
+		'# Ready\n\n[Next](guide.md) ![](public/chart.png)'
+	);
+	await fs.writeFile(path.join(docs, 'guide.md'), '# Next');
+	await assert.rejects(run(), /image is missing alt text/);
+	await run('--review', '--out-dir', 'build-review');
+	assert.match(await read('mark-static-review.html'), /No link or content issues/);
+	assert.match(await read('mark-static-review.html'), /image is missing alt text/);
+	assert.match(await read('index.html'), /Review build/);
+	assert.doesNotMatch(await read('index.html'), /data-ms-unresolved="|lost-0/);
+	assert.equal(await exists(path.join(out, 'old-guide.html')), false);
 }
 
 async function exerciseSourcePreview(cli, fixture) {
