@@ -81,13 +81,23 @@ For a missing diagram, check the proposed image link. If the original `images/di
 
 Images can use AVIF, GIF, JPEG, PNG, SVG or WebP. Linked PDF, ZIP, CSV, JSON, MP4, WebM, MP3, WAV and OGG files keep their format. Omit queries and fragments from file paths. Files stay on the trusted site, so readers need access to it. Their browsers will request embedded images directly from that site.
 
-Choose **Download selection**. A selection with website links includes the base URL and any edited paths alongside the IDs. The author must independently confirm the website and pass the same base to import. Inspect the proposed destinations before saving.
+Choose **Download selection**, then **Check selection**. Save `mark-static-repairs.json` in the project directory. It includes the website base, IDs and any edited paths. The author must independently confirm the website and supply the same base when importing.
+
+**Copy verification command** gives you a dry run to execute in your terminal. Review the results before running the second command to save the settings.
 
 ```bash
-npx mark-static import ./docs --review-file mark-static-repairs.json --website https://docs.example.org/guide/ --dry-run
+npx mark-static import ./docs --review-file mark-static-repairs.json --website https://docs.example.org/guide/ --verify-website --dry-run
+npx mark-static import ./docs --review-file mark-static-repairs.json --website https://docs.example.org/guide/ --verify-website --write
+npx mark-static check
 ```
 
-Import works offline by default. Add `--verify-website` to check up to 32 distinct destinations online. It checks exact static anchors on pages and inspects the MIME type and first 4 KiB of images and downloads. A failed check blocks writing. Use `--write` in place of `--dry-run` to create the config with the selected links. Run `npx mark-static check` and rebuild before publishing.
+The report shows how many distinct website destinations you selected. The CLI checks them in batches of up to 32, with three requests at a time. For example, 34 destinations need two batches and one selection file. Different sections on the same page share one request. The CLI checks exact static anchors and inspects the MIME type and first 4 KiB of images and downloads.
+
+If any check fails, the CLI lists the affected URLs and leaves the config untouched. Correct each path in **Website options**, select its sources again and download the updated file. Other selections stay in place. Retry a temporary network failure with the same file. Keep `--verify-website` when saving so the CLI rechecks every destination.
+
+Use **Copy offline command** to review without contacting the website. Offline imports label website choices as unverified. Local checks and strict builds cannot tell you whether a remote image loads. Verify before publishing and confirm each destination matches the article.
+
+Reports generated with 0.4.8 use the earlier instructions and its CLI accepts at most 32 distinct destinations per online check. Rebuild the review after upgrading to see the new commands.
 
 ## Recover missing examples and images
 

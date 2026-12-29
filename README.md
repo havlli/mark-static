@@ -163,13 +163,21 @@ Select individual sources or all available sources for the same path. Editing th
 
 The author must independently confirm the website and supply the same base when importing. Inspect every destination before saving. The importer rejects a different base, absolute replacements, traversal and queries. Each accepted choice saves a source-specific `linkRepairs` entry. The Markdown stays unchanged.
 
+Choose **Check selection** after downloading the JSON. The report counts distinct website destinations and shows how many batches the CLI will check. Confirm the trusted base independently, then use **Copy verification command** to check the selected URLs from your terminal. Copying a command or downloading a selection makes no network requests.
+
 ```bash
-npx mark-static import ./docs --review-file mark-static-repairs.json --website https://docs.example.org/guide/ --dry-run
+npx mark-static import ./docs --review-file mark-static-repairs.json --website https://docs.example.org/guide/ --verify-website --dry-run
 npx mark-static import ./docs --review-file mark-static-repairs.json --website https://docs.example.org/guide/ --verify-website --write
 npx mark-static check
 ```
 
-Website recovery works offline by default. To list candidates without a download, use `import ./docs --website https://docs.example.org/guide/ --json`. With a selection, add `--verify-website` to either import command to check up to 32 distinct destinations online. It checks HTTP responses and exact IDs or named anchors in static HTML up to 2 MiB. For text and XML feeds it checks the response type. For images and downloads it checks the MIME type and inspects up to the first 4 KiB for the expected format. Failed checks stop the import before writing. Inspect the content yourself to confirm it is complete and matches the article.
+- **Online verification** processes one selection in automatic batches of up to 32 distinct page or file paths. Repeated sources and fragments on a page share a request. Each batch has a 30-second budget, with at most three requests in flight and eight seconds per destination. Every batch runs before the CLI can write a config.
+- **Failed checks** list the affected URLs and reasons. Correct the paths in **Website options**, reselect edited entries and download the selection again. Retry the same selection for a temporary network failure. Keep `--verify-website` when switching to `--write` to recheck every destination. Any verification failure blocks the entire write.
+- **Offline review** is the default without `--verify-website`. Use **Copy offline command** to inspect local changes. A passing `check` or `build --strict` does not verify remote URLs. Use `import ./docs --website https://docs.example.org/guide/ --json` to list candidates without a selection.
+
+Online checks inspect HTTP responses and exact IDs or named anchors in static HTML up to 2 MiB. For text and XML feeds the CLI checks the response type. For images and downloads it checks the MIME type and inspects up to the first 4 KiB for the expected format. Inspect the content yourself to confirm it is complete and matches the article.
+
+With website selections, `--json` includes `websiteVerification` with the status (`unverified`, `verified` or `failed`), selection and destination counts, planned batches, verified selection count and failures grouped by URL. On a failed online check, the command exits nonzero and prints only that summary to standard output. The selection file never authorizes network access or stores a verification result.
 
 ### Check content fidelity
 
