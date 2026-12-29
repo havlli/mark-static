@@ -153,7 +153,11 @@ function imageIndex(content, assets) {
 	return images;
 }
 
-function headingChoice(links, page) {
+// A generic label can use a descriptive reference to the same section as
+// evidence. Never let a generic label decide between different destinations.
+const genericLabel = /^(?:here|this|link|click here|read more|more|details|this section)$/i;
+
+function headingChoice(links, page, related) {
 	const { source, target } = links[0];
 	const heading = similarHeading(links);
 	if (heading)
@@ -161,6 +165,15 @@ function headingChoice(links, page) {
 			to: page.route + '#' + encodeURIComponent(heading.id),
 			evidence: 'Fragment and link text resemble “' + heading.title + '” on the destination page'
 		};
+	if (links.every(({ label }) => genericLabel.test(label))) {
+		const match = related?.length && similarHeading(related);
+		if (match)
+			return {
+				to: page.route + '#' + encodeURIComponent(match.id),
+				evidence:
+					'Another link to this fragment identifies “' + match.title + '” on the destination page'
+			};
+	}
 	// This deliberately discards a section, so show the loss explicitly.
 	// Dropping a same-page fragment would only send the reader to the top.
 	if (source !== target)
@@ -213,7 +226,12 @@ function suggest(links, context) {
 	}
 	if (kind === 'heading') {
 		const page = sources.get(target);
-		if (page?.edition === origin.edition) return headingChoice(links, page);
+		if (page?.edition === origin.edition)
+			return headingChoice(
+				links,
+				page,
+				context.related.get(JSON.stringify([target, links[0].hash]))
+			);
 	} else if (kind === 'link') {
 		return pageChoice(links, editions.get(origin.edition), pages);
 	}
@@ -229,6 +247,15 @@ export function individualLinks(content, compiled, anchors) {
 		images: imageIndex(content, compiled.assets),
 		pages: compiled.pages
 	};
+	context.related = Map.groupBy(
+		compiled.fragments.filter(
+			({ source, target, label, canRepair }) =>
+				canRepair &&
+				!genericLabel.test(label) &&
+				context.sources.get(source)?.edition === context.sources.get(target)?.edition
+		),
+		({ target, hash }) => JSON.stringify([target, hash])
+	);
 	// The importer can reconstruct generated indexes and reading lists.
 	// Dropping the fragment here would hide that recovery from the author.
 	const generated = new Set();

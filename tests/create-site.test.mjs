@@ -1320,6 +1320,31 @@ test('import, check and production reject the same malformed article URLs', asyn
 	}
 });
 
+test('a descriptive reference to the same section can rescue a generic cross-page link', async (t) => {
+	const { cwd, inspect } = await importFixture(t, {
+		'docs/index.md': '# Start\n\nRead [here](operations.html#triage-meetings).',
+		'docs/operations.md':
+			'# Operations\n\n[Triage meetings](#triage-meetings)\n\n### Weekly triage meeting'
+	});
+	const plan = await inspect();
+	const link = plan.unresolvedLinks.find((item) => item.source === 'index.md');
+	assert.equal(link.suggestion.to, '/content/operations#weekly-triage-meeting');
+	assert.match(link.suggestion.evidence, /Another link/);
+	const file = path.join(cwd, 'review.json');
+	await fs.writeFile(file, JSON.stringify({ version: 1, repairs: [link.suggestion.id] }));
+	assert.deepEqual((await inspect('--review-file', file)).errors, []);
+	await fs.writeFile(
+		path.join(cwd, 'docs/other.md'),
+		'# Other\n\n[Release notes](operations.md#triage-meetings)'
+	);
+	const changed = await inspect();
+	assert.equal(
+		changed.unresolvedLinks.find((item) => item.source === 'index.md').suggestion.pageOnly,
+		true
+	);
+	await assert.rejects(inspect('--review-file', file), /stale or duplicate/);
+});
+
 test('review suggestions replay only selected current destinations and preserve the source', async (t) => {
 	const home = [
 		'# Start',
