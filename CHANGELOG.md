@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.4.3 - 2026-12-29
 
 - Recover examples, images, project documents, Python API source and GitHub links for copied Markdown when running from the original Git checkout. Select a local checkout with `--repository` and `--repository-path` during live preview, checks, builds and standalone exports.
 - Preserve page links using the original guide directory name. Link verified parent-relative directories and example files to GitHub without publishing their contents.
