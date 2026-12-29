@@ -145,13 +145,19 @@ Only `--write` creates a new config. It can save partial repairs. For an existin
 
 ### Recover links from a trusted website
 
-When you have only part of a manual, the original site may still host its API reference, examples or feed. Choose **Website options** in the report and enter the public HTTPS address where the docs live. You can also prefill it when building the review.
+When you have only part of a manual, the original site may still host its API reference, examples, images or downloads. Choose **Website options** in the report and enter the public HTTPS address where the docs live. You can also prefill it when building the review.
 
 ```bash
 npx mark-static build ./docs --review --website https://docs.example.org/guide/
 ```
 
-Open each proposed destination to check the page and section. With this base, `/api/client/index.md#Client.run` becomes `https://docs.example.org/guide/api/client/#Client.run`. The website path is independent of the review site's `--base`. Edit the relative path if the published URL differs. Legacy HTML links outside the docs tree start blank. Images, drafts, missing sections on existing pages and URLs with queries are excluded.
+Check each proposed destination. With this base, `/api/client/index.md#Client.run` becomes `https://docs.example.org/guide/api/client/#Client.run`. The website path is independent of the review site's `--base`. Edit the relative path if the published URL differs. Legacy HTML links outside the docs tree start blank. Drafts, missing sections on existing pages and URLs with queries are excluded.
+
+For `![Demo](/images/demo.gif)`, the report proposes `images/demo.gif`. If the site now serves a WebP image, enter `images/demo.webp`. **Embed image** changes where readers load the image. **Link to file** changes an ordinary link, even when it points at the same file. You can choose them separately. The report shows a link to inspect the file without loading it automatically.
+
+- Images support AVIF, GIF, JPEG, PNG, SVG and WebP. Links to images can use these formats too.
+- Linked PDF, ZIP, CSV, JSON, MP4, WebM, MP3, WAV and OGG files must keep their format. Use a relative file path without a query or fragment.
+- Files stay on the original website. Readers need access to it and their browsers request embedded images when they visit the page. For a self-contained site, restore the files locally or use `imageRoot` for local images.
 
 Select individual sources or all available sources for the same path. Editing the path clears those selections. Changing the website clears all website selections. **Download selection** includes these choices alongside other repairs. Version 3 adds the website base and any edited relative paths to the selected IDs.
 
@@ -163,7 +169,7 @@ npx mark-static import ./docs --review-file mark-static-repairs.json --website h
 npx mark-static check
 ```
 
-Website recovery works offline by default. To list candidates without a download, use `import ./docs --website https://docs.example.org/guide/ --json`. With a selection, add `--verify-website` to either import command to check up to 32 distinct pages online. It checks HTTP responses and exact IDs or named anchors in static HTML up to 2 MiB. For text and XML feeds it checks the response type. Failed checks stop the import before writing. A successful response cannot confirm that the page is the one you intended.
+Website recovery works offline by default. To list candidates without a download, use `import ./docs --website https://docs.example.org/guide/ --json`. With a selection, add `--verify-website` to either import command to check up to 32 distinct destinations online. It checks HTTP responses and exact IDs or named anchors in static HTML up to 2 MiB. For text and XML feeds it checks the response type. For images and downloads it checks the MIME type and inspects up to the first 4 KiB for the expected format. Failed checks stop the import before writing. Inspect the content yourself to confirm it is complete and matches the article.
 
 ### Check content fidelity
 

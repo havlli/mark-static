@@ -69,7 +69,7 @@ The links and advice stay readable without JavaScript. You can also use `npx mar
 
 ### Restore links to the original website
 
-If your copy lacks pages from the public site, choose **Website options** in the review report. Enter the trusted HTTPS base, including any path prefix. To prefill the field, run the following command.
+If your copy lacks pages, images or downloads from the public site, choose **Website options** in the review report. Enter the trusted HTTPS base, including any path prefix. To prefill the field, run the following command.
 
 ```bash
 npx mark-static build ./docs --review --website https://docs.example.org/guide/
@@ -77,13 +77,17 @@ npx mark-static build ./docs --review --website https://docs.example.org/guide/
 
 Open the suggested links to check each destination and section. Edit paths relative to the website base. For example, enter `reference/client#open` for `https://docs.example.org/guide/reference/client#open`. Select the affected articles individually or as a group. Changing the path or website clears the affected selections.
 
+For a missing diagram, check the proposed image link. If the original `images/diagram.svg` is now served as `images/diagram.webp`, edit the path before choosing **Embed image**. Use **Link to file** for a download. These are separate choices even when both use the same path.
+
+Images can use AVIF, GIF, JPEG, PNG, SVG or WebP. Linked PDF, ZIP, CSV, JSON, MP4, WebM, MP3, WAV and OGG files keep their format. Omit queries and fragments from file paths. Files stay on the trusted site, so readers need access to it. Their browsers will request embedded images directly from that site.
+
 Choose **Download selection**. A selection with website links includes the base URL and any edited paths alongside the IDs. The author must independently confirm the website and pass the same base to import. Inspect the proposed destinations before saving.
 
 ```bash
 npx mark-static import ./docs --review-file mark-static-repairs.json --website https://docs.example.org/guide/ --dry-run
 ```
 
-Import works offline by default. Add `--verify-website` to check up to 32 selected web pages and their exact static anchors online. A failed check blocks writing. Use `--write` in place of `--dry-run` to create the config with the selected links. Run `npx mark-static check` and rebuild before publishing.
+Import works offline by default. Add `--verify-website` to check up to 32 distinct destinations online. It checks exact static anchors on pages and inspects the MIME type and first 4 KiB of images and downloads. A failed check blocks writing. Use `--write` in place of `--dry-run` to create the config with the selected links. Run `npx mark-static check` and rebuild before publishing.
 
 ## Recover missing examples and images
 

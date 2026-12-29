@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- Recover missing images and downloads from a trusted HTTPS website in the review report. Choose embedded images and file links independently, edit paths and save the selections without changing the Markdown.
+- Use `--verify-website` to check the response type and file prefix before saving. Published pages reference the original site directly.
+
 ## 0.4.7 - 2026-12-29
 
 - Recover missing links from a trusted HTTPS website in the static review report. Edit proposed paths, select individual articles or groups and download the choices alongside project and local repairs.
