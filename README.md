@@ -113,6 +113,24 @@ Review sites request `noindex` and expose source filenames and unresolved destin
 
 `--review` allows warnings even with `strict: true`. Choose either `--review` or `--strict` on the command line. Invalid configuration, conflicting routes and include errors still stop the build. Production and review builds each replace only their own output. Run `npx mark-static check ./docs` and build without `--review` before publishing.
 
+### Select repairs in a review site
+
+Open **View full report** and choose **Repair options** to focus on suggested destinations. Open each destination in a new tab to check that it answers the original link. A suggestion can point to a uniquely matching page in the same edition, a similar heading on the original page or an image already published under the same filename. **Page only** deliberately removes a missing section from a link to another page.
+
+Check the repairs you want, then choose **Download selection**. Filtering keeps your selections. Each choice covers repeated uses of one exact URL and resource kind in one article. The report saves no changes on the server. Without JavaScript you can still follow links, read advice and use the [individual link IDs](#fix-a-remaining-link-or-image).
+
+Give `mark-static-repairs.json` to the author. From the project directory, check the selection against the current Markdown before saving.
+
+```bash
+npx mark-static import ./docs --review-file mark-static-repairs.json --dry-run
+npx mark-static import ./docs --review-file mark-static-repairs.json --write
+npx mark-static check
+```
+
+The download contains a format version and selected IDs only. Import derives the destinations again, rechecks the affected links and reports remaining issues. Unknown, changed or repeated choices stop the command before writing. Keep the same source folder and repository options. If the import settings produce different links, review the current suggestions with `import --guide`.
+
+Only `--write` creates a new config. It can save partial repairs. For an existing config, use `--dry-run --json` and merge the desired `config.linkRepairs` by hand. Import skips your config and plugins, so a custom route may be available only in the review site.
+
 ### Check content fidelity
 
 An article can have valid links and still be missing its examples or instructions. Run `npx mark-static import ./docs --json` to see `contentIssues` after automatic and selected repairs. Each entry identifies the source file, kind, occurrence count and, where applicable, the original target. Repeated occurrences can share a warning.
@@ -221,7 +239,7 @@ Each choice saves exact, source-specific entries in `linkRepairs`. New articles 
 
 ### Fix a remaining link or image
 
-Choose a link by number or ID. For a missing heading, the guide lists the headings on the original page. Type `?installation` to search across published pages and sections, then choose a result by number. You can also enter a Markdown path such as `guide.md#install`, an image path such as `images/logo.png` for an image, or an HTTPS URL. Local paths start at the Markdown folder. Check HTTPS destinations yourself before publishing.
+Choose a link by number or ID. When the guide shows a suggested destination, type `!` at the individual destination prompt to use it. The JSON report includes the proposed destination and evidence in `unresolvedLinks[].suggestion` when available. For a missing heading, the guide lists the headings on the original page. Type `?installation` to search across published pages and sections, then choose a result by number. You can also enter a Markdown path such as `guide.md#install`, an image path such as `images/logo.png` for an image, or an HTTPS URL. Local paths start at the Markdown folder. Check HTTPS destinations yourself before publishing.
 
 The guide rechecks each choice. Press Enter at a destination prompt to skip that link, or at the link list to finish. The guide prints the flags to replay your choices. Add `--write` to save a new config. The Markdown stays unchanged.
 

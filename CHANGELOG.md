@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- Review build errors first, follow suggested local destinations and download selected repairs from the static review report. Page-only choices explicitly drop a missing section.
+- Recheck selections with `mark-static import ./docs --review-file mark-static-repairs.json --dry-run`. The importer rejects stale or duplicate choices before writing. In `import --guide`, type `!` to use an individual suggestion.
+
 ## 0.4.4 - 2026-12-29
 
 - Share a static snapshot with `mark-static build ./docs --review`. The separate `build-review/` site marks unresolved links and images and includes a full report with links back to the affected articles. Run `mark-static preview --review` to serve the saved files locally.

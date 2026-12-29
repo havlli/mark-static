@@ -44,6 +44,22 @@ Select **View full report** above any article. The report groups repeated target
 
 Rebuild after editing. Review mode allows unresolved links and warnings, including on projects with `strict: true`. Invalid configuration, conflicting routes and include errors still block the build. Run `npx mark-static check ./docs` and build without `--review` for production.
 
+### Review and return selected repairs
+
+In the report, choose **Repair options** to see suggested pages, headings and images. Open a destination to verify it. Choose **Use page without section** only if readers can find what they need from the top of that page.
+
+Check the repairs you want and choose **Download selection**. Each choice applies to every use of that target and resource kind in the same article. Send `mark-static-repairs.json` to the author. The file contains just the format version and selected IDs.
+
+Run a dry run from the project directory with the original Markdown folder and repository options.
+
+```bash
+npx mark-static import ./docs --review-file mark-static-repairs.json --dry-run
+```
+
+Import looks up the current destinations and checks the result. Stale or repeated IDs stop the import. Use `--write` in place of `--dry-run` to create a new config. If you have a config, inspect `--json` and merge the selected `linkRepairs` by hand. Run `npx mark-static check` before publishing.
+
+The links and advice stay readable without JavaScript. You can also use `npx mark-static import ./docs --guide` and enter `!` to choose a suggested destination for an individual link.
+
 ## Recover missing examples and images
 
 If you edited a copy of the docs, run these commands from the original Git checkout. Your copy supplies the articles. The checkout can supply missing examples, images, project documents, Python API source and GitHub links.
