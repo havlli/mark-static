@@ -113,13 +113,25 @@ Review sites request `noindex` and expose source filenames and unresolved destin
 
 `--review` allows warnings even with `strict: true`. Choose either `--review` or `--strict` on the command line. Invalid configuration, conflicting routes and include errors still stop the build. Production and review builds each replace only their own output. Run `npx mark-static check ./docs` and build without `--review` before publishing.
 
-### Select repairs in a review site
+### Guided recovery in a review site
 
-Open **View full report** and choose **Repair options** to focus on suggested destinations. Open each destination in a new tab to check that it answers the original link. A suggestion can point to a uniquely matching page in the same edition, a similar heading on the original page or an image already published under the same filename. **Page only** deliberately removes a missing section from a link to another page.
+Open **View full report** and choose **Repair options**. Start with **Project options** when several articles have the same problem. Follow a link from an issue to see the proposed change. The snapshot stays unchanged while you review it.
 
-Check the repairs you want, then choose **Download selection**. Filtering keeps your selections. Each choice covers repeated uses of one exact URL and resource kind in one article. The report saves no changes on the server. Without JavaScript you can still follow links, read advice and use the [individual link IDs](#fix-a-remaining-link-or-image).
+| Option                              | What to check                                                                                                                                                                                                                      |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Static MDX                          | Review the file list and trial error and warning counts. This includes all published MDX files as Markdown. JSX components do not run.                                                                                             |
+| Generated sections                  | Choose the pages to reconstruct from local evidence. Generated indexes, example descriptions and reading lists are static snapshots. Review interactive examples separately.                                                       |
+| Hosted API and other HTTPS mappings | Open the proposed destination and check the page and section. No network verification runs during the build. A wildcard also forwards future missing paths, queries and fragments.                                                 |
+| URL prefix                          | Check the old prefix against the matching local pages. The rule applies across the site.                                                                                                                                           |
+| Individual links and images         | Open the suggested local destination. A section suggestion can use another descriptive link to the same missing anchor. **Page only** deliberately drops the section. Each choice covers one URL and resource kind in one article. |
 
-Give `mark-static-repairs.json` to the author. From the project directory, check the selection against the current Markdown before saving.
+For a copied folder, the report can suggest a [trusted checkout](#recover-files-from-a-local-checkout). Run `npx mark-static build ./docs --review --repository ../upstream` and review the new snapshot. The report summarizes recovered files and references. Check whether links to source directories should lead to live demos. Only the author supplies local paths.
+
+Project options use automatic detection on published content. A custom config, `--no-config` or `--include-drafts` keeps the report limited to the current snapshot and individual repairs. The report can reveal MDX filenames and proposed external destinations. Inspect it before sharing.
+
+Check the repairs you want, then choose **Download selection**. Filtering keeps your selections. Choose either a mapping or the individual repairs it covers. Without JavaScript you can still follow links, read advice and use the [individual link IDs](#fix-a-remaining-link-or-image).
+
+Give `mark-static-repairs.json` to the author. From the project directory, check the selection against the current Markdown before saving. Keep the same repository options you used to build the report.
 
 ```bash
 npx mark-static import ./docs --review-file mark-static-repairs.json --dry-run
@@ -127,9 +139,9 @@ npx mark-static import ./docs --review-file mark-static-repairs.json --write
 npx mark-static check
 ```
 
-The download contains a format version and selected IDs only. Import derives the destinations again, rechecks the affected links and reports remaining issues. Unknown, changed or repeated choices stop the command before writing. Keep the same source folder and repository options. If the import settings produce different links, review the current suggestions with `import --guide`.
+The download contains a format version and selected IDs only. Reports with project options use version 2. Unchecked generated sections stay out of that import. Older version 1 selections still work. Import derives the destinations and content again. Unknown, changed or repeated choices stop the command before writing. If choices conflict, rebuild the report or review them separately with `import --guide`.
 
-Only `--write` creates a new config. It can save partial repairs. For an existing config, use `--dry-run --json` and merge the desired `config.linkRepairs` by hand. Import skips your config and plugins, so a custom route may be available only in the review site.
+Only `--write` creates a new config. It can save partial repairs. For an existing config, use `--dry-run --json` and merge the desired settings by hand. Import skips your config and plugins, so a custom route may be available only in the review site.
 
 ### Check content fidelity
 

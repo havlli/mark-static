@@ -188,6 +188,7 @@ Commands:
                      Use --review for a shareable static preview in build-review/ with
                      unresolved targets marked and a mark-static-review.html report.
                      Review output includes source filenames and unresolved destinations.
+                     Inspect project options and local repairs together in Guided recovery.
                      Both support --name, --include-drafts, --theme, --background,
                      --config <file> and --no-config. Without a config, detect
                      common docs folders, GitHub links, images and example directories.
@@ -201,7 +202,7 @@ Commands:
                      Use --guide to review grouped issues and choose repairs in a terminal.
                      Review detected URL prefixes that map missing links to local pages.
                      Repeat --accept-repair <id> to recheck selected fixes without prompting.
-                     Recheck selected local repairs with --review-file mark-static-repairs.json.
+                     Recheck a selection with --review-file mark-static-repairs.json.
                      Use --repair-link <id>=<destination> for an individual link or image.
                      Repeat --repair-group <id>=<destination> to fix shared destinations.
                      Only --write creates markstatic.config.js. Existing files are protected.
