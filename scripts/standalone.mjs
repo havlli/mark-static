@@ -113,6 +113,7 @@ async function writeProjectDotfiles(targetDir) {
 		`.DS_Store
 node_modules
 /build
+/build-review
 /.svelte-kit
 /package
 .env

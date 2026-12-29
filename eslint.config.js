@@ -8,6 +8,7 @@ export default [
 			'.DS_Store',
 			'node_modules/**',
 			'build/**',
+			'build-review/**',
 			'.svelte-kit/**',
 			'package/**',
 			'src/lib/generated/**',

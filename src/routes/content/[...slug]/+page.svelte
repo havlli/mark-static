@@ -105,7 +105,7 @@
 		{/each}
 	</nav>
 
-	{#if import.meta.env.DEV && data.preview}
+	{#if (import.meta.env.DEV || import.meta.env.MARK_STATIC_REVIEW) && data.preview}
 		<PreviewIssues report={data.preview} />
 	{/if}
 

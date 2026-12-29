@@ -163,7 +163,7 @@ function formatChoices(choices) {
 function helpText() {
 	return `Usage:
   mark-static dev [directory] [--port 5173] [--host localhost]
-  mark-static build [directory] [--out-dir build] [--base /docs] [--strict]
+  mark-static build [directory] [--out-dir directory] [--base /docs] [--strict | --review]
   mark-static check [directory]
   mark-static import [directory] [--guide] [--accept-repair id] [--dry-run | --write]
                      [--repository directory] [--repository-path subdirectory]
@@ -171,6 +171,7 @@ function helpText() {
                      [--accept-external-links] [--repair-link id=destination]
                      [--repair-group id=destination] [--json]
   mark-static preview [directory] [--port number] [--host localhost] [--legacy]
+  mark-static preview --review [--out-dir directory] [--port number] [--host localhost]
   mark-static migrate [project] [--dry-run | --apply | --rollback]
   mark-static override <header|sidebar|search> [--list]
   mark-static setup <github-pages|netlify|vercel|static> [directory] [--dry-run]
@@ -183,7 +184,10 @@ function helpText() {
 Commands:
   dev                Preview Markdown with live reload (defaults to ./docs).
   build              Generate a static site from Markdown (defaults to ./docs).
-                     Use --strict to fail on all check warnings.
+                     Production writes build/. Use --strict to fail on all check warnings.
+                     Use --review for a shareable static preview in build-review/ with
+                     unresolved targets marked and a mark-static-review.html report.
+                     Review output includes source filenames and unresolved destinations.
                      Both support --name, --include-drafts, --theme, --background,
                      --config <file> and --no-config. Without a config, detect
                      common docs folders, GitHub links, images and example directories.
@@ -207,6 +211,7 @@ Commands:
   generate           Write the standalone content manifest.
   preview            Serve the built site. Pass a directory or --repository for live preview
                      with unresolved links and images marked, just like dev.
+                     Use --review without a source directory to serve the saved review.
                      Use --legacy to try a standalone site live.
   migrate            Inspect a standalone site. Only --apply or --rollback writes changes.
                      Use --accept-customizations after reviewing app edits.
@@ -247,6 +252,8 @@ Scaffold options:
   --help, -h                 Print this help and exit.
 
 Examples:
+  mark-static build ./docs --review
+  mark-static preview --review
   mark-static preview ./docs --repository ../upstream
   mark-static build ./docs --repository ../upstream --repository-path docs/en/docs
   mark-static my-docs

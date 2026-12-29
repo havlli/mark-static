@@ -33,14 +33,16 @@
 	<main
 		class={[
 			'container h-full mx-auto flex justify-center',
-			import.meta.env.DEV && data.preview ? 'items-center-safe overflow-y-auto' : 'items-center'
+			(import.meta.env.DEV || import.meta.env.MARK_STATIC_REVIEW) && data.preview
+				? 'items-center-safe overflow-y-auto'
+				: 'items-center'
 		]}
 	>
 		<section class="py-16 text-center max-w-[700px] p-3 relative">
 			<section class="animated-bg w-[10rem] h-[10rem] md:w-[20rem] md:h-[20rem]"></section>
 			<h1 class="h1 !text-4xl md:!text-5xl mb-4">{title}</h1>
 			<p class="text-xl mb-8">{description}</p>
-			{#if import.meta.env.DEV && data.preview}
+			{#if (import.meta.env.DEV || import.meta.env.MARK_STATIC_REVIEW) && data.preview}
 				<PreviewIssues report={data.preview} />
 			{/if}
 			<div class="flex flex-wrap justify-center gap-5 relative">

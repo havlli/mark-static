@@ -5,15 +5,32 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadProject, applyTheme, copyApp, normalizeBase } from './project.mjs';
 import { reportMatch, repositoryFlags } from './repository-recovery.mjs';
+import { reportFile } from '../src/lib/preview.js';
 
 const packageRoot = path.resolve(import.meta.dirname, '..');
 const marker = '.mark-static-build';
+const reviewStamp = 'mark-static-review\n';
+const productionStamp = 'mark-static\n';
 const importHint =
 	'Run mark-static import --guide on this directory to review issues and suggested repairs.';
 const previewHint =
 	'Run mark-static dev on the same directory to preview the docs while fixing these issues.';
 
-async function checkOutput(output, content) {
+// A review can be served after the source folder has been moved. Keep its
+// deployment path with the build and never load project code to serve it.
+async function readBuild(output) {
+	const file = path.join(output, marker);
+	const stat = await fs.lstat(file).catch((error) => {
+		if (error.code !== 'ENOENT') throw error;
+	});
+	if (!stat?.isFile()) return;
+	const stamp = await fs.readFile(file, 'utf8');
+	if (stamp === productionStamp) return { review: false };
+	if (stamp.startsWith(reviewStamp))
+		return { review: true, base: normalizeBase(stamp.slice(reviewStamp.length)) };
+}
+
+async function checkOutput(output, content, review) {
 	const stat = await fs.lstat(output).catch((error) => {
 		if (error.code !== 'ENOENT') throw error;
 	});
@@ -24,21 +41,14 @@ async function checkOutput(output, content) {
 	if (real === content || content.startsWith(real + path.sep)) {
 		throw new Error('Output directory must not contain the source directory.');
 	}
-	const entries = await fs.readdir(output);
-	const stamp = path.join(output, marker);
-	if (
-		entries.length &&
-		(!entries.includes(marker) ||
-			!(await fs.lstat(stamp)).isFile() ||
-			(await fs.readFile(stamp, 'utf8')) !== 'mark-static\n')
-	) {
+	if ((await fs.readdir(output)).length && (await readBuild(output))?.review !== review) {
 		throw new Error(`Output directory is not empty: ${output}. Choose a new --out-dir.`);
 	}
 	return true;
 }
 
 // Stage on the destination filesystem so a failed copy cannot destroy the last build.
-async function publishBuild(source, output, content) {
+async function publishBuild(source, output, content, review, base) {
 	const parent = path.dirname(output);
 	await fs.mkdir(parent, { recursive: true });
 	const temp = await fs.mkdtemp(path.join(parent, '.mark-static-'));
@@ -47,8 +57,8 @@ async function publishBuild(source, output, content) {
 	let keepBackup = false;
 	try {
 		await fs.cp(source, next, { recursive: true });
-		await fs.writeFile(path.join(next, marker), 'mark-static\n');
-		const replace = await checkOutput(output, content);
+		await fs.writeFile(path.join(next, marker), review ? reviewStamp + base : productionStamp);
+		const replace = await checkOutput(output, content, review);
 		if (replace) await fs.rename(output, previous);
 		try {
 			await fs.rename(next, output);
@@ -102,9 +112,12 @@ export async function runSite(command, args) {
 			legacy: { type: 'boolean' },
 			...(command !== 'generate' && repositoryFlags),
 			'include-drafts': { type: 'boolean' },
+			...((build || command === 'preview') && {
+				review: { type: 'boolean' },
+				'out-dir': { type: 'string' }
+			}),
 			...(build
 				? {
-						'out-dir': { type: 'string' },
 						strict: { type: 'boolean' },
 						base: { type: 'string' }
 					}
@@ -115,6 +128,25 @@ export async function runSite(command, args) {
 		}
 	});
 	if (positionals.length > 1) throw new Error('Expected one Markdown directory.');
+	const review = values.review === true;
+	if (review && values.strict) throw new Error('Choose --review or --strict.');
+	const output = path.resolve(values['out-dir'] ?? (review ? 'build-review' : 'build'));
+	const port = Number(values.port ?? 5173);
+	if (!Number.isInteger(port) || port < 0 || port > 65535)
+		throw new Error('Expected a valid --port number.');
+	if (command === 'preview' && review) {
+		const allowed = ['review', 'out-dir', 'host', 'port'];
+		if (positionals.length || Object.keys(values).some((key) => !allowed.includes(key)))
+			throw new Error(
+				'preview --review serves a static build. Use only --out-dir, --host or --port.'
+			);
+		const previous = await readBuild(output);
+		if (!previous?.review)
+			throw new Error(`No review build in ${output}. Run mark-static build --review first.`);
+		return serveOutput(output, previous.base, values, port);
+	}
+	if (!build && values['out-dir'] !== undefined)
+		throw new Error('Use preview --review with --out-dir for a static review build.');
 	if (values.legacy) {
 		const { inspectScaffold, printScaffold } = await import('./migrate.mjs');
 		printScaffold(await inspectScaffold(process.cwd()));
@@ -167,30 +199,15 @@ export async function runSite(command, args) {
 		console.log(`Checked ${manifest.pages.length} documentation pages.`);
 		return;
 	}
-	const output = path.resolve(values['out-dir'] ?? 'build');
-	if (build) await checkOutput(output, content);
-	const port = Number(values.port ?? 5173);
-	if (!Number.isInteger(port) || port < 0 || port > 65535)
-		throw new Error('Expected a valid --port number.');
+	if (build) await checkOutput(output, content, review);
 	const base = normalizeBase(values.base ?? process.env.BASE_PATH ?? config.site.basePath);
 
-	if (serveBuild) {
-		const { preview } = await import('vite');
-		const server = await preview({
-			configFile: false,
-			base: base + '/',
-			appType: 'mpa',
-			build: { outDir: output },
-			preview: { host: values.host, port: values.port ? port : 4173 }
-		});
-		server.printUrls();
-		return;
-	}
+	if (serveBuild) return serveOutput(output, base, values, port);
 	const cwd = process.cwd();
 	const workspace = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), 'mark-static-app-')));
 	let server;
 	try {
-		await prepareApp(workspace, { ...config, autoRepair });
+		await prepareApp(workspace, { ...config, autoRepair, review });
 		const watchTheme = await applyTheme(workspace, project);
 		process.env.MARK_STATIC_SOURCE = content;
 		process.env.MARK_STATIC_PROJECT = root;
@@ -204,8 +221,12 @@ export async function runSite(command, args) {
 		if (build) {
 			const builder = await vite.createBuilder({ configLoader: 'native', logLevel: 'warn' });
 			await builder.buildApp();
-			await publishBuild(path.join(workspace, 'build'), output, content);
-			console.log(`Built documentation in ${output}`);
+			await publishBuild(path.join(workspace, 'build'), output, content, review, base);
+			if (review) {
+				console.log(`Built review site in ${output}`);
+				console.log('Review report: ' + path.join(output, reportFile));
+				console.log('Check source filenames and unresolved targets before sharing this directory.');
+			} else console.log(`Built documentation in ${output}`);
 		} else {
 			server = await vite.createServer({
 				configLoader: 'native',
@@ -220,7 +241,13 @@ export async function runSite(command, args) {
 			});
 		}
 	} catch (error) {
-		if (build && /documentation issue/.test(error.message)) console.error(previewHint);
+		if (build && /documentation issue/.test(error.message)) {
+			console.error(previewHint);
+			if (!review)
+				console.error(
+					'Use mark-static build --review to share a static preview with unresolved links.'
+				);
+		}
 		if (project.detected && /documentation issue|No Markdown content pages/.test(error.message))
 			console.error(importHint);
 		throw error;
@@ -229,4 +256,16 @@ export async function runSite(command, args) {
 		process.chdir(cwd);
 		await fs.rm(workspace, { recursive: true, force: true });
 	}
+}
+
+async function serveOutput(output, base, values, port) {
+	const { preview } = await import('vite');
+	const server = await preview({
+		configFile: false,
+		base: base + '/',
+		appType: 'mpa',
+		build: { outDir: output },
+		preview: { host: values.host, port: values.port ? port : 4173 }
+	});
+	server.printUrls();
 }

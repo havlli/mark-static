@@ -19,7 +19,7 @@
 </svelte:head>
 
 <article class="mx-auto max-w-[56rem] py-4 sm:py-10">
-	{#if import.meta.env.DEV && data.preview}
+	{#if (import.meta.env.DEV || import.meta.env.MARK_STATIC_REVIEW) && data.preview}
 		<PreviewIssues report={data.preview} />
 	{/if}
 	<section class="page-content ms-overview">

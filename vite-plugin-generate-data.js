@@ -15,6 +15,8 @@ import { publicDir } from './scripts/content-paths.mjs';
 import { resolvePythonPackages } from './scripts/python-api.mjs';
 import { resolveIncludeRoots, resolveRepositoryIncludes } from './scripts/includes.mjs';
 import { redirectHtml } from './scripts/redirects.mjs';
+import { reportFile } from './src/lib/preview.js';
+import { reviewHtml } from './src/lib/server/review.js';
 
 const contentId = 'virtual:mark-static/content';
 const pagesId = 'virtual:mark-static/pages';
@@ -82,12 +84,12 @@ async function stageSearch(rootDir, manifest, previous) {
 	return files;
 }
 
-function previewReport(errors, warnings) {
+function previewReport(errors, warnings, reviewBuild) {
 	const issues = [...errors, ...warnings];
 	if (!issues.length) return '';
 	const count = (items, kind) => items.length + ' ' + kind + (items.length === 1 ? '' : 's');
 	const lines = [
-		`Live preview · ${count(errors, 'error')} · ${count(warnings, 'warning')}`,
+		`${reviewBuild ? 'Review build' : 'Live preview'} · ${count(errors, 'error')} · ${count(warnings, 'warning')}`,
 		...issues.slice(0, 5).map((text) => text.replace(/[\p{Cc}\p{Bidi_Control}]/gu, ' '))
 	];
 	if (issues.length > 5) lines.push(`… and ${issues.length - 5} more.`);
@@ -117,6 +119,9 @@ function addContentReview(unresolved, pages, contentIssues) {
 export default function dataGenerator(options) {
 	const { rootDir, contentDir, config } = options;
 	const { site, theme, homepage, content } = config;
+	// Only the managed CLI sets this flag in its private workspace. A project
+	// setting with the same name must never relax a standalone production build.
+	const reviewBuild = options.build && !!options.pluginRoot && config.review === true;
 	const publicConfig = JSON.stringify({ site, theme, homepage, content });
 	const contentRoot = path.resolve(rootDir, contentDir);
 	// A checkout may contain the build, dependencies and unrelated work.
@@ -124,6 +129,7 @@ export default function dataGenerator(options) {
 	const images = new Set();
 	const compile = createDocsCompiler({
 		...options,
+		preview: options.preview || reviewBuild,
 		autoRepair: config.autoRepair,
 		watchImage: options.preview ? (file) => images.add(file) : undefined
 	});
@@ -131,7 +137,7 @@ export default function dataGenerator(options) {
 	let previous;
 	let searchFiles = new Set();
 	let modules;
-	let buildWarnings;
+	let buildWarnings = [];
 	let lastReport = '';
 	let lastRepairs = '';
 	let legacyPages = new Map();
@@ -143,6 +149,7 @@ export default function dataGenerator(options) {
 			assets,
 			redirects,
 			errors,
+			reviewErrors,
 			warnings,
 			linkWarnings,
 			unresolved,
@@ -156,12 +163,14 @@ export default function dataGenerator(options) {
 			else console.log('Live preview · No automatic repairs needed.');
 			lastRepairs = summary;
 		}
-		if (options.build) {
+		if (reviewBuild) assertValid(reviewErrors);
+		else if (options.build) {
 			assertValid(config.strict ? [...errors, ...warnings] : errors);
 			buildWarnings = linkWarnings;
-		} else if (options.preview) {
+		}
+		if (options.preview || reviewBuild) {
 			addContentReview(unresolved, manifest.pages, contentIssues);
-			const report = previewReport(errors, linkWarnings);
+			const report = previewReport(errors, reviewBuild ? warnings : linkWarnings, reviewBuild);
 			if (report !== lastReport) {
 				if (report) console.warn(report);
 				else console.log('Live preview · All link and content issues resolved.');
@@ -170,6 +179,17 @@ export default function dataGenerator(options) {
 		}
 
 		const reset = await stageAssets(rootDir, contentRoot, assets, previous, changed);
+		if (reviewBuild) {
+			// Link and content warnings have richer per-page entries. Keep the
+			// remaining checks (titles, duplicate headings, alt text) separate.
+			const covered = new Set(linkWarnings);
+			const otherWarnings = warnings.filter((message) => !covered.has(message));
+			await fs.writeFile(
+				path.join(rootDir, publicDir, reportFile),
+				reviewHtml(unresolved, options.basePath, site?.name || 'Documentation', otherWarnings),
+				{ flag: 'wx' }
+			);
+		}
 		const next = new Map();
 		for (const [route, redirect] of redirects) {
 			const body = redirectHtml(redirect, options.basePath);
@@ -209,6 +229,7 @@ export const unresolved = new Map(${JSON.stringify([...unresolved])});`
 			order: 'pre',
 			async handler() {
 				await refresh();
+				return { define: { 'import.meta.env.MARK_STATIC_REVIEW': JSON.stringify(reviewBuild) } };
 			}
 		},
 		buildStart() {

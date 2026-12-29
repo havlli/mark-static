@@ -78,6 +78,9 @@
 </script>
 
 <svelte:head>
+	{#if import.meta.env.MARK_STATIC_REVIEW}
+		<meta name="robots" content="noindex, nofollow" />
+	{/if}
 	{#if alternates.length > 1}
 		{#each alternates as item (item.locale)}
 			<link

@@ -119,6 +119,9 @@ test('prints help without scaffolding a project', async () => {
 	assert.match(stdout, /mark-static eject/);
 	assert.match(stdout, /mark-static import/);
 	assert.match(stdout, /mark-static preview \[directory\]/);
+	assert.match(stdout, /mark-static build .\/docs --review/);
+	assert.match(stdout, /mark-static preview --review/);
+	assert.match(stdout, /mark-static-review\.html/);
 	assert.match(stdout, /mark-static preview .\/docs --repository/);
 	assert.match(stdout, /mark-static build .*--repository-path/);
 	assert.match(stdout, /unresolved links and images marked/);
@@ -386,6 +389,37 @@ test('dev and build reject invalid inputs without scaffolding or overwriting use
 	await assert.rejects(runCli(['build', '--out-dir', 'docs'], { cwd }), /Output directory/);
 	assert.equal(await fs.readFile(path.join(cwd, 'build/user.txt'), 'utf8'), 'keep');
 	assert.equal(await fs.readFile(path.join(cwd, 'docs/README.md'), 'utf8'), '# Notes');
+});
+
+test('review builds and saved previews keep production output and project code separate', async (t) => {
+	const cwd = await createFixture();
+	t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+	const run = (...args) => runCli(args, { cwd });
+	await assert.rejects(run('build', '--review', '--strict'), /Choose --review or --strict/);
+	for (const command of ['check', 'dev', 'generate'])
+		await assert.rejects(run(command, '--review'), /Unknown option/);
+	await assert.rejects(run('preview', '--review', 'docs'), /serves a static build/);
+	await assert.rejects(
+		run('preview', '--review', '--repository', 'upstream'),
+		/serves a static build/
+	);
+	await assert.rejects(run('preview', '--out-dir', 'other'), /preview --review/);
+	await fs.mkdir(path.join(cwd, 'docs'));
+	await fs.mkdir(path.join(cwd, 'build'));
+	await fs.mkdir(path.join(cwd, 'build-review'));
+	await fs.writeFile(path.join(cwd, 'build/.mark-static-build'), 'mark-static\n');
+	await fs.writeFile(
+		path.join(cwd, 'build-review/.mark-static-build'),
+		'mark-static-review\n/manual'
+	);
+	await assert.rejects(
+		run('build', '--review', '--out-dir', 'build'),
+		/Output directory is not empty/
+	);
+	await assert.rejects(run('build', '--out-dir', 'build-review'), /Output directory is not empty/);
+	await fs.writeFile(path.join(cwd, 'markstatic.config.js'), 'throw Error("must skip config")');
+	await assert.rejects(run('preview', '--review', '--out-dir', 'build'), /No review build/);
+	await assert.rejects(run('preview', '--review', '--out-dir', 'missing'), /No review build/);
 });
 
 test('validates project themes, resolves config-relative paths and can skip project code', async (t) => {
