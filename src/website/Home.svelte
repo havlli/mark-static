@@ -3,6 +3,7 @@
 	import { homepage, site } from '#lib/site-config.js';
 	import PreviewIssues from '#lib/shared/PreviewIssues.svelte';
 	import Demo from './Demo.svelte';
+	import Recovery from './Recovery.svelte';
 	import Command from './Command.svelte';
 	import Mark from './Mark.svelte';
 
@@ -67,6 +68,10 @@
 					Get started {@render arrow()}
 				</a>
 			</div>
+			<div class="invitation">
+				Broken links or missing images?
+				<a href="#guided-recovery">Try guided recovery {@render arrow()}</a>
+			</div>
 		</div>
 		{#if import.meta.env.DEV && data.preview}
 			<PreviewIssues report={data.preview} />
@@ -81,6 +86,35 @@
 			</figcaption>
 		</figure>
 	</div>
+	<section class="workflow" id="guided-recovery" aria-labelledby="recovery-title">
+		<h2 id="recovery-title">Guided recovery.</h2>
+		<p>
+			A trail page moved and its photo is missing. Select the repairs below to see what readers will
+			get. The original Markdown stays untouched.
+		</p>
+		<Recovery example={data.home.recovery} />
+		<p class="note">
+			This demo uses a bundled image. On your site, readers load the image from the website you
+			approve.
+		</p>
+		<div class="review">
+			<div>
+				<h3>Review your own docs</h3>
+				<p>
+					Build a separate preview in <code>build-review/</code> and open the local URL. Choose
+					<strong>View full report</strong>, then <strong>Guided recovery</strong>. Download your
+					selection and check it before importing.
+				</p>
+				<a href={resolve('content/info/about-project/create-a-site#share-a-static-preview')}>
+					Follow the recovery guide {@render arrow()}
+				</a>
+			</div>
+			<div class="commands">
+				<Command command="npx mark-static build ./docs --review" />
+				<Command command="npx mark-static preview --review" />
+			</div>
+		</div>
+	</section>
 	<section class="workflow" aria-labelledby="workflow-title">
 		<h2 id="workflow-title">Try it with your own files.</h2>
 		<p>
@@ -246,6 +280,19 @@
 		background: #bc3608;
 		color: white;
 	}
+	.invitation {
+		margin-top: 20px;
+		color: var(--subtle);
+		font-size: 15px;
+	}
+	.invitation a {
+		color: var(--accent);
+		margin-left: 3px;
+	}
+	.invitation svg {
+		transform: rotate(90deg);
+		width: 16px;
+	}
 	figure,
 	footer {
 		width: min(1160px, 91%);
@@ -266,6 +313,28 @@
 	.workflow {
 		width: min(940px, 91%);
 		margin: 96px auto 120px;
+	}
+	#guided-recovery {
+		scroll-margin-top: 32px;
+	}
+	.workflow .note {
+		font-size: 14px;
+		letter-spacing: normal;
+	}
+	.review {
+		display: grid;
+		grid-template-columns: 1fr auto;
+		align-items: center;
+		gap: 32px;
+		margin-top: 36px;
+	}
+	.commands {
+		display: grid;
+		gap: 10px;
+	}
+	.review p {
+		line-height: 1.6;
+		margin-bottom: 10px;
 	}
 	h2 {
 		font-size: clamp(34px, 4vw, 50px);
@@ -321,7 +390,8 @@
 	.workflow a {
 		color: var(--accent);
 	}
-	.workflow a:hover {
+	.workflow a:hover,
+	.invitation a:hover {
 		text-decoration: underline;
 		text-underline-offset: 4px;
 	}
@@ -355,6 +425,11 @@
 		.workflow {
 			margin-block: 64px 80px;
 		}
+		.review {
+			grid-template-columns: minmax(0, 1fr);
+			justify-items: start;
+			gap: 16px;
+		}
 		li {
 			grid-template-columns: 24px 1fr;
 			gap: 16px;
@@ -384,6 +459,13 @@
 			margin: 18px auto 24px;
 			font-size: 17px;
 			max-width: 360px;
+		}
+		.invitation {
+			margin-top: 16px;
+			text-wrap: balance;
+		}
+		.review {
+			justify-items: stretch;
 		}
 		.actions {
 			max-width: 365px;
