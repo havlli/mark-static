@@ -147,6 +147,7 @@ export function reviewRecovery(ids) {
 			if (!pending) this.missing = compiled.missing.map(({ source, url }) => [source, url]);
 			if (!suggestions.length && !pending?.size) return selected;
 			const scopes = mappingScope(compiled);
+			let routes;
 			const hosted = new Set(external.filter((item) => item.hostedApi).map((item) => item.pattern));
 			for (const item of suggestions) {
 				const { setting, from, to, occurrences, evidence, source } = item;
@@ -154,6 +155,15 @@ export function reviewRecovery(ids) {
 				const scope = scopes.get(setting === 'urlPrefixes' ? JSON.stringify([from, to]) : from);
 				if (!scope?.length) continue;
 				const id = token('mapping', [item.id, from, to, occurrences, scope.sort()]);
+				let examples;
+				if (setting === 'urlPrefixes') {
+					routes ??= new Map(compiled.manifest.pages.map((page) => [sourceOf(page), page.route]));
+					examples = item.matches.slice(0, 3).map(({ url, target, fragment }) => {
+						const query = url.split('#', 1)[0].match(/\?.*$/s)?.[0] ?? '';
+						const anchor = fragment ? '#' + encodeURIComponent(fragment) : '';
+						return { url, href: routes.get(target) + query + anchor };
+					});
+				}
 				options.push({
 					id,
 					setting,
@@ -163,6 +173,7 @@ export function reviewRecovery(ids) {
 					evidence,
 					source,
 					hostedApi: hosted.has(from),
+					...(examples && { examples }),
 					links: scope.map(([source, url]) => [source, url])
 				});
 				if (pending?.delete(id)) selected.push(item.id);

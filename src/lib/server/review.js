@@ -76,7 +76,7 @@ function code(value) {
 	return '<code><bdi>' + escapeHtml(value) + '</bdi></code>';
 }
 
-function describeOption(item) {
+function describeOption(item, base) {
 	const { setting, from, to, source, occurrences, evidence } = item;
 	if (setting === 'staticMdx')
 		return `<strong>Include MDX as static Markdown</strong>
@@ -92,23 +92,31 @@ function describeOption(item) {
 		? item.hostedApi
 			? 'Hosted API reference'
 			: 'External link mapping'
-		: 'Remove a URL prefix';
+		: to === '/'
+			? 'Remove a URL prefix'
+			: 'Replace a URL prefix';
 	const target = hosted
 		? `<a href="${escapeHtml(to)}" rel="noopener noreferrer" target="_blank">${code(to)}</a>`
 		: code(to);
 	const caution = !hosted
-		? 'Matching URLs will use local pages under the site root.'
+		? 'This rule also covers future missing links under this prefix. Check the local pages and sections before saving.'
 		: 'Unverified HTTPS destination. Check the page and section before publishing.' +
 			(from.endsWith('/*')
 				? ' This also forwards future missing paths, queries and fragments under this prefix.'
 				: '');
+	const examples = (item.examples ?? [])
+		.map(
+			({ url, href }) =>
+				`<div>${code(url)} → <a href="${escapeHtml(base + href)}" target="_blank" rel="noopener">${code(href)}</a></div>`
+		)
+		.join('');
 	return `<strong>${title}</strong> · ${count(occurrences, 'link')}
 <div>${code(from)} → ${target}</div>
 <div>${escapeHtml(evidence)}. See ${code(source)}.</div>
-<div>${caution}</div>`;
+${examples}<div>${caution}</div>`;
 }
 
-function projectOptions(options, local) {
+function projectOptions(options, local, base) {
 	if (!options.length) return '';
 	const items = options.map((item) => {
 		const covered = (item.links ?? []).flatMap(
@@ -116,7 +124,7 @@ function projectOptions(options, local) {
 		);
 		const conflicts = [...new Set(covered)].join(' ');
 		return `<li class="project suggestion proposal">
-<div id="proposal-${item.id}">${describeOption(item)}</div>
+<div id="proposal-${item.id}">${describeOption(item, base)}</div>
 <label class="controls"><input type="checkbox" name="repair" value="${item.id}" data-covers="${conflicts}" aria-describedby="proposal-${item.id}"> Include project option</label>
 ${conflicts ? '<small>Choose this option or the individual repairs it covers.</small>' : ''}
 </li>`;
@@ -408,7 +416,7 @@ input[type="checkbox"] { accent-color: var(--accent); width: 1.1rem; height: 1.1
 <p>Run <code>mark-static import --guide</code> to review repairs and <code>mark-static check</code> for all validation results before publishing.</p>
 ${recoveryAdvice(recovery)}
 ${selection(choices, errors, options.length, websites.length)}
-${projectOptions(options, local)}
+${projectOptions(options, local, base)}
 ${websiteOptions(websites, recovery?.website, byReference)}
 ${sections.join('\n')}
 </main></body></html>`;

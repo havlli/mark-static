@@ -561,15 +561,18 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		async () => {
 			const cwd = path.join(fixture, 'project recovery');
 			const docs = path.join(cwd, 'docs');
-			await fs.mkdir(docs, { recursive: true });
+			await fs.mkdir(path.join(docs, 'latest'), { recursive: true });
 			const index = [
 				'# Manual',
 				'[Mode](ref.md#further-reading) [API](api/classes/Client.md#open-) [Guide](guide.mdx)',
 				'[A](https://docs.example.org/a.html) [B](https://docs.example.org/b.html)',
-				'[Install](old/install.md) ![Logo](/logo.png)'
+				'[Install](old/install.md) ![Logo](/logo.png)',
+				'[Setup](/previous/docs/setup?tab=one#start) [API](/previous/docs/methods)'
 			].join('\n\n');
 			for (const [file, text] of Object.entries({
 				'index.md': index,
+				'latest/setup.md': '# Setup\n\n## Start',
+				'latest/methods.md': '# Methods',
 				'typedoc.json': '{}',
 				'a.md': '# A',
 				'b.md': '# B',
@@ -596,7 +599,9 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			const html = await report();
 			assert.match(html, /Repository recovery/);
 			assert.match(html, /1 image/);
-			assert.match(html, /3 project options · 1 local repair option/);
+			assert.match(html, /4 project options · 3 local repair options/);
+			assert.match(html, /Replace a URL prefix/);
+			assert.match(html, /href="\/book\/content\/latest\/setup\?tab=one#start"/);
 			assert.match(html, /Hosted API reference/);
 			assert.match(html, /Unverified HTTPS destination/);
 			assert.match(html, /href="https:\/\/docs.example.org\/api\/classes\/Client.html#open-"/);
@@ -607,16 +612,20 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			const ids = Array.from(html.matchAll(/name="repair" value="([^"]+)"/g), (match) => match[1]);
 			const recovery = ids.filter((id) => id.includes('-'));
 			const repairs = ids.filter((id) => !id.includes('-'));
-			assert.equal(recovery.length, 3);
+			assert.equal(recovery.length, 4);
 			for (const id of recovery) assert.ok(html.includes('href="#proposal-' + id + '"'));
-			assert.equal(repairs.length, 1);
+			assert.equal(repairs.length, 3);
+			const covered = new Set(html.match(/data-covers="([^"]+)"/)[1].split(' '));
+			assert.equal(covered.size, 2);
 			await fs.writeFile(
 				path.join(cwd, 'review.json'),
-				JSON.stringify({ version: 2, repairs, recovery })
+				JSON.stringify({ version: 2, repairs: repairs.filter((id) => !covered.has(id)), recovery })
 			);
 			await run('import', ...args, '--review-file', 'review.json', '--write');
 			await run('build', '--base', '/book', '--strict');
 			const output = await fs.readFile(path.join(cwd, 'build/index.html'), 'utf8');
+			assert.match(output, /href="\/book\/content\/latest\/setup\?tab=one#start"/);
+			assert.match(output, /href="\/book\/content\/latest\/methods"/);
 			assert.match(output, /href="\/book\/content\/guide"/);
 			assert.match(output, /href="\/book\/content\/ref#further-reading"/);
 			assert.match(output, /href="https:\/\/docs.example.org\/api\/classes\/Client.html#open-"/);
