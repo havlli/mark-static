@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.4.6 - 2026-12-29
 
 - Review static MDX, generated sections, hosted API references, HTTPS mappings and URL prefixes alongside individual links in the static review report. Download one selection and recheck it with `import --review-file`. Earlier review downloads remain supported.
 - See when a local checkout could recover missing content. Review recovered files and links before sharing. Generic link labels can now use another reference to the same section before offering a page-only fallback.
