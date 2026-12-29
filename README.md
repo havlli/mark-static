@@ -161,7 +161,7 @@ For `![Demo](/images/demo.gif)`, the report proposes `images/demo.gif`. If the s
 
 Select individual sources or all available sources for the same path. Editing the path clears those selections. Changing the website clears all website selections. **Download selection** includes these choices alongside other repairs. Version 3 adds the website base and any edited relative paths to the selected IDs.
 
-#### Approve paths by folder (unreleased)
+#### Approve paths by folder
 
 If several paths share a folder, select it under **Approve paths by folder**. For example, `api/` includes `api/client/` and skips `api-v2/`. **Root files only** covers paths directly under the website base. **All paths** lets you browse without enabling bulk approval.
 

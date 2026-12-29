@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.4.10 - 2026-12-29
 
 - Approve trusted website paths by folder in the review report. Filter by frequency or URL, exclude paths and individual sources, and clear bulk approvals while keeping manual choices. Downloads still list each selected source for verification.
 
