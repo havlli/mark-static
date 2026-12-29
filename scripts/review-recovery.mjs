@@ -1,0 +1,116 @@
+import { hash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import { sourceOf } from './compile-docs.mjs';
+
+export async function readReview(file) {
+	const text = await fs.readFile(file, 'utf8');
+	let review;
+	try {
+		review = JSON.parse(text);
+	} catch {
+		throw new Error('Invalid review file. Download the selected repairs as JSON.');
+	}
+	const { version, repairs, recovery } = review ?? {};
+	const valid = (ids, pattern) =>
+		Array.isArray(ids) && ids.every((id) => typeof id === 'string' && pattern.test(id));
+	if (
+		!valid(repairs, /^[a-f0-9]{20}$/) ||
+		!(
+			(version === 1 && Object.keys(review).length === 2 && repairs.length) ||
+			(version === 2 &&
+				Object.keys(review).length === 3 &&
+				valid(recovery, /^(?:mdx|generated|mapping)-[a-f0-9]{20}$/) &&
+				(repairs.length || recovery.length))
+		)
+	)
+		throw new Error('Invalid review file. Expected a selection of review IDs.');
+	if (recovery && new Set(recovery).size !== recovery.length)
+		throw new Error('Duplicate recovery option. Download the selected repairs again.');
+	return review;
+}
+
+function token(kind, scope) {
+	return kind + '-' + hash('sha256', JSON.stringify(scope)).slice(0, 20);
+}
+
+// Bind a mapping to the reviewed occurrences as well as the destination.
+// A wildcard can have the same CLI ID after a different page starts using it.
+function mappingScope({ missing, fragments }) {
+	const scopes = new Map();
+	function add(key, link) {
+		if (!scopes.has(key)) scopes.set(key, []);
+		scopes.get(key).push([link.source, link.url, link.label, link.severity]);
+	}
+	for (const link of [...missing, ...fragments]) {
+		const { file, url, prefixMatches } = link;
+		add(file + url.slice(url.split(/[?#]/, 1)[0].length), link);
+		if (link.target) continue;
+		add(file.split('/')[0] + '/*', link);
+		for (const { from } of prefixMatches ?? []) add(from, link);
+	}
+	return scopes;
+}
+
+// Run at the same three points in the import pipeline when producing and
+// consuming the report. An unchecked generated page must stay unchecked
+// even though a normal import reconstructs every available page.
+export function reviewRecovery(ids) {
+	const pending = ids && new Set(ids);
+	const options = [];
+	return {
+		options,
+		mdx(compiled) {
+			const files = compiled.manifest.pages.filter((page) => /\.mdx$/i.test(sourceOf(page)));
+			if (!files.length) return;
+			const sources = files.map(sourceOf);
+			const id = token(
+				'mdx',
+				files.map((page, i) => {
+					const { body, title } = compiled.pages.get(sources[i]);
+					return [sources[i], page.route, title, hash('sha256', body)];
+				})
+			);
+			options.push({ id, setting: 'staticMdx', sources });
+			pending?.delete(id);
+		},
+		generated({ generatedDocs, generatedRepairs }) {
+			const groups = Map.groupBy(generatedRepairs, (entry) => entry.source);
+			for (const [source, value] of Object.entries(generatedDocs)) {
+				const id = token('generated', [source, value]);
+				const evidence = [...new Set(groups.get(source).map((entry) => entry.evidence))];
+				options.push({ id, setting: 'generatedDocs', source, evidence });
+				if (pending && !pending.delete(id)) delete generatedDocs[source];
+			}
+			return generatedRepairs.filter(({ source }) => Object.hasOwn(generatedDocs, source));
+		},
+		mappings(compiled, suggestions, external) {
+			const selected = [];
+			const scopes = mappingScope(compiled);
+			const hosted = new Set(external.filter((item) => item.hostedApi).map((item) => item.pattern));
+			for (const item of suggestions) {
+				const { setting, from, to, occurrences, evidence, source } = item;
+				if (setting !== 'externalLinks' && setting !== 'urlPrefixes') continue;
+				const scope = scopes.get(from);
+				if (!scope?.length) continue;
+				const id = token('mapping', [item.id, from, to, occurrences, scope.sort()]);
+				options.push({
+					id,
+					setting,
+					from,
+					to,
+					occurrences,
+					evidence,
+					source,
+					hostedApi: hosted.has(from),
+					links: scope.map(([source, url]) => [source, url])
+				});
+				if (pending?.delete(id)) selected.push(item.id);
+			}
+			if (pending?.size)
+				throw new Error(
+					'Unknown or stale recovery option. Rebuild the review site and select repairs again.'
+				);
+			return selected;
+		}
+	};
+}

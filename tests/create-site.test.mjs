@@ -1345,6 +1345,105 @@ test('a descriptive reference to the same section can rescue a generic cross-pag
 	await assert.rejects(inspect('--review-file', file), /stale or duplicate/);
 });
 
+test('review recovery replays checked import options and local links together, with no draft or checkout paths', async (t) => {
+	const { planReview } = await import('../scripts/import.mjs');
+	const home = [
+		'# Manual',
+		'[Reference](transactions.mdx#usage) [Install](old/install.md) [Read](ref.md#further-reading)',
+		'[Open](api/classes/Client.md#open-) [A](https://docs.example.org/a.html) [B](https://docs.example.org/b.html)',
+		'[Docs](/previous/a) [Info](/previous/b)'
+	].join('\n\n');
+	const { cwd, run, inspect } = await importFixture(t, {
+		'docs/index.md': home,
+		'docs/typedoc.json': '{}',
+		'docs/a.md': '# Alpha',
+		'docs/b.md': '# Beta',
+		'docs/transactions.mdx': '# Transactions\n\n## Usage',
+		'docs/private.mdx': '---\ndraft: true\n---\n# Hidden',
+		'docs/ref.md': '---\nfurther_reading: [https://example.com/learn]\n---\n# Reference',
+		'docs/install.md': '# Installation'
+	});
+	const report = await planReview({ root: cwd, content: path.join(cwd, 'docs') });
+	assert.doesNotMatch(
+		JSON.stringify(report),
+		/private\.mdx|Hidden|https:\/\/example.com\/learn|mark-static-cli-/
+	);
+	const by = (setting) => report.options.find((item) => item.setting === setting);
+	assert.deepEqual(by('staticMdx').sources, ['transactions.mdx']);
+	assert.equal(by('staticMdx').before - by('staticMdx').errors, 1);
+	assert.equal(by('generatedDocs').source, 'ref.md');
+	assert.equal(by('externalLinks').hostedApi, true);
+	assert.equal(by('urlPrefixes').occurrences, 2);
+	const initial = await inspect();
+	const install = initial.unresolvedLinks.find((link) => link.url === 'old/install.md');
+	const file = path.join(cwd, 'selection.json');
+	const select = (options, repairs = []) =>
+		fs.writeFile(file, JSON.stringify({ version: 2, repairs, recovery: options.map((o) => o.id) }));
+	const args = ['--review-file', file];
+	await select([by('externalLinks')]);
+	const only = await inspect(...args);
+	assert.deepEqual(only.config.externalLinks, {
+		'api/classes/Client.md#open-': 'https://docs.example.org/api/classes/Client.html#open-'
+	});
+	assert.equal(only.config.generatedDocs, undefined);
+	assert.equal(only.config.staticMdx, undefined);
+	assert.equal(only.config.urlPrefixes, undefined);
+	assert.match(only.errors.join(), /further-reading/);
+	await select(report.options, [install.suggestion.id]);
+	const preview = await inspect(...args, '--dry-run');
+	assert.deepEqual(preview.errors, []);
+	assert.equal(preview.config.staticMdx, true);
+	assert.match(preview.config.generatedDocs['ref.md'].append, /Further reading/);
+	assert.deepEqual(preview.config.urlPrefixes, { '/previous/': '/' });
+	assert.deepEqual(preview.config.externalLinks, only.config.externalLinks);
+	assert.equal(preview.config.linkRepairs.length, 1);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	const output = (await run('import', ...args, '--dry-run')).stdout;
+	assert.match(output, /Include published MDX/);
+	assert.match(output, /ref.md · HTTPS/);
+	assert.match(output, /Check unverified external URLs/);
+	assert.deepEqual((await inspect(...args, '--write')).config, preview.config);
+	assert.equal(await fs.readFile(path.join(cwd, 'docs/index.md'), 'utf8'), home);
+	await run('check');
+});
+
+test('project review IDs reject injected settings, stale scopes and duplicates before writing', async (t) => {
+	const { planReview } = await import('../scripts/import.mjs');
+	const home =
+		'# Start\n\n[Mode](ref.md#further-reading) [Intro](guide.mdx) [Hosted](/remote/app) [Evidence](https://docs.example.org/remote/app)';
+	const mdx = '# Guide';
+	const ref = '---\nfurther_reading: [https://example.com/start]\n---\n# Ref';
+	const { cwd, run } = await importFixture(t, {
+		'docs/index.md': home,
+		'docs/ref.md': ref,
+		'docs/guide.mdx': mdx
+	});
+	const content = path.join(cwd, 'docs');
+	const { options } = await planReview({ root: cwd, content });
+	const id = (setting) => options.find((o) => o.setting === setting).id;
+	const reject = async (recovery, extra = {}) => {
+		await fs.writeFile(
+			path.join(cwd, 'review.json'),
+			JSON.stringify({ version: 2, repairs: [], recovery, ...extra })
+		);
+		await assert.rejects(
+			run('import', '--review-file', 'review.json', '--write'),
+			/Invalid review file|Duplicate recovery|stale recovery/
+		);
+		assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	};
+	await reject([]);
+	await reject([id('staticMdx')], { repository: '../secret' });
+	await reject([{ id: id('externalLinks'), to: 'https://other.example.org' }]);
+	await reject([id('generatedDocs'), id('generatedDocs')]);
+	await fs.writeFile(path.join(content, 'guide.mdx'), mdx + '\nChanged');
+	await reject([id('staticMdx')]);
+	await fs.writeFile(path.join(content, 'ref.md'), ref.replace('/start', '/other'));
+	await reject([id('generatedDocs')]);
+	await fs.writeFile(path.join(content, 'index.md'), home.replace('[Hosted]', '[Changed]'));
+	await reject([id('externalLinks')]);
+});
+
 test('review suggestions replay only selected current destinations and preserve the source', async (t) => {
 	const home = [
 		'# Start',

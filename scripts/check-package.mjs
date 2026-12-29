@@ -68,6 +68,7 @@ const requiredPackageFiles = [
 	'scripts/project.mjs',
 	'scripts/detect-import.mjs',
 	'scripts/repository-recovery.mjs',
+	'scripts/review-recovery.mjs',
 	'scripts/external-link-suggestions.mjs',
 	'scripts/hosted-api.mjs',
 	'scripts/verify-api.mjs',
