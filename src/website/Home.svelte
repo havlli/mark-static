@@ -6,6 +6,7 @@
 	import Recovery from './Recovery.svelte';
 	import Command from './Command.svelte';
 	import Mark from './Mark.svelte';
+	import fonts from './fonts/home.css?url';
 
 	let { data, firstPageRoute } = $props();
 	const steps = [
@@ -31,6 +32,17 @@
 </script>
 
 <svelte:head>
+	<link rel="stylesheet" href={fonts} />
+	<script>
+		// Start decoding both embedded faces before the first layout.
+		Promise.allSettled([
+			document.fonts.load('635 1em Geist'),
+			document.fonts.load('italic 1em "Instrument Serif"')
+		]);
+		if (/Mac|iPhone|iPad/.test(navigator.platform)) {
+			document.documentElement.classList.add('apple-keys');
+		}
+	</script>
 	<title>{site.name} — {homepage.title}</title>
 	<meta name="description" content={homepage.description} />
 	<meta property="og:title" content={site.name + ' — ' + homepage.title} />
@@ -147,19 +159,6 @@
 </main>
 
 <style>
-	/* Ship both faces with the homepage CSS so the first layout has the final metrics. */
-	@font-face {
-		font-family: 'Geist';
-		font-weight: 100 900;
-		src: url('./fonts/geist.woff2?inline') format('woff2');
-		font-display: optional;
-	}
-	@font-face {
-		font-family: 'Instrument Serif';
-		font-style: italic;
-		src: url('./fonts/instrument-serif-italic.woff2?inline') format('woff2');
-		font-display: optional;
-	}
 	.landing,
 	:global(.masthead) {
 		--paper: #fcfbf7;

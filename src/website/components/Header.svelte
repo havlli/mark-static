@@ -1,5 +1,4 @@
 <script>
-	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import DarkModeToggle from '#lib/shared/ui/DarkModeToggle.svelte';
@@ -8,10 +7,6 @@
 
 	let { site, firstPageRoute, children, openSearch, openMenu, messages } = $props();
 	const landing = $derived(page.route.id === '/' && page.data.home);
-	let modifier = $state('Ctrl');
-	onMount(() => {
-		if (/Mac|iPhone|iPad/.test(window.navigator.platform)) modifier = '⌘';
-	});
 	function shortcut(event) {
 		if (landing && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
 			event.preventDefault();
@@ -49,7 +44,7 @@
 					>
 						<circle cx="10.5" cy="10.5" r="7.5" /><path d="m16 16 5 5" stroke-linecap="round" />
 					</svg>
-					<span>Search docs</span><kbd>{modifier} K</kbd>
+					<span>Search docs</span><kbd aria-hidden="true">K</kbd>
 				</button>
 				<a class="icon" aria-label="GitHub repository" rel="external" href={site.repositoryUrl}>
 					<i class="fa-brands fa-github" aria-hidden="true"></i>
@@ -132,9 +127,6 @@
 		border-radius: 9px;
 	}
 	kbd {
-		/* Keep the search button in place when Ctrl changes to ⌘ on Apple devices. */
-		min-width: 46px;
-		text-align: center;
 		font:
 			12px 'Geist',
 			sans-serif;
@@ -143,6 +135,12 @@
 		border-radius: 4px;
 		padding: 0 5px;
 		margin-left: 24px;
+	}
+	kbd::before {
+		content: 'Ctrl ';
+	}
+	:global(.apple-keys) kbd::before {
+		content: '⌘ ';
 	}
 	.icon {
 		font-size: 22px;

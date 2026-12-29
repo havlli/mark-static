@@ -1,0 +1,14 @@
+/* Keep these small, self-hosted faces in one homepage-only request. */
+@font-face {
+	font-family: 'Geist';
+	font-weight: 100 900;
+	src: url('./geist.woff2?inline') format('woff2');
+	font-display: block;
+}
+
+@font-face {
+	font-family: 'Instrument Serif';
+	font-style: italic;
+	src: url('./instrument-serif-italic.woff2?inline') format('woff2');
+	font-display: block;
+}
