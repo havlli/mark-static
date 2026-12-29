@@ -1641,6 +1641,8 @@ test('website verification checks selected pages, exact anchors and assets befor
 	const requests = path.join(cwd, 'requests');
 	const offline = await run('--dry-run');
 	assert.equal(offline.errors.length, 1);
+	assert.equal(offline.websiteVerification.status, 'unverified');
+	assert.equal(offline.websiteVerification.destinations, 2);
 	assert.match(offline.errors[0], /ignore/);
 	assert.equal(
 		offline.appliedRepairs.filter((r) => r.verified === false && r.setting === 'linkRepairs')
@@ -1744,6 +1746,154 @@ test('website assets require the expected MIME type and file signature without r
 	await assert.rejects(check(blocked), (e) => blocked.every((p) => e.message.includes(base + p)));
 });
 
+test('website verification batches distinct paths, shares fragments and reports every failed selection in review order', async (t) => {
+	const { verifyWebsite } = await import('../scripts/verify-api.mjs');
+	const base = 'https://docs.example.org/guide/';
+	const pages = Array.from({ length: 65 }, (_, i) => ({ to: base + 'page' + i }));
+	const selected = [
+		...pages,
+		{ to: base + 'page0#here' },
+		{ to: base + 'page1#gone' },
+		pages[0],
+		pages[64]
+	];
+	const calls = [];
+	const progress = [];
+	let active = 0,
+		peak = 0;
+	t.mock.method(globalThis, 'fetch', async (url) => {
+		calls.push(url.href);
+		peak = Math.max(peak, ++active);
+		await new Promise((resolve) => globalThis.setTimeout(resolve, 1));
+		active--;
+		if (url.href === pages[64].to) return new globalThis.Response(null, { status: 404 });
+		if (url.href === pages[33].to) throw new Error('network unavailable');
+		return new globalThis.Response('<h2 id="here">Text</h2>', {
+			headers: { 'content-type': 'text/html' }
+		});
+	});
+	await assert.rejects(verifyWebsite([...selected, { to: base + '../escape' }], base), /trusted/);
+	assert.equal(calls.length, 0);
+	await assert.rejects(
+		verifyWebsite(selected, base, (index, total, size) => {
+			progress.push([index, total, size, active, calls.length]);
+		}),
+		(error) => {
+			assert.deepEqual(error.websiteVerification, {
+				destinations: 65,
+				batches: 3,
+				selections: 69,
+				verified: 65,
+				status: 'failed',
+				failures: [
+					{ url: pages[33].to, reason: 'Request failed' },
+					{ url: pages[64].to, reason: 'HTTP 404' },
+					{ url: base + 'page1#gone', reason: 'Missing exact anchor' }
+				]
+			});
+			assert.match(error.message, /correct the failed paths/);
+			return true;
+		}
+	);
+	assert.equal(peak, 3);
+	assert.deepEqual(progress, [
+		[1, 3, 32, 0, 0],
+		[2, 3, 32, 0, 32],
+		[3, 3, 1, 0, 64]
+	]);
+	assert.deepEqual(
+		calls,
+		pages.map(({ to }) => to)
+	);
+});
+
+test('website imports verify a whole review before writing and keep progress out of JSON', async (t) => {
+	const { cwd, inspect } = await importFixture(t, {
+		'docs/index.md':
+			'# Manual\n\n' +
+			Array.from({ length: 34 }, (_, i) => '![Map](/map-' + i + '.svg)').join('\n\n'),
+		'mock.mjs': `
+			import { existsSync } from 'node:fs';
+			globalThis.fetch = async (url) => {
+				if (url.pathname.endsWith('/map-33.svg') && !existsSync('fixed'))
+					return new Response('Not found', {status:404});
+				return new Response('<svg/>', {headers:{'content-type':'image/svg+xml'}});
+			};
+		`
+	});
+	const base = 'https://docs.example.org/';
+	const original = await inspect('--website', base);
+	const links = original.unresolvedLinks.map(({ website }) => ({ id: website.id }));
+	await fs.writeFile(
+		path.join(cwd, 'review.json'),
+		JSON.stringify({
+			version: 3,
+			repairs: [],
+			recovery: [],
+			website: { base, links }
+		})
+	);
+	const run = (...opts) =>
+		execFileAsync(
+			process.execPath,
+			[
+				'--import',
+				'./mock.mjs',
+				createSiteScript,
+				'import',
+				'docs',
+				'--review-file',
+				'review.json',
+				'--website',
+				base,
+				...opts
+			],
+			{ cwd }
+		);
+	const config = path.join(cwd, 'markstatic.config.js');
+	const dry = await run('--dry-run');
+	assert.match(dry.stdout, /Offline review · 34 website destinations unverified/);
+	assert.match(dry.stdout, /Add --verify-website/);
+	await assert.rejects(run('--verify-website', '--write', '--json'), (error) => {
+		const failure = JSON.parse(error.stdout);
+		assert.deepEqual(failure.websiteVerification, {
+			status: 'failed',
+			verified: 33,
+			selections: 34,
+			destinations: 34,
+			batches: 2,
+			failures: [{ url: base + 'map-33.svg', reason: 'HTTP 404' }]
+		});
+		assert.equal(failure.config, undefined);
+		assert.match(error.stderr, /No configuration written/);
+		assert.doesNotMatch(error.stderr, /Checking website batch/);
+		return true;
+	});
+	assert.equal(await exists(config), false);
+	await fs.writeFile(path.join(cwd, 'fixed'), '');
+	const verified = await run('--verify-website', '--dry-run');
+	assert.match(
+		verified.stderr,
+		/batch 1 of 2 · 32 destinations[\s\S]*batch 2 of 2 · 2 destinations/
+	);
+	assert.match(
+		verified.stdout,
+		/Verified 34 selections across 34 website destinations in 2 batches/
+	);
+	assert.equal(await exists(config), false);
+	const saved = JSON.parse((await run('--verify-website', '--write', '--json')).stdout);
+	assert.deepEqual(saved.websiteVerification, {
+		status: 'verified',
+		verified: 34,
+		selections: 34,
+		destinations: 34,
+		batches: 2,
+		failures: []
+	});
+	assert.equal(saved.config.linkRepairs.length, 34);
+	assert.equal(await exists(config), true);
+});
+
 test('website verification bounds requests and rejects unsafe redirects and unsupported responses', async (t) => {
 	const { verifyWebsite } = await import('../scripts/verify-api.mjs');
 	const base = 'https://docs.example.org/guide/';
@@ -1779,7 +1929,6 @@ test('website verification bounds requests and rejects unsafe redirects and unsu
 			paths.map((path) => ({ to: base + path })),
 			base
 		);
-	await assert.rejects(check(...Array.from({ length: 33 }, (_, i) => 'page' + i)), /32 distinct/);
 	await assert.rejects(verifyWebsite([{ to: 'https://elsewhere.org/guide/' }], base), /trusted/);
 	assert.deepEqual(calls, []);
 	await check('page', 'llms.txt', 'feed.xml');

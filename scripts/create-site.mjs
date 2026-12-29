@@ -207,7 +207,8 @@ Commands:
                      Recheck a selection with --review-file mark-static-repairs.json.
                      Supply --website independently for website repairs. Use --json to list
                      candidates or add --verify-website to check selected pages, images
-                     and downloads online.
+                     and downloads online in automatic batches of 32 destinations.
+                     A failed check blocks --write. Use --json for websiteVerification.
                      Use --repair-link <id>=<destination> for an individual link or image.
                      Repeat --repair-group <id>=<destination> to fix shared destinations.
                      Only --write creates markstatic.config.js. Existing files are protected.

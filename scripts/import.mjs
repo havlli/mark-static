@@ -34,6 +34,7 @@ import {
 	trustedWebsite
 } from './review-recovery.mjs';
 import { apiReview, verifyWebsite } from './verify-api.mjs';
+import { websiteScope } from '../src/lib/review-website.js';
 
 const filename = 'markstatic.config.js';
 
@@ -85,6 +86,7 @@ export async function planImport(
 		website,
 		websiteBase,
 		checkWebsite,
+		onWebsiteBatch,
 		onManifest
 	} = {}
 ) {
@@ -223,6 +225,7 @@ export async function planImport(
 		anchors = sourceAnchors(compiled);
 	}
 	let unresolvedLinks = individualLinks(content, compiled, anchors, websiteBase);
+	let websiteVerification;
 	const selectedWebsite = reviewedWebsiteLinks(unresolvedLinks, website, websiteBase);
 	if (selectedWebsite.length)
 		linkRepairs = [...selectedWebsite.map(({ id, to }) => id + '=' + to), ...linkRepairs];
@@ -240,7 +243,15 @@ export async function planImport(
 		anchors = sourceAnchors(compiled);
 		unresolvedLinks = individualLinks(content, compiled, anchors, websiteBase);
 		if (selectedWebsite.length) {
-			if (checkWebsite) await verifyWebsite(selectedWebsite, websiteBase);
+			websiteVerification = checkWebsite
+				? await verifyWebsite(selectedWebsite, websiteBase, onWebsiteBatch)
+				: {
+						...websiteScope(selectedWebsite.map(({ to }) => to)),
+						selections: selectedWebsite.length,
+						verified: 0,
+						status: 'unverified',
+						failures: []
+					};
 			const ids = new Set(selectedWebsite.map(({ id }) => id));
 			for (const repair of repairs.appliedRepairs) {
 				if (repair.setting !== 'linkRepairs' || !ids.has(repair.id)) continue;
@@ -353,6 +364,7 @@ export async function planImport(
 		unresolvedLinks,
 		linkRepairGroups: linkRepairGroups(unresolvedLinks),
 		...repairs,
+		...(websiteVerification && { websiteVerification }),
 		issueGroups: groupIssues(compiled.diagnostics, anchors),
 		notes: recoveryHint ? [recoveryHint, ...notes] : [...notes],
 		errors,
@@ -447,8 +459,20 @@ function printIssues(plan) {
 			`Before review there were ${count(beforeRepairs.errors, 'error')} and ${count(beforeRepairs.warnings, 'warning')}.`
 		);
 	console.log(
-		`Validation found ${count(errors.length, 'error')} and ${count(warnings.length, 'warning')} with these settings.`
+		`${plan.websiteVerification ? 'Local validation' : 'Validation'} found ${count(errors.length, 'error')} and ${count(warnings.length, 'warning')} with these settings.`
 	);
+	if (plan.websiteVerification) {
+		const { status, destinations, batches, selections } = plan.websiteVerification;
+		const scope = count(destinations, 'website destination');
+		if (status === 'verified')
+			console.log(
+				`Verified ${count(selections, 'selection')} across ${scope} in ${batches} ${batches === 1 ? 'batch' : 'batches'}.`
+			);
+		else
+			console.log(
+				`Offline review · ${scope} unverified. Add --verify-website to check online before saving.`
+			);
+	}
 	printContentIssues(plan.contentIssues);
 	const actions = new Set();
 	for (const { severity, target, count: size, files, examples, action } of issueGroups.slice(
@@ -716,11 +740,21 @@ export async function importDocs(args) {
 		websiteBase,
 		website: selection?.website,
 		checkWebsite: values['verify-website'],
+		onWebsiteBatch(index, total, size) {
+			if (!values.json && total > 1)
+				console.error(
+					`Checking website batch ${index} of ${total} · ${count(size, 'destination')}`
+				);
+		},
 		linkRepairs: values['repair-link'],
 		groupRepairs: values['repair-group'],
 		onManifest(value) {
 			if (interactive) manifest = value;
 		}
+	}).catch((error) => {
+		if (values.json && error.websiteVerification)
+			console.log(JSON.stringify({ websiteVerification: error.websiteVerification }, null, 2));
+		throw error;
 	});
 	if (interactive) {
 		printReport(plan, '', true, true);
@@ -747,6 +781,12 @@ export async function importDocs(args) {
 	else if (lstatSync(filename, { throwIfNoEntry: false }))
 		console.log(
 			'No files changed. Merge the suggestions you want into the existing ' + filename + '.'
+		);
+	else if (plan.websiteVerification)
+		console.log(
+			'No files changed. After reviewing the destinations, use --verify-website --write to check them online and create ' +
+				filename +
+				'.'
 		);
 	else console.log('No files changed. Run again with --write to create ' + filename + '.');
 }

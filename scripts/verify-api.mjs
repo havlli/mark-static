@@ -2,9 +2,15 @@ import { Parser } from 'htmlparser2';
 import { Buffer } from 'node:buffer';
 import { URL } from 'node:url';
 import { TextDecoder } from 'node:util';
-import { websiteAsset, websiteBase, websitePath } from '../src/lib/review-website.js';
+import {
+	websiteAsset,
+	websiteBase,
+	websitePath,
+	websiteBatchSize,
+	websiteScope
+} from '../src/lib/review-website.js';
 
-const maxPages = 32;
+const maxApiPages = 32;
 const maxBytes = 2 * 1024 * 1024;
 
 // Read static HTML only. Keep the requested anchors and page titles, never
@@ -90,6 +96,8 @@ async function inspectAsset(response, type, path) {
 	return signature.test(start);
 }
 
+class CheckFailure extends Error {}
+
 async function checkPage(url, fragments, deadline, base) {
 	const signal = globalThis.AbortSignal.any([deadline, globalThis.AbortSignal.timeout(8000)]);
 	const asset = base && websiteAsset(url.pathname);
@@ -104,7 +112,7 @@ async function checkPage(url, fragments, deadline, base) {
 		if (asset && response.status === 200) {
 			if ((await inspectAsset(response, type, current.pathname)) && !fragments.size)
 				return { url: current.href };
-			return;
+			throw new CheckFailure('Unexpected file type, signature or fragment');
 		}
 		if (base && response.status === 200 && /\.(?:txt|xml|rss|atom)$/i.test(current.pathname)) {
 			await response.body?.cancel();
@@ -112,15 +120,17 @@ async function checkPage(url, fragments, deadline, base) {
 				? type === 'text/plain'
 				: /^(?:application\/(?:rss\+|atom\+)?xml|text\/xml)$/.test(type);
 			if (valid && !fragments.size) return { url: current.href };
-			return;
+			throw new CheckFailure('Unexpected feed type or fragment');
 		}
 		if (response.status === 200 && type === 'text/html') {
 			const page = await inspectPage(response.body, fragments);
 			if (page) return { ...page, url: current.href };
-			return;
+			throw new CheckFailure('Empty, oversized or missing HTML page');
 		}
 		await response.body?.cancel();
-		if (![301, 302, 303, 307, 308].includes(response.status)) return;
+		if (response.status === 200) throw new CheckFailure('Expected an HTML page');
+		if (![301, 302, 303, 307, 308].includes(response.status))
+			throw new CheckFailure('HTTP ' + response.status);
 		const location = response.headers.get('location');
 		const next = location && URL.parse(location, current);
 		// A site may lowercase the symbol or strip .html. Never follow
@@ -136,46 +146,77 @@ async function checkPage(url, fragments, deadline, base) {
 				? next.pathname.toLowerCase() !== url.pathname.toLowerCase()
 				: route(next) !== route(url))
 		)
-			return;
+			throw new CheckFailure('Redirect outside the allowed destination');
 		current = next;
 	}
+	throw new CheckFailure('Too many redirects');
 }
 
-// Website checks are opt-in and all-or-nothing. Share a bounded read
-// across every selected occurrence and fragment of the same destination.
-export async function verifyWebsite(links, base) {
+// Validate the full selection before any request. Group before splitting into
+// batches so a page is read only once, even for distant sources and anchors.
+export async function verifyWebsite(links, base, onBatch) {
 	if (
 		!base ||
 		websiteBase(base) !== base ||
-		links.some(({ to }) => !to.startsWith(base) || !websitePath(to.slice(base.length)))
+		links.some(
+			({ to }) =>
+				typeof to !== 'string' || !to.startsWith(base) || !websitePath(to.slice(base.length))
+		)
 	)
 		throw new Error('All website destinations must be under the trusted HTTPS base.');
-	const pages = Map.groupBy(links, ({ to }) => to.split('#')[0]);
-	if (pages.size > maxPages)
-		throw new Error(
-			'Use --verify-website with at most ' + maxPages + ' distinct destinations at once.'
-		);
-	const deadline = globalThis.AbortSignal.timeout(30000);
-	const failed = [];
-	const queue = pages.entries();
-	async function worker() {
-		for (const [address, entries] of queue) {
-			const fragments = new Set(entries.map(({ to }) => new URL(to).hash.slice(1)).filter(Boolean));
-			const page =
-				!deadline.aborted &&
-				(await checkPage(new URL(address), fragments, deadline, base).catch(() => undefined));
-			for (const { to } of entries) {
-				const fragment = new URL(to).hash.slice(1);
-				if (!page || (fragment && !page.anchors.has(fragment))) failed.push(to);
+	const urls = links.map(({ to }) => to);
+	const scope = websiteScope(urls);
+	const unique = new Set(urls);
+	const pages = [...Map.groupBy(unique, (url) => url.split('#')[0])];
+	const failed = new Map();
+	for (let start = 0; start < pages.length; start += websiteBatchSize) {
+		const batch = pages.slice(start, start + websiteBatchSize);
+		onBatch?.(start / websiteBatchSize + 1, scope.batches, batch.length);
+		const deadline = globalThis.AbortSignal.timeout(30000);
+		const queue = batch.values();
+		async function worker() {
+			for (const [address, targets] of queue) {
+				const fragments = new Set(targets.map((to) => new URL(to).hash.slice(1)).filter(Boolean));
+				try {
+					deadline.throwIfAborted();
+					const page = await checkPage(new URL(address), fragments, deadline, base);
+					for (const to of targets) {
+						const fragment = new URL(to).hash.slice(1);
+						if (fragment && !page.anchors?.has(fragment)) failed.set(to, 'Missing exact anchor');
+					}
+				} catch (error) {
+					const reason =
+						error instanceof CheckFailure
+							? error.message
+							: deadline.aborted || error?.name === 'TimeoutError'
+								? 'Timed out'
+								: 'Request failed';
+					for (const to of targets) failed.set(to, reason);
+				}
 			}
 		}
+		await Promise.all([worker(), worker(), worker()]);
 	}
-	await Promise.all([worker(), worker(), worker()]);
-	if (failed.length)
-		throw new Error(
-			'Could not verify website destinations, file formats or exact anchors. Check the paths and connectivity before saving.\n' +
-				[...new Set(failed)].join('\n')
+	const failures = [...unique]
+		.filter((url) => failed.has(url))
+		.map((url) => ({ url, reason: failed.get(url) }));
+	const result = {
+		...scope,
+		selections: links.length,
+		verified: urls.filter((url) => !failed.has(url)).length,
+		status: failed.size ? 'failed' : 'verified',
+		failures
+	};
+	if (failed.size) {
+		const error = new Error(
+			`Verified ${result.verified} of ${result.selections} website selections. No configuration written.\n` +
+				failures.map(({ url, reason }) => `${url} · ${reason}`).join('\n') +
+				'\nCheck connectivity or correct the failed paths in Website options. Reselect edited paths, download the selection again and retry with --verify-website.'
 		);
+		error.websiteVerification = result;
+		throw error;
+	}
+	return result;
 }
 
 function confirmed(page, { example, url }) {
@@ -218,10 +259,10 @@ export function apiReview(value) {
 			);
 		const pages = Map.groupBy(matching, ({ url }) => url.split('#')[0]);
 		const pending = [...pages].filter(([address]) => !cache.has(address));
-		if (pending.length + cache.size > maxPages)
-			notes.add(`API verification is limited to ${maxPages} distinct pages per import.`);
+		if (pending.length + cache.size > maxApiPages)
+			notes.add(`API verification is limited to ${maxApiPages} distinct pages per import.`);
 		const deadline = globalThis.AbortSignal.timeout(30000);
-		const queue = pending.slice(0, maxPages - cache.size).values();
+		const queue = pending.slice(0, maxApiPages - cache.size).values();
 		async function worker() {
 			for (const [address, items] of queue) {
 				if (deadline.aborted) break;

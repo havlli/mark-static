@@ -1,3 +1,11 @@
+// Repeated sources and fragments of one URL share a single network check.
+export const websiteBatchSize = 32;
+
+export function websiteScope(urls) {
+	const destinations = new Set(urls.map((url) => url.split('#')[0])).size;
+	return { destinations, batches: Math.ceil(destinations / websiteBatchSize) };
+}
+
 // Shared by the static report and CLI. Check the original spelling before URL
 // parsing can normalize dot segments, credentials, encoded separators or ports.
 const segment = /^(?!\.)[\w@~.-]+$/;
