@@ -1157,6 +1157,108 @@ test('each edition chooses its own starting article and keeps recommendations lo
 	);
 });
 
+test('recovers original homepage fragments without replacing a generated overview', async (t) => {
+	const options = await fixture(t, {
+		'01.intro.md': [
+			'---\nslug: /\n---\n# Introduction',
+			'## Zero Allocation',
+			'<Reference id="limit">Limit</Reference>'
+		].join('\n\n'),
+		'01.intro/details.md': '# Details\n\n[Back](../#limit)',
+		'api/page.md': [
+			'# API',
+			'[Home](../) [Start](/) [Section](../?mode=a#Zero-Allocation)',
+			'[Reference](/#limit) [Direct](../01.intro.md#limit)'
+		].join('\n\n'),
+		'untitled.md': '# Other'
+	});
+	const managed = { ...options, config: {}, autoRepair: { projectRoot: options.rootDir } };
+	const result = await compileDocs(managed);
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	assert.equal(result.manifest.editions[0].overview.route, '/');
+	assert.ok(result.html.has('/content/intro'));
+	assert.ok(result.html.has('/content/untitled'));
+	assert.match(result.html.get('/content/intro/details'), /href="\/manual\/content\/intro#limit"/);
+	const page = result.html.get('/content/api/page');
+	assert.match(page, /href="\/manual\/">Home/);
+	assert.match(page, /href="\/manual\/">Start/);
+	assert.match(page, /href="\/manual\/content\/intro\?mode=a#zero-allocation"/);
+	assert.equal(page.match(/href="\/manual\/content\/intro#limit"/g).length, 2);
+	const preview = await compileDocs({ ...managed, preview: true });
+	assert.equal(preview.html.get('/content/api/page'), page);
+	assert.equal(preview.unresolved.size, 0);
+});
+
+test('requires a single published root declaration and a real fragment after edits', async (t) => {
+	const intro = '---\nslug: /\n---\n# Start\n\n## Overview';
+	const options = await fixture(t, {
+		'intro.md': intro,
+		'other.md': '---\nslug: /\n---\n# Other',
+		'api/page.md': '# API\n\n[Jump](../#overview)',
+		'de/intro.md': intro,
+		'de/guide.md': '# Guide\n\n[Other edition](/#overview)'
+	});
+	const compile = createDocsCompiler({
+		...options,
+		config: { locales: ['en', 'de'] },
+		preview: true
+	});
+	const ambiguous = await compile();
+	assert.equal(ambiguous.errors.length, 2);
+	const other = path.join(options.rootDir, 'docs/other.md');
+	await fs.writeFile(other, '---\nslug: /\ndraft: true\n---\n# Private');
+	const recovered = await compile([other]);
+	assert.equal(recovered.errors.length, 1);
+	assert.match(recovered.errors[0], /de\/guide.md/);
+	assert.match(recovered.html.get('/content/api/page'), /href="\/manual\/content\/intro#overview"/);
+	const file = path.join(options.rootDir, 'docs/intro.md');
+	for (const text of ['---\nslug: /\n---\n# Start', '# Start\n\n## Overview']) {
+		await fs.writeFile(file, text);
+		const changed = await compile([file]);
+		assert.equal(changed.errors.length, 2);
+		assert.equal(changed.unresolved.get('/content/api/page').issues[0].url, '../#overview');
+	}
+});
+
+test('keeps real homepages, explicit repairs and non-root fragments out of root recovery', async (t) => {
+	const options = await fixture(t, {
+		'intro.md': '---\nslug: /\n---\n# Introduction\n\n## Topic',
+		'api/page.md': '# API\n\n[Root](/#topic) [Relative](../#topic)',
+		'alternative.md': '# Alternative\n\n## Topic'
+	});
+	const config = {
+		linkRepairs: ['/#topic', '../#topic'].map((from) => ({
+			source: 'api/page.md',
+			kind: 'link',
+			from,
+			to: 'alternative.md#topic'
+		}))
+	};
+	const repaired = await compileDocs({ ...options, config });
+	assert.deepEqual(repaired.errors, []);
+	assert.equal(repaired.html.get('/content/api/page').match(/alternative#topic/g).length, 2);
+	const first = await compileDocs({
+		...options,
+		config: { homepage: { useFirstPage: true, startPage: 'alternative.md' } }
+	});
+	assert.equal(first.html.get('/content/api/page').match(/href="\/manual\/#topic"/g).length, 2);
+	const index = path.join(options.rootDir, 'docs/index.md');
+	await fs.writeFile(index, '# Manual\n\n## Topic');
+	const authored = await compileDocs(options);
+	assert.equal(authored.html.get('/content/api/page').match(/href="\/manual\/#topic"/g).length, 2);
+	await fs.writeFile(index, '# Manual');
+	assert.equal((await compileDocs(options)).errors.length, 2);
+	await fs.writeFile(index, '---\ntitle: Manual\n---\n<Home />');
+	const empty = await compileDocs(options);
+	assert.equal(empty.html.get('/content/api/page').match(/intro#topic/g).length, 2);
+	await fs.writeFile(
+		path.join(options.rootDir, 'docs/api/page.md'),
+		'# API\n\n[Hidden](/.hidden/../#topic) [Encoded](/%2e/#topic) [List](/content#topic) [Here](#topic)'
+	);
+	const ignored = await compileDocs({ ...options, preview: true });
+	assert.equal(ignored.unresolved.get('/content/api/page').issues.length, 4);
+});
+
 test('previews mark missing generated homepage fragments and keep first-article headings', async (t) => {
 	const options = await fixture(t, {
 		'guide.md': '# Guide\n\n## Sponsors',

@@ -236,7 +236,10 @@ async function readNodeDescriptor(context, absolutePath, segment, fallbackOrder,
 		document = { ...document, fallbackTitle: title };
 	}
 	const order = frontmatter.order ?? orderFromSegment(sourceSegment, fallbackOrder);
-	const segmentName = frontmatter.slug || sourceSegment;
+	// Docusaurus uses "/" to identify the original homepage. It isn't a
+	// route segment. Keep a usable article URL alongside our own homepage.
+	const customSlug = frontmatter.slug === '/' ? undefined : frontmatter.slug;
+	const segmentName = customSlug || sourceSegment;
 	// Preserve existing mixed-script URLs, but never discard the entire filename.
 	const unicode =
 		context.unicodeSlugs || !/[a-z0-9]/i.test(stripOrderPrefix(segmentName).normalize('NFKD'));
@@ -247,6 +250,7 @@ async function readNodeDescriptor(context, absolutePath, segment, fallbackOrder,
 		assetPath: isFile ? path.dirname(absolutePath) : absolutePath,
 		document,
 		contentPath,
+		customSlug,
 		frontmatter,
 		hasContent: Boolean(document),
 		isFile,
@@ -261,7 +265,7 @@ async function readNodeDescriptor(context, absolutePath, segment, fallbackOrder,
 // A dollar sign is significant in API identifiers. Spell it out only for
 // otherwise identical sibling filenames that could not share a route.
 function distinguishIdentifiers(group, reserved) {
-	if (group.some((item) => !item.isFile || item.frontmatter.slug)) return;
+	if (group.some((item) => !item.isFile || item.customSlug)) return;
 	const names = group.map((item) => stripOrderPrefix(item.sourceSegment));
 	if (new Set(names.map((name) => name.replaceAll('$', ''))).size !== 1) return;
 	const slugs = names.map((name, i) =>
@@ -329,7 +333,7 @@ async function readChildDescriptors(context, absolutePath, landing) {
 		if (group.length === 1) {
 			const [item] = group;
 			const folder =
-				item.isFile && !item.frontmatter.slug && emptyFolders.get(item.sourceSegment.toLowerCase());
+				item.isFile && !item.customSlug && emptyFolders.get(item.sourceSegment.toLowerCase());
 			children.push(folder ? withLanding(item, folder) : item);
 			continue;
 		}
@@ -347,14 +351,14 @@ async function readChildDescriptors(context, absolutePath, landing) {
 			group.length !== 2 ||
 			!file ||
 			!folder ||
-			file.frontmatter.slug ||
-			folder.frontmatter.slug ||
+			file.customSlug ||
+			folder.customSlug ||
 			file.sourceSegment.toLowerCase() !== folder.segment.toLowerCase()
 		) {
 			const parent = toPosixPath(path.relative(context.contentRoot, absolutePath)) || absolutePath;
 			const names = group.map((item) => JSON.stringify(item.segment)).join(' and ');
 			const overrides = group
-				.filter((item) => item.frontmatter.slug)
+				.filter((item) => item.customSlug)
 				.map((item) =>
 					JSON.stringify(toPosixPath(path.relative(context.contentRoot, item.contentPath)))
 				);

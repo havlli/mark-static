@@ -102,6 +102,7 @@ function indexPages(pages, draftPaths, documentsByRoute) {
 	const foldedPaths = new Map();
 	const shortNames = new Map();
 	const glossaries = new Map();
+	let declaredHome;
 	// Several spellings may refer to one page, but never guess between pages.
 	function addPath(index, name, page) {
 		const key = name.toLowerCase();
@@ -109,6 +110,10 @@ function indexPages(pages, draftPaths, documentsByRoute) {
 		else if (index.get(key) !== page) index.set(key, null);
 	}
 	for (const page of pages) {
+		// A second declaration makes the original site root ambiguous, even
+		// if only one of the articles happens to contain a given heading.
+		if (!page.edition && !page.draft && page.frontmatter.slug === '/')
+			declaredHome = declaredHome === undefined ? page : null;
 		const glossary = documentsByRoute.get(page.route).glossary;
 		if (glossary) {
 			if (!glossaries.has(page.edition)) glossaries.set(page.edition, new Map());
@@ -153,7 +158,7 @@ function indexPages(pages, draftPaths, documentsByRoute) {
 		routes.set(page.route, page);
 	}
 	for (const draft of draftPaths) foldedPaths.set(draft.toLowerCase(), null);
-	return { sources, stems, routes, foldedPaths, shortNames, glossaries };
+	return { sources, stems, routes, foldedPaths, shortNames, glossaries, declaredHome };
 }
 
 function shortPage(context, page, pathname, file) {
@@ -239,6 +244,11 @@ function referenceTail(raw) {
 	if (/%2f/i.test(raw)) return;
 	const tail = decode(raw.replace(/^(?:\/|(?:\.\.?\/)+)/, ''));
 	if (isPublicPath(tail) && !/[%?#\p{Cc}\p{Bidi_Control}]/u.test(tail)) return tail;
+}
+
+// Only literal directory steps can identify the root by normalization.
+function rootReference(raw) {
+	return raw === '/' || /^\.{1,2}(?:\/\.{1,2})*\/?$/.test(raw);
 }
 
 // Do not let a normalized path opt into an inferred mapping. For example,
@@ -781,7 +791,7 @@ function resolveLocalResource(
 			const canRepair =
 				heading ||
 				kind === 'repository' ||
-				(kind === 'link' && raw === '/' && !!hash) ||
+				(kind === 'link' && !file && !!hash && rootReference(raw)) ||
 				repairable(context, asset);
 			const to = canRepair
 				? context.linkRepairs.get(JSON.stringify([source, type, url]))
@@ -904,6 +914,23 @@ function resolveLocalResource(
 				target = routes.get(path.posix.resolve(path.posix.dirname(page.route), pathname));
 			const local = directoryRelative(source, pathname, file);
 			if (local) target ??= cleanPage(context, local, local, false);
+		}
+		// A generated overview can replace the original homepage, including
+		// an empty index. Only recover explicit root fragments whose targets
+		// really exist. Bare home links still open the overview.
+		if (
+			hash &&
+			!file &&
+			!page.edition &&
+			context.homepage.overview &&
+			context.declaredHome &&
+			(!target || target.route === '/') &&
+			rootReference(raw) &&
+			!context.linkRepairs.has(JSON.stringify([source, 'link', url]))
+		) {
+			const home = context.declaredHome;
+			const id = resolveFragment(context.prepared.get(sourceOf(home)), hash);
+			if (id) return basePath + home.route + suffix.split('#')[0] + '#' + encodeURIComponent(id);
 		}
 		if (target) return pageLink(target);
 		if (
