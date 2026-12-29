@@ -50,7 +50,8 @@ Open **Guided recovery** in the report. Choose **Project options** to review cha
 
 - Check the MDX trial results and filenames before including all published MDX as static Markdown. JSX components do not run.
 - Choose which pages to reconstruct from local evidence, such as a generated API index or a reading list. Check the static replacement after rebuilding.
-- Check every proposed hosted API or HTTPS destination. A wildcard can also forward future paths, queries and fragments. Review URL prefixes against the matching local pages.
+- Check every proposed hosted API or HTTPS destination. A wildcard can also forward future paths, queries and fragments.
+- For **Replace a URL prefix** or **Remove a URL prefix**, open the local examples. Check the edition and any linked headings. The rule will also apply to future missing links under this prefix.
 - For a copied folder, try `npx mark-static build ./docs --review --repository ../upstream` with a trusted checkout. Inspect the recovered examples, images and source links in the new snapshot.
 
 Choose **Repair options** to include local suggestions. Open the proposed page, heading or image to verify it. Choose **Use page without section** only if readers can find what they need from the top of that page.

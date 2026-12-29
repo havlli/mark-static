@@ -202,7 +202,7 @@ Commands:
                      Review missing or unexpanded content in contentIssues with --json.
                      Review automatic heading and API repairs in fragmentAliases.
                      Use --guide to review grouped issues and choose repairs in a terminal.
-                     Review detected URL prefixes that map missing links to local pages.
+                     Review URL prefixes to remove or replace with a local folder.
                      Repeat --accept-repair <id> to recheck selected fixes without prompting.
                      Recheck a selection with --review-file mark-static-repairs.json.
                      Supply --website independently for website repairs. Use --json to list

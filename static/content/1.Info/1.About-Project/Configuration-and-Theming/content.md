@@ -61,18 +61,22 @@ npx mark-static import ./docs --accept-repair REPAIR_ID --write
 
 When you copy a guide from a larger website, its links may still start with an old site path. Run `npx mark-static import ./docs --guide` to detect prefixes. For example, `/guide/v10/hooks` and `/guide/v10/refs/#creating-a-ref` can point to `hooks.md` and `refs.md#creating-a-ref` in the imported folder.
 
-The importer suggests removing a prefix when the remaining paths identify at least two distinct published pages. It checks the linked headings and skips competing prefix choices. Repeated links to one page and links to the homepage alone cannot establish a prefix. Review the examples in the guide or inspect `matches` on each `urlPrefixes` entry in the JSON report's `repairSuggestions`. Accept the repair by number or with `--accept-repair` and its ID. Add `--write` to save the rule.
+The importer can also replace a prefix. For example, a copied manual may link to `/docs/concepts/routing` and `/docs/advanced/layouts` while the local files live in `latest/concepts/` and `latest/advanced/`. One rule can replace `/docs/` with `/latest/` and keep the rest of each path.
+
+A suggestion needs at least two distinct published pages with valid linked headings. Repeated links and a link to the prefix itself cannot establish a rule. If several editions share the same paths, the importer checks whether the articles with matching links all belong to one destination folder. Ambiguous choices stay available for individual review.
+
+Check the examples in the guide or open the local pages under **Project options** in the review report. To see all matching URLs, inspect `matches` on each `urlPrefixes` entry in the JSON report's `repairSuggestions`. Accept the repair by number or with `--accept-repair` and its ID. Add `--write` to save the rule.
 
 ```js
 export default {
 	urlPrefixes: {
 		'/guide/v10/': '/',
-		'/old/reference/': '/api/'
+		'/docs/': '/latest/'
 	}
 };
 ```
 
-The first rule points to the Markdown root. The second shows how to choose a destination folder yourself. Use leading and trailing slashes on both paths. The most specific prefix wins, and rules never chain. The compiler preserves query strings, validates fragments and adds the deployment base to the published page URL.
+The first rule points to the Markdown root. The second points to the local `latest/` folder. Use leading and trailing slashes on both paths. The most specific prefix wins, and rules never chain. The compiler preserves query strings, validates fragments and adds the deployment base to the published page URL.
 
 Rules apply to missing root-relative article links, including future links. Existing pages, assets, redirects and explicit link replacements keep priority. Relative links and image sources stay independent. Missing pages and broken headings still appear in the report. To publish old URLs for visitors with bookmarks, use `redirects`.
 

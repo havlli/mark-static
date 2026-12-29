@@ -122,7 +122,7 @@ Open **View full report** and choose **Repair options**. Start with **Project op
 | Static MDX                          | Review the file list and trial error and warning counts. This includes all published MDX files as Markdown. JSX components do not run.                                                                                             |
 | Generated sections                  | Choose the pages to reconstruct from local evidence. Generated indexes, example descriptions and reading lists are static snapshots. Review interactive examples separately.                                                       |
 | Hosted API and other HTTPS mappings | Open the proposed destination and check the page and section. No network verification runs during the build. A wildcard also forwards future missing paths, queries and fragments.                                                 |
-| URL prefix                          | Check the old prefix against the matching local pages. The rule applies across the site.                                                                                                                                           |
+| URL prefix                          | Open the example links and check the local folder and edition. The rule also applies to future missing links under the prefix.                                                                                                     |
 | Individual links and images         | Open the suggested local destination. A section suggestion can use another descriptive link to the same missing anchor. **Page only** deliberately drops the section. Each choice covers one URL and resource kind in one article. |
 
 For a copied folder, the report can suggest a [trusted checkout](#recover-files-from-a-local-checkout). Run `npx mark-static build ./docs --review --repository ../upstream` and review the new snapshot. The report summarizes recovered files and references. Check whether links to source directories should lead to live demos. Only the author supplies local paths.
@@ -274,15 +274,18 @@ JSON output, piped commands and explicit selections skip prompts. A changed sugg
 
 ### Map an old URL prefix
 
-When a copied folder used to live at `/en/docs/`, articles may still link to `/en/docs/install/` and `/en/docs/api#options`. If removing the prefix matches at least two distinct published pages, `import --guide` suggests a local mapping. Review the examples and choose the repair to recheck the links. In scripts, use its `--accept-repair` ID.
+Run `npx mark-static import ./docs --guide` to detect prefixes that can be removed or replaced. For example, a link to `/docs/concepts/routing#params` can lead to `latest/concepts/routing.md#params` when you import a versioned manual. The importer looks for at least two distinct published pages, checks the linked headings and leaves ambiguous choices for individual review.
 
 ```js
 export default {
-	urlPrefixes: { '/en/docs/': '/' }
+	urlPrefixes: {
+		'/en/docs/': '/',
+		'/docs/': '/latest/'
+	}
 };
 ```
 
-Here `/` means the root of your Markdown folder. A saved rule also covers future links under that prefix. It preserves queries and checks headings. Existing destinations take priority. For a change limited to specific source articles, skip the prefix and review the groups or individual links below.
+Here `/` means the root of your Markdown folder. In a review build, open **Project options** and follow the examples to check the destination folder and edition. Approve the rule in the report or the guide, or use its `--accept-repair` ID. A saved rule also covers future missing links under that prefix. It preserves queries and checks headings. Existing destinations take priority. For a change limited to specific source articles, review the groups or individual links below.
 
 ### Repair several links together
 
