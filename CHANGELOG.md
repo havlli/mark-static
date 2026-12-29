@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- Approve trusted website paths by folder in the review report. Filter by frequency or URL, exclude paths and individual sources, and clear bulk approvals while keeping manual choices. Downloads still list each selected source for verification.
+
 ## 0.4.9 - 2026-12-29
 
 - Use **Check selection** in a review report to see how many website destinations need checking and copy an online verification or offline review command.

@@ -81,6 +81,18 @@ For a missing diagram, check the proposed image link. If the original `images/di
 
 Images can use AVIF, GIF, JPEG, PNG, SVG or WebP. Linked PDF, ZIP, CSV, JSON, MP4, WebM, MP3, WAV and OGG files keep their format. Omit queries and fragments from file paths. Files stay on the trusted site, so readers need access to it. Their browsers will request embedded images directly from that site.
 
+### Approve paths by folder (unreleased)
+
+Reports built with 0.4.9 support one destination at a time. In the next version, **Approve paths by folder** appears when multiple paths share a folder.
+
+For example, choose `commands/docs/` and set **Minimum uses per path** to `5` to focus on links used at least five times. Choose local and project repairs first. Their covered uses drop out of the count. Check the sample URLs and the number of sources and verification batches before choosing **Approve matching paths**.
+
+Use **Exclude path** before approval or uncheck individual sources afterward. **Find a path** accepts a path or a full URL. **Show exceptions only** helps you review excluded sources, edits and conflicts. Edited paths need individual selection.
+
+Bulk actions affect only paths matching the current filters. **Clear bulk approvals** keeps manual selections and exclusions. The download lists the selected sources individually, so future links under the same folder need their own approval.
+
+### Check the selected destinations
+
 Choose **Download selection**, then **Check selection**. Save `mark-static-repairs.json` in the project directory. It includes the website base, IDs and any edited paths. The author must independently confirm the website and supply the same base when importing.
 
 **Copy verification command** gives you a dry run to execute in your terminal. Review the results before running the second command to save the settings.

@@ -161,6 +161,18 @@ For `![Demo](/images/demo.gif)`, the report proposes `images/demo.gif`. If the s
 
 Select individual sources or all available sources for the same path. Editing the path clears those selections. Changing the website clears all website selections. **Download selection** includes these choices alongside other repairs. Version 3 adds the website base and any edited relative paths to the selected IDs.
 
+#### Approve paths by folder (unreleased)
+
+If several paths share a folder, select it under **Approve paths by folder**. For example, `api/` includes `api/client/` and skips `api-v2/`. **Root files only** covers paths directly under the website base. **All paths** lets you browse without enabling bulk approval.
+
+1. Select any local or project repairs first. Set **Minimum uses per path** to focus on frequently repeated links. Uses covered by your other selections do not count.
+2. Check the sample URLs, source count and verification batches. Choose **Exclude path** for exceptions, then **Approve matching paths**. Edited paths always need individual selection.
+3. Use **Find a path** to locate a URL. Uncheck one source or choose **Clear group**. **Show exceptions only** lists exclusions, edited paths and conflicts within the current filters. Choose **Allow bulk approval** to make an excluded path eligible again.
+
+Bulk actions apply only to the matching paths on screen. **Clear bulk approvals** keeps manual selections and exclusions. The download contains individual choices and never creates a rule for future paths.
+
+#### Verify the selection
+
 The author must independently confirm the website and supply the same base when importing. Inspect every destination before saving. The importer rejects a different base, absolute replacements, traversal and queries. Each accepted choice saves a source-specific `linkRepairs` entry. The Markdown stays unchanged.
 
 Choose **Check selection** after downloading the JSON. The report counts distinct website destinations and shows how many batches the CLI will check. Confirm the trusted base independently, then use **Copy verification command** to check the selected URLs from your terminal. Copying a command or downloading a selection makes no network requests.
