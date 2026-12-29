@@ -72,6 +72,7 @@ const requiredPackageFiles = [
 	'scripts/hosted-api.mjs',
 	'scripts/verify-api.mjs',
 	'scripts/automatic-repairs.mjs',
+	'scripts/link-suggestions.mjs',
 	'scripts/heading-repairs.mjs',
 	'scripts/generated-docs.mjs',
 	'scripts/historical-references.mjs',

@@ -1,55 +1,6 @@
 import { hash } from 'node:crypto';
 import { imageSource, resolveImageRoot } from './compile-docs.mjs';
-
-const actions = {
-	url: 'Correct the URL or put example text in a code span.',
-	id: 'Use a stable anchor without malformed percent escapes and update links to it.',
-	heading: 'Check the section name on the destination page or map the old ID in fragmentAliases.',
-	anchor:
-		'Check the matching definition or ID in the source. Restore the missing anchor with a standalone {#id} line.',
-	link: 'Restore the missing pages or map confirmed hosted destinations in externalLinks.',
-	image: 'Restore the images or set imageRoot for root-relative URLs.',
-	template:
-		'Generate the Markdown with resolved template URLs or replace these expressions with links.',
-	repository: 'Set site.repositoryUrl and site.repositoryPath to keep source links.',
-	include:
-		'Check include paths and ranges. Restore examples or map trusted folders in includeRoots.',
-	'empty-article':
-		'Check for stripped components or missing generated content. Add visible Markdown.',
-	'api-reference':
-		'Provide matching Python source with --repository or pythonPackages, or use --generated-docs with rendered Markdown.',
-	'api-limit':
-		'Select fewer members or split the reference across pages. For oversized source files, supply rendered Markdown with --generated-docs.',
-	'api-cross-reference':
-		'Check the qualified name, publish a unique declaration in this edition or use an explicit Markdown link in the guide.',
-	'api-option':
-		'Use a boolean for show_submodules and a boolean or list of names for inherited_members. Check local base classes or import rendered Markdown with --generated-docs.',
-	'api-directive': 'Move the directive to a Markdown block or put literal examples in code.',
-	'api-fence': 'Check for a missing closing fence before the API directive.',
-	'template-call': 'Expand templates before importing or put literal examples in code.',
-	'mdx-import': 'Convert component imports and their content to static Markdown.',
-	title: 'Add a page title, an H1 or a fallbackTitles entry.',
-	duplicate: 'Give sibling headings distinct titles.',
-	alt: 'Describe the image in Markdown or add a fallbackImageAlts entry.',
-	alias: 'Check that the fragmentAliases entry points to a published heading.'
-};
-
-// A definition or inline ID can be lost when rendering another generator's
-// syntax. Use the source only to veto a guess, never to validate a target.
-export function sourceAnchors({ fragments, pages }) {
-	const anchors = new Set();
-	for (const target of new Set(fragments.map((link) => link.target))) {
-		const { body } = pages.get(target);
-		const add = (id) => anchors.add(target + '#' + id.toLowerCase());
-		for (const [, id] of body.matchAll(/^ *`([\w.:-]+)` *\r?\n *: /gm)) add(id);
-		for (const [, id] of body.matchAll(/<[^<>]+?\sid\s*=\s*["']([\w.:-]+)["']/gi)) add(id);
-		for (const line of body.split('\n')) {
-			if (/^ *#/.test(line)) continue;
-			for (const [, id] of line.matchAll(/\{ *#([\w.:-]+) *\}/g)) add(id);
-		}
-	}
-	return anchors;
-}
+import { actions, similarHeading } from './link-suggestions.mjs';
 
 function groupTarget(kind, target) {
 	if (kind !== 'link' && kind !== 'image') return target;
@@ -85,51 +36,6 @@ export function groupIssues(diagnostics, anchors) {
 	return [...groups.values()]
 		.map(({ sources, ...group }) => ({ ...group, files: sources.size }))
 		.sort((a, b) => a.severity.localeCompare(b.severity) || b.count - a.count);
-}
-
-// Compare adjacent letter pairs across punctuation and word boundaries.
-// A label can corroborate an old fragment, never select a heading by itself.
-function pairs(value) {
-	const letters = Array.from(
-		value
-			.normalize()
-			.toLowerCase()
-			.replace(/[^\p{L}\p{M}\p{N}]/gu, '')
-	);
-	const result = new Set();
-	for (let i = 1; i < letters.length; i++) result.add(letters[i - 1] + letters[i]);
-	return result;
-}
-
-function similarity(a, b) {
-	let common = 0;
-	for (const pair of a) if (b.has(pair)) common++;
-	return (2 * common) / (a.size + b.size);
-}
-
-function similarHeading(links) {
-	const { hash, headings } = links[0];
-	if (hash.length > 160 || !/^[\p{L}\p{M}\p{N}._ -]+$/u.test(hash)) return;
-	const fragment = pairs(hash);
-	if (fragment.size < 5) return;
-	const labels = [...new Set(links.map(({ label }) => label))].map(pairs);
-	const numbers = (text) => text.match(/\d+/g)?.join(' ');
-	let best,
-		score = 0,
-		runnerUp = 0;
-	for (const heading of headings) {
-		if (heading.title.length > 160 || numbers(heading.title) !== numbers(hash)) continue;
-		const title = pairs(heading.title);
-		const match = similarity(fragment, title);
-		if (match > score) {
-			runnerUp = score;
-			score = match;
-			best = heading;
-		} else runnerUp = Math.max(runnerUp, match);
-	}
-	if (score < 0.7 || score - runnerUp < 0.1) return;
-	const title = pairs(best.title);
-	if (labels.every((label) => similarity(label, title) >= 0.5)) return best;
 }
 
 // Bind the selection to the proposed setting, never its position in a list.
@@ -267,32 +173,6 @@ export function applyRepairs(config, suggestions, ids, acceptExternalLinks) {
 	};
 }
 
-// Keep separate articles, fragments and queries independent. A reference
-// definition used several times in one article needs only one decision.
-export function individualLinks(resources) {
-	const links = new Map();
-	for (const { source, url, kind, severity, label, target, canRepair } of resources) {
-		if (!canRepair) continue;
-		const key = JSON.stringify([source, kind, url, target]);
-		if (!links.has(key)) {
-			links.set(key, {
-				id: hash('sha256', key).slice(0, 12),
-				source,
-				kind: kind === 'repository' ? 'link' : kind,
-				url,
-				label,
-				target,
-				severity,
-				occurrences: 0
-			});
-		}
-		links.get(key).occurrences++;
-	}
-	return [...links.values()].sort(
-		(a, b) => a.severity.localeCompare(b.severity) || b.occurrences - a.occurrences
-	);
-}
-
 // The compiler knows which published page a missing heading belongs to.
 // Otherwise only an exact root-relative URL is independent of the source.
 export function linkRepairGroups(links) {
@@ -360,9 +240,12 @@ export function applyLinkRepairs(config, links, selections, groupSelections = []
 			to,
 			occurrences: group?.occurrences ?? first.occurrences,
 			...(group && { linkIds: ids, files: group.files }),
-			evidence: /^https:\/\//i.test(to)
-				? 'User-selected HTTPS destination (unverified)'
-				: 'User-selected local destination'
+			evidence:
+				!group && first.suggestion?.to === to
+					? first.suggestion.evidence
+					: /^https:\/\//i.test(to)
+						? 'User-selected HTTPS destination (unverified)'
+						: 'User-selected local destination'
 		});
 	}
 

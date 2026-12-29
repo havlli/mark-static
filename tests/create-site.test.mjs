@@ -153,6 +153,7 @@ test('published package contains the scaffold CLI template payload', async () =>
 	assert.equal(files.has('scripts/deploy.mjs'), true);
 	assert.equal(files.has('scripts/import.mjs'), true);
 	assert.equal(files.has('scripts/automatic-repairs.mjs'), true);
+	assert.equal(files.has('scripts/link-suggestions.mjs'), true);
 	assert.equal(files.has('scripts/import-repairs.mjs'), true);
 	assert.equal(files.has('scripts/url-prefixes.mjs'), true);
 	assert.equal(files.has('scripts/guide-links.mjs'), true);
@@ -1319,6 +1320,126 @@ test('import, check and production reject the same malformed article URLs', asyn
 	}
 });
 
+test('review suggestions replay only selected current destinations and preserve the source', async (t) => {
+	const home = [
+		'# Start',
+		'[Quick start](/old/quick-start?mode=all#setup) [Again](/old/quick-start?mode=all#setup)',
+		'[Install](guide.md#gone) [Installation](guide.md#instalation)',
+		'![Wrong](lost/logo.png) ![Existing](img/logo.png)',
+		'[Troubleshooting](old.md)'
+	].join('\n\n');
+	const { cwd, run, inspect } = await importFixture(t, {
+		'docs/index.md': home,
+		'docs/guide.md': '# Guide\n\n## Installation {#first}',
+		'docs/new/quick-start.md': '# Quick start\n\n## First steps {#setup}',
+		'docs/issues.md': '# Troubleshooting',
+		'docs/img/logo.png': 'logo'
+	});
+	const plan = await inspect();
+	const byUrl = (url) => plan.unresolvedLinks.find((link) => link.url === url);
+	const moved = byUrl('/old/quick-start?mode=all#setup');
+	assert.equal(moved.occurrences, 2);
+	assert.equal(moved.suggestion.to, '/content/new/quick-start#setup');
+	assert.equal(byUrl('guide.md#instalation').suggestion.to, '/content/guide#first');
+	assert.equal(byUrl('guide.md#gone').suggestion.pageOnly, true);
+	assert.equal(byUrl('old.md').suggestion.to, '/content/issues');
+	assert.equal(byUrl('lost/logo.png').suggestion.to, 'img/logo.png');
+	assert.equal(plan.config.linkRepairs, undefined);
+	const file = path.join(cwd, 'repairs.json');
+	const select = (...repairs) => fs.writeFile(file, JSON.stringify({ version: 1, repairs }));
+	const args = ['--review-file', file];
+	await select(moved.suggestion.id);
+	const preview = await inspect(...args, '--dry-run');
+	assert.equal(preview.errors.length, plan.errors.length - 2);
+	assert.deepEqual(preview.config.linkRepairs, [
+		{ source: 'index.md', kind: 'link', from: moved.url, to: moved.suggestion.to }
+	]);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	await assert.rejects(
+		run('import', ...args, '--repair-link', moved.id + '=guide.md', '--write'),
+		/duplicate link ID/
+	);
+	await select(...plan.unresolvedLinks.map((link) => link.suggestion.id));
+	const saved = await inspect(...args, '--write');
+	assert.deepEqual([...saved.errors, ...saved.warnings, ...saved.unresolvedLinks], []);
+	assert.equal(saved.appliedRepairs.length, 5);
+	assert.ok(
+		saved.appliedRepairs.some((item) => item.evidence.includes('removes the missing section'))
+	);
+	assert.match((await run('check')).stdout, /Checked 4/);
+	assert.equal(await fs.readFile(path.join(cwd, 'docs/index.md'), 'utf8'), home);
+	await assert.rejects(run('import', ...args, '--write'), /Refusing to overwrite/);
+});
+
+test('review files reject malformed, injected, duplicated and stale selections before writing', async (t) => {
+	const source = '# Start\n\n[Install](/old/install.md)';
+	const { cwd, run, inspect } = await importFixture(t, {
+		'docs/index.md': source,
+		'docs/install.md': '# Install'
+	});
+	const {
+		unresolvedLinks: [
+			{
+				suggestion: { id }
+			}
+		]
+	} = await inspect();
+	const file = path.join(cwd, 'repair.json');
+	const reject = async (json, reason) => {
+		await fs.writeFile(file, json);
+		await assert.rejects(run('import', '--review-file', file, '--write'), reason);
+		assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	};
+	for (const text of [
+		'{',
+		'null',
+		'[]',
+		'{"version":1,"repairs":[]}',
+		JSON.stringify({ version: 2, repairs: [id] }),
+		JSON.stringify({ version: 1, repairs: [id], to: 'https://example.org' }),
+		JSON.stringify({ version: 1, repairs: [{ id, to: 'javascript:alert(1)' }] })
+	])
+		await reject(text, /Invalid review file/);
+	const stale = /stale or duplicate review repair/;
+	await reject(JSON.stringify({ version: 1, repairs: [id, id] }), stale);
+	const json = JSON.stringify({ version: 1, repairs: [id] });
+	await fs.writeFile(path.join(cwd, 'docs/index.md'), source + ' [More](/old/install.md)');
+	await reject(json, stale);
+	await fs.writeFile(path.join(cwd, 'docs/index.md'), source);
+	await fs.writeFile(path.join(cwd, 'docs/install.md'), '---\nslug: moved\n---\n# Install');
+	await reject(json, stale);
+	await fs.mkdir(path.join(cwd, 'docs/old'));
+	await fs.writeFile(path.join(cwd, 'docs/old/install.md'), '# Now available');
+	await reject(json, stale);
+});
+
+test('local suggestions withhold ambiguous, unrendered, unsafe and unpublished targets', async (t) => {
+	const { inspect } = await importFixture(t, {
+		'docs/index.md': [
+			'# Start',
+			'[Old](/old/config.md) [Missing anchor](old/guide.md#gone) [Typo](#instalation)',
+			'[Guide](x/../old/guide.md) [Draft](/old/draft.md) [Skipped](/old/skip.mdx)',
+			'![One](one/a.png) ![Two](two/a.png) ![Ambiguous](old/a.png) ![Hidden](old/private.png)',
+			'## Installation',
+			'*Installation*{ #instalation }'
+		].join('\n\n'),
+		'docs/a/config.md': '# A',
+		'docs/b/config.md': '# B',
+		'docs/one/a.png': 'a',
+		'docs/two/a.png': 'b',
+		'docs/images/private.png': 'private',
+		'docs/guide.md': '# Guide',
+		'docs/skip.mdx': '# Skipped',
+		'docs/draft.md': '---\ndraft: true\n---\n# Draft'
+	});
+	const { unresolvedLinks } = await inspect();
+	assert.ok(unresolvedLinks.length >= 7);
+	assert.deepEqual(
+		unresolvedLinks.filter((link) => link.suggestion),
+		[]
+	);
+});
+
 test('individual import repairs are repeatable and scoped to the article and exact resource', async (t) => {
 	const source = [
 		'# Start',
@@ -1592,6 +1713,20 @@ test('the guide reviews, replays and saves independent URL prefixes without edit
 	assert.deepEqual(saved.default, expected.config);
 	assert.match((await run('check')).stdout, /Checked 3/);
 	assert.equal(await fs.readFile(path.join(cwd, 'docs/index.md'), 'utf8'), source);
+});
+
+test('the terminal guide can apply the proposed local destination directly', async (t) => {
+	const { guide, inspect } = await terminalFixture(t, {
+		'docs/index.md': '# Start\n\n[Install](old/install.md)',
+		'docs/install.md': '# Install'
+	});
+	const {
+		unresolvedLinks: [link]
+	} = await inspect();
+	const output = await guide([link.id, '!'], '--dry-run');
+	assert.match(output, /Suggested \/content\/install/);
+	assert.match(output, /0 errors and 0 warnings/);
+	assert.ok(output.includes("--repair-link '" + link.id + '=' + link.suggestion.to + "'"));
 });
 
 test('interactive guided import rechecks each destination and confirms the combined selection', async (t) => {

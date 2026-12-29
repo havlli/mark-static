@@ -190,6 +190,7 @@ export async function copyApp(workspace) {
 		'static/.nojekyll',
 		'scripts/compile-docs.mjs',
 		'scripts/automatic-repairs.mjs',
+		'scripts/link-suggestions.mjs',
 		'scripts/heading-repairs.mjs',
 		'scripts/historical-references.mjs',
 		'scripts/detect-import.mjs',

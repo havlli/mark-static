@@ -9,15 +9,14 @@ import { collectReferences, localRepairs } from './automatic-repairs.mjs';
 import { suggestExternalLinks } from './external-link-suggestions.mjs';
 import { planGeneratedDocs } from './generated-docs.mjs';
 import { count, guideLinks, line, printLinkReport, replayFlags } from './guide-links.mjs';
+import { individualLinks, sourceAnchors } from './link-suggestions.mjs';
 import { repairHeadings } from './heading-repairs.mjs';
 import { changelogLink } from './historical-references.mjs';
 import {
 	applyLinkRepairs,
 	applyRepairs,
 	groupIssues,
-	individualLinks,
 	linkRepairGroups,
-	sourceAnchors,
 	suggestRepairs,
 	suggestUrlPrefixes
 } from './import-repairs.mjs';
@@ -31,6 +30,44 @@ import { configSource, resolveContent, resolveRepositoryContent } from './projec
 import { apiReview } from './verify-api.mjs';
 
 const filename = 'markstatic.config.js';
+
+async function readReview(file) {
+	const text = await fs.readFile(file, 'utf8');
+	let review;
+	try {
+		review = JSON.parse(text);
+	} catch {
+		throw new Error('Invalid review file. Download the selected repairs as JSON.');
+	}
+	if (
+		review?.version !== 1 ||
+		Object.keys(review).length !== 2 ||
+		!Array.isArray(review.repairs) ||
+		!review.repairs.length ||
+		!review.repairs.every((id) => typeof id === 'string' && /^[a-f0-9]{20}$/.test(id))
+	)
+		throw new Error('Invalid review file. Expected a version 1 selection of repair IDs.');
+	return review.repairs;
+}
+
+// Reviewers can only select a current local proposal. Reconstruct the
+// destination from the renderer, never from a downloaded path or URL.
+function reviewedLinksById(links, ids) {
+	const choices = new Map(
+		links.filter((link) => link.suggestion).map((link) => [link.suggestion.id, link])
+	);
+	return ids.map((id) => {
+		const link = choices.get(id);
+		if (!link)
+			throw new Error(
+				'Unknown, stale or duplicate review repair ' +
+					id +
+					'. Rebuild the review site and select repairs again.'
+			);
+		choices.delete(id);
+		return link.id + '=' + link.suggestion.to;
+	});
+}
 
 // Keep only the unresolved links from the latest pass. A redirect or a
 // repository mapping discovered on the first pass may already fix a link.
@@ -54,7 +91,7 @@ export async function planImport(
 	repairIds = [],
 	repository,
 	reviewApi = apiReview(),
-	{ linkRepairs = [], groupRepairs = [], onManifest } = {}
+	{ linkRepairs = [], groupRepairs = [], reviewIds = [], onManifest } = {}
 ) {
 	const detected = detectRepository(content, repository);
 	const { config, frameworks, repositoryRoot, homepage, major, packages } = detected;
@@ -186,8 +223,11 @@ export async function planImport(
 	if (repairs.appliedRepairs.length) {
 		repairs.beforeRepairs = { errors: compiled.errors.length, warnings: compiled.warnings.length };
 		compiled = await validateImport(options);
+		anchors = sourceAnchors(compiled);
 	}
-	let unresolvedLinks = individualLinks(compiled.unresolvedLinks);
+	let unresolvedLinks = individualLinks(content, compiled, anchors);
+	if (reviewIds.length)
+		linkRepairs = [...reviewedLinksById(unresolvedLinks, reviewIds), ...linkRepairs];
 	if (linkRepairs.length || groupRepairs.length) {
 		repairs.beforeRepairs ??= {
 			errors: compiled.errors.length,
@@ -197,8 +237,8 @@ export async function planImport(
 			...applyLinkRepairs(config, unresolvedLinks, linkRepairs, groupRepairs)
 		);
 		compiled = await validateImport(options);
-		unresolvedLinks = individualLinks(compiled.unresolvedLinks);
 		anchors = sourceAnchors(compiled);
+		unresolvedLinks = individualLinks(content, compiled, anchors);
 		// An individual override may have resolved the last occurrence of a
 		// broader suggestion. Keep only choices that still apply and can be replayed.
 		const pending = new Set(repairs.repairSuggestions.map(({ id }) => id));
@@ -526,6 +566,7 @@ export async function importDocs(args) {
 			json: { type: 'boolean' },
 			guide: { type: 'boolean' },
 			'accept-repair': { type: 'string', multiple: true, default: [] },
+			'review-file': { type: 'string' },
 			'repair-link': { type: 'string', multiple: true, default: [] },
 			'repair-group': { type: 'string', multiple: true, default: [] },
 			'generated-docs': { type: 'string' },
@@ -557,11 +598,14 @@ export async function importDocs(args) {
 			repairs
 		);
 	const ids = values['accept-repair'];
+	const reviewIds =
+		values['review-file'] === undefined ? [] : await readReview(values['review-file']);
 	const commonJS = commonJSConfig(root);
 	const interactive =
 		values.guide &&
 		!values.json &&
 		!values['accept-external-links'] &&
+		!reviewIds.length &&
 		!values['repair-link'].length &&
 		!values['repair-group'].length &&
 		!ids.length &&
@@ -569,6 +613,7 @@ export async function importDocs(args) {
 		process.stdout.isTTY;
 	let manifest;
 	let plan = await buildPlan(ids, {
+		reviewIds,
 		linkRepairs: values['repair-link'],
 		groupRepairs: values['repair-group'],
 		onManifest(value) {

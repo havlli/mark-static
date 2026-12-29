@@ -169,7 +169,7 @@ function helpText() {
                      [--repository directory] [--repository-path subdirectory]
                      [--static-mdx] [--generated-docs directory] [--verify-api https://host]
                      [--accept-external-links] [--repair-link id=destination]
-                     [--repair-group id=destination] [--json]
+                     [--repair-group id=destination] [--review-file file] [--json]
   mark-static preview [directory] [--port number] [--host localhost] [--legacy]
   mark-static preview --review [--out-dir directory] [--port number] [--host localhost]
   mark-static migrate [project] [--dry-run | --apply | --rollback]
@@ -201,6 +201,7 @@ Commands:
                      Use --guide to review grouped issues and choose repairs in a terminal.
                      Review detected URL prefixes that map missing links to local pages.
                      Repeat --accept-repair <id> to recheck selected fixes without prompting.
+                     Recheck selected local repairs with --review-file mark-static-repairs.json.
                      Use --repair-link <id>=<destination> for an individual link or image.
                      Repeat --repair-group <id>=<destination> to fix shared destinations.
                      Only --write creates markstatic.config.js. Existing files are protected.

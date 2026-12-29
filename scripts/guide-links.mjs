@@ -9,13 +9,18 @@ export function count(amount, noun) {
 }
 
 function printLinks(links, start) {
-	for (const [i, { id, source, kind, severity, label, url, occurrences }] of links.entries()) {
+	for (const [
+		i,
+		{ id, source, kind, severity, label, url, occurrences, suggestion }
+	] of links.entries()) {
 		const number = start === undefined ? '' : start + i + 1 + '. ';
 		const text = label ? ' “' + label + '”' : '';
 		const repeated = occurrences > 1 ? ' (' + occurrences + ' uses)' : '';
 		console.log(
 			line(`  ${number}[${id}] ${severity} · ${source} · ${kind}${text} → ${url}${repeated}`)
 		);
+		if (suggestion)
+			console.log(line('    Suggested ' + suggestion.to + ' · ' + suggestion.evidence));
 	}
 }
 
@@ -90,13 +95,14 @@ async function chooseDestination(rl, members, manifest, search, accept) {
 		results = search(link.label || link.url, new Set(routes));
 	}
 	const image = link.kind === 'image';
+	const suggestion = members.length === 1 && link.suggestion;
 	let start = 0;
 	for (;;) {
 		for (const [i, { title, to }] of results.slice(start, start + size).entries())
 			console.log(line('  ' + (start + i + 1) + '. ' + title + ' → ' + to));
-		const hint = image
-			? 'Image path'
-			: 'Number, ?search, Markdown path' + (link.target ? ', #id' : '');
+		const hint =
+			(suggestion ? '! for suggested destination, ' : '') +
+			(image ? 'Image path' : 'Number, ?search, Markdown path' + (link.target ? ', #id' : ''));
 		const answer = (
 			await rl.question(hint + ' or HTTPS URL (' + navigation(results) + 'Enter to skip): ')
 		).trim();
@@ -111,7 +117,12 @@ async function chooseDestination(rl, members, manifest, search, accept) {
 			start = move(results, start, answer);
 			continue;
 		}
-		const to = /^\d+$/.test(answer) ? results[Number(answer) - 1]?.to : answer;
+		const to =
+			answer === '!' && suggestion
+				? suggestion.to
+				: /^\d+$/.test(answer)
+					? results[Number(answer) - 1]?.to
+					: answer;
 		if (!to) {
 			console.log('Choose a listed destination number.');
 			continue;
