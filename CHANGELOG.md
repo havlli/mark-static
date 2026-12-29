@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.4.4 - 2026-12-29
 
 - Share a static snapshot with `mark-static build ./docs --review`. The separate `build-review/` site marks unresolved links and images and includes a full report with links back to the affected articles. Run `mark-static preview --review` to serve the saved files locally.
 
