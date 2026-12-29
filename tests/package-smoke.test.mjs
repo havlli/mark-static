@@ -197,6 +197,78 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		}
 	);
 	await t.test(
+		'recovers companion files for a detached copy in preview and a strict build',
+		async () => {
+			const cwd = path.join(fixture, 'detached');
+			const upstream = path.join(cwd, 'upstream');
+			const home =
+				'# Manual\n\n[Project](../README.md) ![Chart](/chart.png)\n\n{{#include ../examples/demo.js}}';
+			const files = {
+				'upstream/.git/config': '[remote "origin"]\nurl = git@github.com:acme/manual.git',
+				'upstream/README.md': '# Project',
+				'upstream/docs/index.md': home,
+				'upstream/docs/reference.md': '# Reference',
+				'upstream/docs/guide.md': '# Upstream',
+				'upstream/website/static/chart.png': 'chart',
+				'upstream/website/static/unused.png': 'unused',
+				'upstream/examples/demo.js': 'console.log("firstExample")',
+				'upstream/examples/private.js': 'private',
+				'copy/index.md': home,
+				'copy/reference.md': '# Reference',
+				'copy/guide.md': '# Local edits'
+			};
+			for (const [file, text] of Object.entries(files)) {
+				await fs.mkdir(path.dirname(path.join(cwd, file)), { recursive: true });
+				await fs.writeFile(path.join(cwd, file), text);
+			}
+			const config = path.join(upstream, 'markstatic.config.js');
+			await fs.writeFile(config, 'throw new Error("never execute")');
+			const link = 'https://github.com/acme/manual/blob/HEAD/README.md';
+			await withServer(
+				cli,
+				cwd,
+				['preview', 'copy', '--repository', 'upstream'],
+				async (request, waitFor, logs) => {
+					const start = await (await request('/')).text();
+					assert.ok(start.includes(link), logs());
+					assert.match(start, /firstExample/);
+					assert.doesNotMatch(start, /data-ms-unresolved/);
+					assert.match(logs(), /Using repository files from upstream\/docs/);
+					assert.equal(await (await request('/content/chart.png')).text(), 'chart');
+					assert.match(await (await request('/content/guide')).text(), /Local edits/);
+					await fs.writeFile(
+						path.join(upstream, 'examples/demo.js'),
+						'console.log("secondExample")'
+					);
+					await waitFor('/', 'secondExample');
+					await fs.writeFile(path.join(upstream, 'website/static/chart.png'), 'updated');
+					await waitFor('/content/chart.png', 'updated');
+					await fs.appendFile(path.join(cwd, 'copy/guide.md'), '\n\nNew paragraph');
+					await waitFor('/content/guide', 'New paragraph');
+				}
+			);
+			await fs.unlink(config);
+			const { stdout } = await runNode([cli, 'build', '../copy', '--strict', '--base', '/manual'], {
+				cwd: upstream
+			});
+			assert.match(stdout, /Using repository files from docs/);
+			const output = path.join(upstream, 'build');
+			const read = (file) => fs.readFile(path.join(output, file), 'utf8');
+			const built = await read('index.html');
+			assert.ok(built.includes(link));
+			assert.match(built, /secondExample/);
+			assert.match(built, /src="\/manual\/content\/chart.png"/);
+			assert.ok(!built.includes(cwd));
+			assert.match(await read('content/guide.html'), /New paragraph/);
+			assert.equal(await read('content/chart.png'), 'updated');
+			const published = await fs.readdir(output, { recursive: true });
+			assert.ok(!published.some((file) => /unused\.png|private\.js|demo\.js/.test(file)));
+			assert.equal(await exists(config), false);
+			assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+			assert.equal(await fs.readFile(path.join(upstream, 'docs/guide.md'), 'utf8'), '# Upstream');
+		}
+	);
+	await t.test(
 		'builds portable route and asset paths from mixed-case source directories',
 		async () => {
 			const cwd = path.join(fixture, 'mixed-case');
