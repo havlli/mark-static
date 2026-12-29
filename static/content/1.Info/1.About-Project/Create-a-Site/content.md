@@ -31,17 +31,24 @@ Run `npx mark-static check ./docs` for all diagnostics and `npx mark-static impo
 
 ## Recover missing examples and images
 
-Import the original documentation directory when possible. If you have edited a copy, supply a trusted local checkout of the same release to recover companion files. Your Markdown stays in the copy.
+If you edited a copy of the docs, run these commands from the original Git checkout. Your copy supplies the articles. The checkout can supply missing examples, images, project documents, Python API source and GitHub links.
 
 ```bash
-npx mark-static import ./docs --repository ../upstream --guide
-npx mark-static import ./docs --repository ../upstream --write
-npx mark-static check
+npx mark-static preview ../edited-docs
+npx mark-static build ../edited-docs --strict
 ```
 
-The importer looks for an unchanged published page at the same relative path in the checkout. For a nested or ambiguous layout, add `--repository-path docs/en/docs` to identify the original directory. Omit the first directory to use the checkout's own documentation.
+The CLI reports a match when two distinct published pages with identical paths and contents identify one documentation directory. If you work elsewhere or have only one matching page, select a trusted local checkout from the same release.
 
-Use `--json` to review `repositoryRecovery`, the proposed image and example directories, and any GitHub links. The saved settings refer to local files. Keep the checkout available when you build or export a standalone site while the files are present.
+```bash
+npx mark-static check ./docs --repository ../upstream
+npx mark-static build ./docs --repository ../upstream
+npx mark-static import ./docs --repository ../upstream --guide
+```
+
+For a nested or ambiguous layout, add `--repository-path docs/en/docs` to identify the original directory. Omit the first directory to use the checkout's own documentation. With `--repository`, `preview` always starts a live server.
+
+Use `import` with `--json` to review `repositoryRecovery`, the proposed image and example directories, and any GitHub links. Add `--write` to save a new configuration. The saved settings refer to local files. Keep the checkout available when you build or export a standalone site while the files are present.
 
 ## Upgrade a standalone site
 

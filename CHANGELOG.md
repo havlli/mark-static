@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- Recover examples, images, project documents, Python API source and GitHub links for copied Markdown when running from the original Git checkout. Select a local checkout with `--repository` and `--repository-path` during live preview, checks, builds and standalone exports.
+- Preserve page links using the original guide directory name. Link verified parent-relative directories and example files to GitHub without publishing their contents.
+
 ## 0.4.2 - 2026-12-29
 
 - Apply automatic repairs in live preview, checks and production builds without a config. The CLI reports inferred titles, heading and API links, redirects, image directories and repository links. Live preview rechecks matches as files change.

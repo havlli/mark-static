@@ -119,6 +119,8 @@ test('prints help without scaffolding a project', async () => {
 	assert.match(stdout, /mark-static eject/);
 	assert.match(stdout, /mark-static import/);
 	assert.match(stdout, /mark-static preview \[directory\]/);
+	assert.match(stdout, /mark-static preview .\/docs --repository/);
+	assert.match(stdout, /mark-static build .*--repository-path/);
 	assert.match(stdout, /unresolved links and images marked/);
 	assert.match(stdout, /--guide/);
 	assert.match(stdout, /--accept-repair/);

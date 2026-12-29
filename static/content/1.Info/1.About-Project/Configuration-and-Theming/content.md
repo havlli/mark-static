@@ -18,6 +18,8 @@ When there is no config, `dev`, `preview ./docs`, `check` and `build` infer miss
 
 The CLI prints a summary and leaves your files unchanged. Live preview checks the current headings and files again after edits. Use `--no-config` to disable detection and automatic repairs. A saved config replaces detection. Standalone export saves the inferred settings in the copy.
 
+For a copied folder, run from the root of the original Git checkout or pass `--repository ../upstream`. Automatic matching requires two distinct unchanged published pages at the same relative paths in one matching directory. Selecting a checkout explicitly requires one unchanged page. Matching skips drafts and pages larger than 1 MiB. Add `--repository-path` to select a nested directory. With a saved config, use `import --json` to review the inferred settings before updating your config.
+
 ### Review import settings
 
 Run `npx mark-static import ./docs` for a read-only report. It checks proposed settings against published pages without running project configuration or plugins. Review the suggested titles, heading aliases, repository examples, image locations and redirects from `redirect_from` frontmatter. Add `--json` for the full list of errors and warnings. Use `--static-mdx` to include MDX as Markdown.

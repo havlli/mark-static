@@ -59,6 +59,7 @@ Without a config, `dev`, `preview ./docs`, `check` and `build` apply the same re
 - Recover supported `redirect_from` paths and referenced permalinks.
 - Find root-relative images in common locations such as `public/`, `static/` and `../website/static/`. Only referenced images are copied. Image folders outside the Markdown tree can supply raster images only.
 - Link to confirmed example files and directories on GitHub when the checkout identifies a repository.
+- [Recover companion files from the original checkout](#recover-files-from-a-local-checkout) when previewing or building an edited copy.
 
 The preview rechecks matches as you edit. A new exact heading takes priority over an inferred match. Ambiguous links stay visible for review with `import --guide`. Suggested HTTPS mappings and URL prefixes still need your approval. Neither the Markdown nor your config is rewritten. A standalone export saves the resolved settings in the exported project.
 
@@ -118,27 +119,39 @@ Ordinary builds warn about incomplete content. Run `npx mark-static check` or `n
 
 ### Recover files from a local checkout
 
-When possible, import the original docs directory. The importer can find companion code, site images and source links in the surrounding checkout. If you have already edited a separate copy, keep that folder as the first argument and point `--repository` at a trusted local checkout of the same release.
+If you copied just the Markdown, run the CLI from the root of the original Git checkout. Your copy supplies every article, including local edits. The checkout can supply missing examples, project documents, Python API source, site images and GitHub links.
 
 ```bash
-npx mark-static import ./docs --repository ../upstream --guide
-npx mark-static import ./docs --repository ../upstream --write
-npx mark-static check
+npx mark-static preview ../edited-docs
+npx mark-static build ../edited-docs --strict
 ```
 
-The copy remains the source for every article. The importer compares published pages with common documentation directories in the checkout. It requires a page with the same relative path and identical contents, up to 1 MiB. If several directories match or the original is nested, add `--repository-path` with the original directory relative to the checkout.
+With automatic detection enabled, the CLI compares the copy with known documentation locations in the current checkout. It needs one matching directory and two distinct, unchanged published pages at the same relative paths. Each page must be at most 1 MiB. Drafts and repeated copies of one page do not count. The CLI reports a match at startup. If the evidence is ambiguous or insufficient, it keeps using the supplied folder on its own. It never searches neighboring repositories.
+
+To select a trusted checkout of the same release from another directory, add `--repository`. This also works for a single-page project. One unchanged published page is sufficient when you choose the checkout explicitly.
+
+```bash
+npx mark-static dev ./docs --repository ../upstream
+npx mark-static check ./docs --repository ../upstream
+npx mark-static build ./docs --repository ../upstream --strict
+npx mark-static import ./docs --repository ../upstream --guide
+```
+
+If several directories match or the original is nested, add `--repository-path` with the original directory relative to the checkout.
 
 ```bash
 npx mark-static import ./docs --repository ../upstream --repository-path docs/en/docs --json
 ```
 
-Omit the first directory to use the checkout's documentation directly. This also works for an mdBook with a `book.toml` beside `src/`. A different folder layout can be selected with `--repository-path`.
+Omit the first directory to use the checkout's documentation directly. This also works for an mdBook with a `book.toml` beside `src/`. With `--repository`, `preview` starts a live server even without a folder argument.
+
+The managed commands require automatic detection to use these flags. A project config or `--no-config` disables recovery. Use `import --json` to review settings for an existing project. To save a new config, run `npx mark-static import ./docs --repository ../upstream --write`, then `npx mark-static check`.
 
 The report lists the matched page and counts distinct companion images and example files plus repository link occurrences. Inspect `repositoryRecovery` and `config` with `--json`. Review the selected `includeRoots`, `imageRoot` and GitHub destinations before publishing. The importer checks conventional `docs_src`, `examples` and `listings` directories, including nested MkDocs projects. It can also use an Angular site's declared `src/assets` for root-relative images. External image roots supply raster images only.
 
 PyMdown snippets can also load [project documents and their images](#include-project-documents) from the checkout. Review the filenames in `config.repositoryIncludes` and the image list in the import notes.
 
-No checkout is downloaded. The saved settings use relative paths, so keep the checkout available for builds and CI. To work independently, run `npx mark-static eject ../docs-app` while the companion files are available. The export copies referenced documents, examples and images.
+No checkout is downloaded. The saved settings use relative paths, so keep the checkout available for builds and CI. To work independently, run `npx mark-static eject ../docs-app` after saving a config, or `npx mark-static export ./docs --repository ../upstream --out-dir ../docs-app` without one. The export copies referenced documents, examples and images.
 
 ### Work through import issues
 
@@ -408,6 +421,8 @@ Escaped backticks around a bare URL stay outside the link, including in tables. 
 Repository paths such as `/docs/reference.md` work alongside relative links. Set `site.repositoryUrl` to a GitHub repository such as `https://github.com/acme/project` to link to Markdown, JavaScript and TypeScript sources outside the Markdown directory. The compiler points `../README.md` and `../examples/start.js` at the default branch without reading those files. For a nested Markdown directory, set `site.repositoryPath` to its path in the repository, such as `packages/client/docs`. It defaults to the directory name.
 
 For links to `.js` and `.mjs` examples inside the Markdown directory, the compiler checks that the file exists and links to the source on GitHub. The static site excludes the scripts.
+
+For paths such as `../examples/` or `../examples/hello.py#L5`, automatic recovery checks that the directory or example exists inside the checkout before linking to it on GitHub. It preserves the query and fragment in an exact `linkRepairs` entry. A link alone never publishes the source file or directory contents. Copied manuals can also keep page URLs such as `/guide/index.html` when `site.repositoryPath` is `packages/guide` and there is no local `guide/` folder.
 
 Use `repositoryLinks` for links to example folders or files outside the Markdown tree. Keys are exact paths from the Markdown root with no leading or trailing slash. Values are paths from the GitHub repository root. End a value with `/` to open a directory. For example, the following settings map `/example` and `/example/demo.html` to GitHub.
 

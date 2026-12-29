@@ -196,18 +196,16 @@ Commands:
                      Review automatic heading and API repairs in fragmentAliases.
                      Use --guide to review grouped issues and choose repairs in a terminal.
                      Review detected URL prefixes that map missing links to local pages.
-                     Use --repository to recover examples, images and links from a local checkout.
-                     Set --repository-path to the original docs directory relative to that checkout.
                      Repeat --accept-repair <id> to recheck selected fixes without prompting.
                      Use --repair-link <id>=<destination> for an individual link or image.
                      Repeat --repair-group <id>=<destination> to fix shared destinations.
                      Only --write creates markstatic.config.js. Existing files are protected.
                      Use --accept-external-links to include reviewed HTTPS mappings.
                      Use --verify-api https://host to check suggested TypeDoc pages and anchors.
-                     Use --repository for Python API source or --generated-docs for rendered references and templates.
+                     Use --generated-docs for rendered references and templates.
                      Use --static-mdx to include MDX as Markdown or --json for a full report.
   generate           Write the standalone content manifest.
-  preview            Serve the built site. Pass a Markdown directory for live preview
+  preview            Serve the built site. Pass a directory or --repository for live preview
                      with unresolved links and images marked, just like dev.
                      Use --legacy to try a standalone site live.
   migrate            Inspect a standalone site. Only --apply or --rollback writes changes.
@@ -222,6 +220,13 @@ Commands:
                      --background, --base and --deploy (defaults to static).
   create             Scaffold a new site in a target directory.
   init               Scaffold into the current empty directory by default.
+
+Repository recovery (dev, preview, check, build, import, eject, export):
+  From the original Git checkout, pass a copied folder to match unchanged pages.
+  Keep local edits and recover examples, images, Python API source and GitHub links.
+  --repository <directory>   Use a local checkout of the same release.
+  --repository-path <path>   Select its original docs directory relative to the checkout.
+  Managed commands require automatic detection. Use import to review an existing setup.
 
 Scaffold options:
   --name <name>              Site name.
@@ -242,6 +247,8 @@ Scaffold options:
   --help, -h                 Print this help and exit.
 
 Examples:
+  mark-static preview ./docs --repository ../upstream
+  mark-static build ./docs --repository ../upstream --repository-path docs/en/docs
   mark-static my-docs
   mark-static init --name "Acme Docs"
   mark-static my-docs --yes --preset api --theme forest --deploy github-pages --install --git --git-commit`;
