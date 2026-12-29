@@ -89,7 +89,8 @@
 			"3547977137e77387257d",
 			"8883b4c382403ea0a99f",
 			"f3db37008ed0d218e3fc",
-			"60af1534239feda380cb"
+			"60af1534239feda380cb",
+			"e46338283fcc196b3d5e"
 		],
 		"vite.config.js": ["0524f6a285f43b70908a", "4eb37a7ca1bc92f82e32", "2fa177cfb2eff8c5e571"]
 	},
@@ -103,9 +104,13 @@
 		"src/lib/server/article.js": ["d76e70a942b289c97032"],
 		"src/lib/shared/DocsHome.svelte": ["cff3ef3b1164b869caf8"],
 		"src/lib/shared/PreviewIssues.svelte": ["975594b6e69d81363d8e"],
-		"src/lib/server/review.js": ["6eec99bff6215f2f519f", "ad97cfa971c619d99668"],
-		"scripts/link-suggestions.mjs": ["46a300e07b50bf872b72"],
-		"src/lib/review-selection.js": ["725184edca21349e637e"]
+		"src/lib/server/review.js": [
+			"6eec99bff6215f2f519f",
+			"ad97cfa971c619d99668",
+			"092e31e8866ac99fa462"
+		],
+		"scripts/link-suggestions.mjs": ["46a300e07b50bf872b72", "e9c3efd23b9329a336c9"],
+		"src/lib/review-selection.js": ["725184edca21349e637e", "058e6ede9eac3975f149"]
 	},
 	"dependencies": {
 		"dom-serializer": "^3.1.1",
