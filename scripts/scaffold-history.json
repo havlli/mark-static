@@ -107,10 +107,20 @@
 		"src/lib/server/review.js": [
 			"6eec99bff6215f2f519f",
 			"ad97cfa971c619d99668",
-			"092e31e8866ac99fa462"
+			"092e31e8866ac99fa462",
+			"895dc6a785f749dc8c44"
 		],
-		"scripts/link-suggestions.mjs": ["46a300e07b50bf872b72", "e9c3efd23b9329a336c9"],
-		"src/lib/review-selection.js": ["725184edca21349e637e", "058e6ede9eac3975f149"]
+		"scripts/link-suggestions.mjs": [
+			"46a300e07b50bf872b72",
+			"e9c3efd23b9329a336c9",
+			"59bff4e226daad2816fc"
+		],
+		"src/lib/review-selection.js": [
+			"725184edca21349e637e",
+			"058e6ede9eac3975f149",
+			"7e3e1a5da862bbd1611f"
+		],
+		"src/lib/review-website.js": ["144a5548322188fc399d"]
 	},
 	"dependencies": {
 		"dom-serializer": "^3.1.1",
