@@ -106,11 +106,58 @@ test('one website file can repair separate image and download references with di
 		report.includes('value="' + image.website.id + '" data-conflicts="' + image.suggestion.id + '"')
 	);
 	assert.ok(report.includes('value="' + download.website.id + '" data-conflicts="mapping-123"'));
+	assert.doesNotMatch(report, /<img\b|id="website-bulk"/i);
+});
+
+test('website folders count distinct paths and collapse redundant parent folders', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Manual',
+			'[A](api/sdk/a#open) [B](api/sdk/a#close) [C](api/sdk/b/) [D](api/sdk/b/)',
+			'[Other](api-v2/ref) [Legacy](../client.html) [One](one) [Two](two)',
+			'![Logo](images/logo.svg) [File](images/download.pdf)'
+		].join('\n\n')
+	});
+	const { evidence, hooks } = collectReferences();
+	const result = await compileDocs({ ...options, preview: true, ...hooks });
+	const websites = individualLinks(
+		path.join(options.rootDir, 'docs'),
+		{ ...result, ...evidence },
+		sourceAnchors(evidence),
+		''
+	).filter((link) => link.website);
+	const report = reviewHtml(result.unresolved, '/manual', 'Docs', [], [], { websites });
+	const folders = findOne(
+		(node) => node.attribs.id === 'website-folder',
+		parseDocument(report).children
+	);
+	assert.deepEqual(
+		findAll((node) => node.name === 'option', folders.children)
+			.map((option) => [option.attribs.value, innerText(option)])
+			.sort(),
+		[
+			['', 'All paths'],
+			['/', 'Root files only · 2 paths'],
+			['api/sdk/', 'api/sdk/ · 2 paths'],
+			['images/', 'images/ · 2 paths']
+		]
+	);
+	assert.match(report, /data-uses="2"/);
+	assert.match(report, /id="website-approve"[^>]+disabled/);
 	assert.doesNotMatch(report, /<img\b/i);
 });
 
-test('the review download keeps compatible selections across filters and clears edited destinations', async () => {
-	const { bindReview } = await import('../src/lib/review-selection.js');
+function reviewControls() {
+	function field(value) {
+		return {
+			value,
+			defaultValue: value,
+			setAttribute() {},
+			addEventListener(event, fn) {
+				this[event] = fn;
+			}
+		};
+	}
 	const handlers = {};
 	const listen = (event, fn) => {
 		handlers[event] = fn;
@@ -126,10 +173,10 @@ test('the review download keeps compatible selections across filters and clears 
 		classList: { contains: (name) => name === severity }
 	}));
 	const section = { querySelectorAll: () => items };
-	let downloaded;
+	const result = {};
 	const anchor = {
 		click() {
-			downloaded = JSON.parse(anchor.href);
+			result.downloaded = JSON.parse(anchor.href);
 		}
 	};
 	const command = {
@@ -143,7 +190,6 @@ test('the review download keeps compatible selections across filters and clears 
 		'#review-command': command,
 		'#copy-review': field()
 	};
-	let clipboard;
 	const document = {
 		querySelector: (key) => elements[key],
 		querySelectorAll: (key) => (key === 'section' ? [section] : items),
@@ -162,7 +208,7 @@ test('the review download keeps compatible selections across filters and clears 
 		navigator: {
 			clipboard: {
 				writeText(text) {
-					clipboard = text;
+					result.clipboard = text;
 				}
 			}
 		},
@@ -173,11 +219,18 @@ test('the review download keeps compatible selections across filters and clears 
 	controls.select.addEventListener = (_, fn) => {
 		handlers.filter = fn;
 	};
+	return { controls, handlers, elements, items, command, field, anchor, document, window, result };
+}
+
+test('the review download keeps compatible selections across filters and clears edited destinations', async () => {
+	const { bindReview } = await import('../src/lib/review-selection.js');
+	const { controls, handlers, elements, items, command, field, anchor, document, window, result } =
+		reviewControls();
 	bindReview(document, window);
 	assert.ok(controls.button.disabled);
 	assert.equal(elements['#check-selection'].hidden, true);
 	handlers.click();
-	assert.equal(downloaded, undefined);
+	assert.equal(result.downloaded, undefined);
 	items[0].checked = true;
 	handlers.change();
 	assert.equal(controls.button.disabled, false);
@@ -185,8 +238,8 @@ test('the review download keeps compatible selections across filters and clears 
 	elements['#check-selection'].click();
 	assert.equal(elements['#review-steps'].open, true);
 	await elements['#copy-review'].click();
-	assert.equal(clipboard, command.textContent);
-	assert.doesNotMatch(clipboard, /--website|--verify-website|--write/);
+	assert.equal(result.clipboard, command.textContent);
+	assert.doesNotMatch(result.clipboard, /--website|--verify-website|--write/);
 	assert.equal(controls.output.textContent, '1 selected');
 	controls.select.value = 'error';
 	handlers.filter();
@@ -194,7 +247,7 @@ test('the review download keeps compatible selections across filters and clears 
 	assert.equal(items[1].hidden, false);
 	handlers.click();
 	assert.equal(anchor.download, 'mark-static-repairs.json');
-	assert.deepEqual(downloaded, { version: 1, repairs: [items[0].value] });
+	assert.deepEqual(result.downloaded, { version: 1, repairs: [items[0].value] });
 
 	const project = {
 		value: 'mapping-01234567890123456789',
@@ -211,7 +264,7 @@ test('the review download keeps compatible selections across filters and clears 
 	handlers.change();
 	assert.equal(items[0].disabled, true);
 	handlers.click();
-	assert.deepEqual(downloaded, { version: 2, repairs: [], recovery: [project.value] });
+	assert.deepEqual(result.downloaded, { version: 2, repairs: [], recovery: [project.value] });
 	items[1].checked = true;
 	handlers.change();
 	controls.select.value = 'project';
@@ -220,23 +273,13 @@ test('the review download keeps compatible selections across filters and clears 
 	assert.equal(project.hidden, false);
 	assert.equal(controls.output.textContent, '2 selected');
 	handlers.click();
-	assert.deepEqual(downloaded, {
+	assert.deepEqual(result.downloaded, {
 		version: 2,
 		repairs: [items[1].value],
 		recovery: [project.value]
 	});
 	// Reuse the same download control with a third-party website selected
 	// alongside the existing local and project choices.
-	function field(value) {
-		return {
-			value,
-			defaultValue: value,
-			setAttribute() {},
-			addEventListener(event, fn) {
-				this[event] = fn;
-			}
-		};
-	}
 	const base = field('');
 	const path = field('news/feed.xml');
 	const preview = {
@@ -251,7 +294,9 @@ test('the review download keeps compatible selections across filters and clears 
 	}));
 	const group = {
 		querySelector: (key) =>
-			({ 'input[type="text"]': path, button: groupButton, a: preview, span: {} })[key],
+			({ 'input[type="text"]': path, 'button:not(.exclude)': groupButton, a: preview, span: {} })[
+				key
+			],
 		querySelectorAll: () => websiteChoices
 	};
 	const list = { querySelectorAll: () => [group] };
@@ -281,12 +326,15 @@ test('the review download keeps compatible selections across filters and clears 
 	assert.equal(elements['#local-save'].hidden, true);
 	assert.match(scope.textContent, /1 unverified website destination · 1 batch of up to 32/);
 	await elements['#copy-verify'].click();
-	assert.equal(clipboard, command.textContent + ' --verify-website');
-	assert.match(clipboard, /--dry-run --website https:\/\/docs.example.org\/v1\/ --verify-website$/);
+	assert.equal(result.clipboard, command.textContent + ' --verify-website');
+	assert.match(
+		result.clipboard,
+		/--dry-run --website https:\/\/docs.example.org\/v1\/ --verify-website$/
+	);
 	await elements['#copy-review'].click();
-	assert.doesNotMatch(clipboard, /--verify-website|--write/);
+	assert.doesNotMatch(result.clipboard, /--verify-website|--write/);
 	handlers.click();
-	assert.deepEqual(downloaded, {
+	assert.deepEqual(result.downloaded, {
 		version: 3,
 		repairs: [items[1].value],
 		recovery: [project.value],
@@ -320,7 +368,7 @@ test('the review download keeps compatible selections across filters and clears 
 	assert.match(verify.textContent, /--verify-website$/);
 	handlers.click();
 	assert.deepEqual(
-		downloaded.website.links,
+		result.downloaded.website.links,
 		websiteChoices.map(({ value }) => ({ id: value, path: path.value }))
 	);
 	groupButton.click();
@@ -333,7 +381,7 @@ test('the review download keeps compatible selections across filters and clears 
 	assert.equal(online.hidden, true);
 	assert.doesNotMatch(command.textContent, /docs.example.org/);
 	handlers.click();
-	assert.equal(downloaded.version, 2);
+	assert.equal(result.downloaded.version, 2);
 
 	path.dataset = { asset: 'image' };
 	path.defaultValue = 'images/demo.gif';
@@ -349,9 +397,156 @@ test('the review download keeps compatible selections across filters and clears 
 	groupButton.click();
 	handlers.click();
 	assert.deepEqual(
-		downloaded.website.links,
+		result.downloaded.website.links,
 		websiteChoices.map(({ value }) => ({ id: value, path: path.value }))
 	);
+});
+
+test('bulk website approval preserves exceptions, local repairs and manual choices across scopes', async () => {
+	const { bindReview } = await import('../src/lib/review-selection.js');
+	const { handlers, elements, items, field, document, window, result } = reviewControls();
+	const base = field('https://docs.example.org/guide/');
+	const folder = field('');
+	const minimum = Object.assign(field('1'), { validity: { valid: true } });
+	const find = field('');
+	const exceptions = field();
+	const counts = {},
+		samples = {};
+	const approve = field(),
+		clear = field();
+	const groups = [];
+	let id = 0;
+	function group(name, ...conflicts) {
+		const path = field(name);
+		const all = conflicts.length > 1 ? field() : undefined;
+		const exclude = field();
+		const choices = conflicts.map((other) =>
+			Object.assign(field(String(++id).padStart(20, '0')), {
+				dataset: { conflicts: other?.value ?? '' }
+			})
+		);
+		const item = {
+			path,
+			all,
+			exclude,
+			choices,
+			querySelector: (key) =>
+				({
+					'input[type="text"]': path,
+					'button:not(.exclude)': all,
+					'.exclude': exclude,
+					a: { removeAttribute() {} },
+					span: {}
+				})[key],
+			querySelectorAll: () => choices
+		};
+		groups.push(item);
+		return item;
+	}
+	const project = { value: 'mapping-01234567890123456789', dataset: { covers: '' }, checked: true };
+	items.push(project);
+	items[0].checked = true;
+	const first = group('api/ref/a#open', null, null, items[0], project);
+	first.choices[0].dataset.uses = '3';
+	const second = group('api/ref/a#close', null);
+	const third = group('api/ref/b', null, null);
+	const other = group('api/image.svg', null);
+	other.path.dataset = { asset: 'image' };
+	const edited = group('api/old', null);
+	const sibling = group('api-v2/other', null);
+	group('API/ref/c', null);
+	group('', null);
+	const root = group('logo.svg', null);
+	const inputs = {
+		'#website-base': base,
+		details: { querySelectorAll: () => groups },
+		'p[role="alert"]': {},
+		'#website-folder': folder,
+		'#website-min': minimum,
+		'#website-find': find,
+		'#website-exceptions': exceptions,
+		'#website-counts': counts,
+		'#website-samples': samples,
+		'#website-approve': approve,
+		'#website-clear': clear
+	};
+	elements['#website'] = { querySelector: (key) => inputs[key], ownerDocument: document };
+	bindReview(document, window);
+	function toggle(choice) {
+		choice.checked = !choice.checked;
+		choice.change();
+		handlers.change();
+	}
+	function download(...choices) {
+		handlers.click();
+		assert.deepEqual(result.downloaded, {
+			version: 3,
+			repairs: [items[0].value],
+			recovery: [project.value],
+			website: { base: base.value, links: choices.map(({ value }) => ({ id: value })) }
+		});
+	}
+	assert.ok(approve.disabled);
+	folder.value = 'api/ref/';
+	handlers.change();
+	assert.match(counts.textContent, /2 covered by local or project repairs/);
+	assert.match(samples.textContent, /5 sources to approve · 2 URLs · 1 verification batch/);
+	assert.ok(samples.textContent.includes(base.value + 'api/ref/a#open'));
+	assert.ok(other.hidden && sibling.hidden);
+	second.exclude.click();
+	assert.equal(second.exclude.textContent, 'Allow bulk approval');
+	minimum.value = '5';
+	minimum.input();
+	assert.ok(approve.disabled);
+	minimum.value = '4';
+	minimum.input();
+	approve.click();
+	download(...first.choices.slice(0, 2));
+	toggle(first.choices[1]);
+	minimum.value = '1';
+	minimum.input();
+	approve.click();
+	download(first.choices[0], ...third.choices);
+	second.exclude.click();
+	assert.ok(!second.choices[0].checked);
+	approve.click();
+	third.all.click();
+	download(first.choices[0], ...second.choices);
+	exceptions.checked = true;
+	handlers.change();
+	assert.ok(approve.disabled && clear.disabled && second.hidden);
+	assert.match(counts.textContent, /3 excluded/);
+	exceptions.checked = false;
+	folder.value = 'api/';
+	edited.path.value = 'api/replacement';
+	edited.path.input();
+	approve.click();
+	download(first.choices[0], ...second.choices, ...other.choices);
+	assert.ok(approve.disabled);
+	find.value = base.value + 'api/ref/b';
+	find.input();
+	assert.ok(!third.hidden && first.hidden);
+	third.all.click();
+	find.value = '';
+	find.input();
+	clear.click();
+	download(...third.choices);
+	approve.click();
+	download(first.choices[0], ...second.choices, ...third.choices, ...other.choices);
+	other.path.value = 'api/file.pdf';
+	other.path.input();
+	assert.ok(other.choices[0].disabled);
+	folder.value = '/';
+	handlers.change();
+	approve.click();
+	download(first.choices[0], ...second.choices, ...third.choices, ...root.choices);
+	base.value = 'https://other.example.org/';
+	base.input();
+	assert.equal(folder.value, '');
+	assert.ok(approve.disabled);
+	handlers.click();
+	assert.equal(result.downloaded.version, 2);
+	assert.equal(first.choices[1].dataset.excluded, undefined);
 });
 
 test('automatic repairs track changed targets without reparsing or rerendering unchanged pages', async (t) => {

@@ -124,11 +124,58 @@ ${conflicts ? '<small>Choose this option or the individual repairs it covers.</s
 	return `<section><h2>Project options</h2><ul>${items.join('\n')}</ul></section>`;
 }
 
+// Offer only folders with multiple distinct page or file paths. A section
+// shares its page's path, and the website root covers direct files only.
+function websiteFolders(links) {
+	const paths = new Set(links.map(({ website }) => website.path.split('#')[0]).filter(Boolean));
+	const sizes = new Map();
+	for (const path of paths) {
+		const add = (folder) => sizes.set(folder, (sizes.get(folder) ?? 0) + 1);
+		if (!path.includes('/')) add('/');
+		for (let i = path.indexOf('/'); i >= 0; i = path.indexOf('/', i + 1)) {
+			add(path.slice(0, i + 1));
+		}
+	}
+	// If a single child covers the whole folder, show the more specific name.
+	for (const [folder, size] of sizes) {
+		const parent = folder.slice(0, folder.lastIndexOf('/', folder.length - 2) + 1);
+		if (parent && parent !== folder && sizes.get(parent) === size) sizes.delete(parent);
+	}
+	return [...sizes]
+		.filter(([, size]) => size > 1)
+		.sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
+		.map(([folder, size]) => {
+			const name = folder === '/' ? 'Root files only' : escapeHtml(folder);
+			return `<option value="${escapeHtml(folder)}">${name} · ${size} paths</option>`;
+		})
+		.join('');
+}
+
+function websiteControls(links) {
+	const folders = websiteFolders(links);
+	if (!folders) return '';
+	return `<fieldset id="website-bulk">
+<legend>Approve paths by folder</legend>
+<div class="filters">
+<label>Folder <select id="website-folder"><option value="">All paths</option>${folders}</select></label>
+<label>Minimum uses per path <input id="website-min" type="number" min="1" value="1" required></label>
+</div>
+<label>Find a path <input id="website-find" type="search" placeholder="Path or URL" autocomplete="off" spellcheck="false"></label>
+<label><input id="website-exceptions" type="checkbox"> Show exceptions only</label>
+<p>Choose a folder to approve matching sources. Selected local and project repairs take priority and do not count toward the minimum. Edited paths need individual approval.</p>
+<p>Exclude a path before approval or uncheck sources afterward. Bulk actions affect only the paths shown here and preserve your exceptions.</p>
+<div role="status"><div id="website-counts"></div><div id="website-samples"></div></div>
+<button type="button" id="website-approve" aria-describedby="website-counts website-samples" disabled>Approve matching paths</button>
+<button type="button" id="website-clear" disabled>Clear bulk approvals</button>
+</fieldset>`;
+}
+
 function websiteOptions(links, base, byReference) {
 	if (!links.length) return '';
 	const groups = Map.groupBy(links, ({ website }) =>
 		JSON.stringify([website.asset, website.path || website.id])
 	);
+	const controls = websiteControls(links);
 	const items = [];
 	for (const members of groups.values()) {
 		const { path, asset } = members[0].website;
@@ -136,7 +183,14 @@ function websiteOptions(links, base, byReference) {
 			const project = kind !== 'image' && byReference.get(JSON.stringify([source, url]));
 			const conflicts = [project?.id, suggestion?.id].filter(Boolean).join(' ');
 			const use = kind === 'image' ? 'Embed image' : asset ? 'Link to file' : '';
-			return `<label id="website-${website.id}"><input type="checkbox" name="website" value="${website.id}" data-conflicts="${conflicts}"> ${use} ${code(source)} · ${code(url)}${repeats(occurrences)}</label>`;
+			const uses = occurrences > 1 ? ` data-uses="${occurrences}"` : '';
+			const excluded = controls
+				? '<small class="excluded">Excluded from bulk approval</small>'
+				: '';
+			const covered = conflicts
+				? '<small class="covered">Covered by a local or project repair</small>'
+				: '';
+			return `<label id="website-${website.id}"><input type="checkbox" name="website" value="${website.id}" data-conflicts="${conflicts}"${uses}> ${use} ${code(source)} · ${code(url)}${repeats(occurrences)}${excluded}${covered}</label>`;
 		});
 		const format = asset === 'image' ? 'Image' : asset?.toUpperCase();
 		const label = format
@@ -153,7 +207,8 @@ function websiteOptions(links, base, byReference) {
 		items.push(`<li class="proposal suggestion website">
 <label>${label} <input type="text" value="${escapeHtml(path)}"${asset ? ' data-asset="' + asset + '"' : ''} spellcheck="false" autocomplete="off"></label>
 <a rel="noopener noreferrer" target="_blank"></a><span role="alert" hidden>${hint}</span>
-${members.length > 1 ? `<button type="button">Select all ${members.length} sources</button>` : ''}
+<div>${members.length > 1 ? `<button type="button">Select all ${members.length} sources</button>` : ''}
+${controls && path ? '<button type="button" class="exclude">Exclude path</button>' : ''}</div>
 ${choices.join('\n')}</li>`);
 	}
 	return `<div id="website" class="controls">
@@ -164,7 +219,8 @@ ${links.some(({ kind }) => kind === 'image') ? '<p>Published pages will load sel
 <p role="alert" hidden>Use a public HTTPS address without credentials, a port, a query or a section.</p>
 <details hidden><summary>Review ${count(groups.size, 'website destination')}</summary>
 <p>Check each proposed destination before selecting its sources. Edit paths relative to the website URL. Choose one repair per reference. Changing the website or path clears the affected selections.</p>
-<section><ul>${items.join('\n')}</ul></section>
+${controls}
+<ul>${items.join('\n')}</ul>
 </details>
 </div>`;
 }
@@ -325,9 +381,21 @@ label:has(input:disabled), button:disabled { opacity: .55; cursor: default; }
 input[type="checkbox"] { accent-color: var(--accent); width: 1.1rem; height: 1.1rem; vertical-align: middle; }
 #website { border-top: 1px solid var(--line); margin-top: 1rem; }
 #website label { display: block; }
+#website-bulk { min-width: 0; margin: 1rem 0; padding: 1rem; border: 1px solid var(--line); border-radius: .5rem; }
+#website-bulk legend, #website-counts { font-weight: 600; }
+#website-bulk .filters { display: flex; flex-wrap: wrap; gap: .75rem; }
+#website-bulk .filters label { flex: 1 1 12rem; min-width: 0; }
+#website-bulk .filters label:first-child { flex-grow: 2; }
+#website-bulk select { display: block; width: 100%; margin-top: .25rem; padding: .5rem; }
+#website-bulk > label, #website-bulk button { margin-top: .75rem; }
+#website-clear { color: var(--accent); background: transparent; }
+#website-samples { white-space: pre-line; font-size: .9rem; }
+.website small { display: none; }
+.website input[data-excluded] ~ .excluded, .website:has([aria-invalid="false"]) input:disabled ~ .covered { display: block; }
 #website input:not([type="checkbox"]) { display: block; font: inherit; width: 100%; margin-top: .25rem; padding: .5rem; border: 1px solid var(--line); border-radius: .4rem; box-sizing: border-box; }
 #website [role="alert"] { color: light-dark(#a42a14, #ffae99); }
-.website button { display: block; margin-top: .6rem; font-size: .9rem; }
+.website button { margin-top: .6rem; font-size: .9rem; }
+.website .exclude { color: var(--accent); background: transparent; }
 #website label:target { outline: 2px solid var(--accent); }
 .proposal label { padding-block: .4rem; font-weight: 600; }
 .proposal:has(:target) { outline: 2px solid var(--accent); }

@@ -1,5 +1,146 @@
 import { websiteBase, websiteTarget, websiteScope, websiteBatchSize } from './review-website.js';
 
+function manualChoice(choice, checked) {
+	choice.checked = checked;
+	delete choice.dataset.bulk;
+	if (checked) delete choice.dataset.excluded;
+	else choice.dataset.excluded = '';
+}
+
+function count(n, label) {
+	return n + ' ' + label + (n === 1 ? '' : 's');
+}
+
+function pathExcluded(choices) {
+	return choices.every(({ choice }) => choice.dataset.excluded !== undefined);
+}
+
+// Folders narrow the current report. Approval checks individual sources once,
+// so changing a filter or resolving a conflict never grants a new approval.
+function bindWebsiteBulk(panel, groups, update) {
+	const folder = panel.querySelector('#website-folder');
+	if (!folder) return;
+	const minimum = panel.querySelector('#website-min');
+	const find = panel.querySelector('#website-find');
+	const exceptions = panel.querySelector('#website-exceptions');
+	const counts = panel.querySelector('#website-counts');
+	const samples = panel.querySelector('#website-samples');
+	const approve = panel.querySelector('#website-approve');
+	const clear = panel.querySelector('#website-clear');
+	let pending, approved;
+
+	for (const { exclude, choices } of groups) {
+		for (const { choice } of choices)
+			choice.addEventListener('change', () => manualChoice(choice, choice.checked));
+		exclude?.addEventListener('click', () => {
+			const restore = pathExcluded(choices);
+			for (const { choice } of choices) {
+				if (restore) delete choice.dataset.excluded;
+				else manualChoice(choice, false);
+			}
+			update();
+		});
+	}
+
+	function reset() {
+		folder.value = '';
+		minimum.value = '1';
+		find.value = '';
+		exceptions.checked = false;
+	}
+
+	function show() {
+		const base = websiteBase(panel.querySelector('#website-base').value);
+		const prefix = folder.value;
+		const search = find.value.trim();
+		const query = (
+			base && search.startsWith(base) ? search.slice(base.length) : search
+		).toLowerCase();
+		const min = Number(minimum.value);
+		pending = [];
+		approved = [];
+		const paths = [];
+		let selected = 0,
+			covered = 0,
+			alternatives = 0,
+			excluded = 0,
+			edited = 0,
+			visible = 0;
+		for (const { item, path, choices, uses } of groups) {
+			const original = path.defaultValue;
+			const inFolder =
+				prefix === '/' ? original && !original.includes('/') : original.startsWith(prefix);
+			const changed = path.value !== original || !original;
+			const match =
+				!query ||
+				path === panel.ownerDocument.activeElement ||
+				original.toLowerCase().includes(query) ||
+				path.value.toLowerCase().includes(query);
+			const hidden =
+				!inFolder ||
+				!match ||
+				(min > 1 && uses < min) ||
+				(exceptions.checked &&
+					!changed &&
+					!choices.some(({ choice }) => choice.disabled || choice.dataset.excluded !== undefined));
+			if (item.hidden !== hidden) item.hidden = hidden;
+			if (hidden) continue;
+			visible++;
+			let eligible = false;
+			for (const { choice, conflicts } of choices) {
+				if (choice.checked) {
+					selected++;
+					if (choice.dataset.bulk !== undefined) approved.push(choice);
+				} else if (changed) edited++;
+				else if (choice.disabled) covered++;
+				else if (choice.dataset.excluded !== undefined) excluded++;
+				else {
+					if (conflicts.length) alternatives++;
+					pending.push(choice);
+					eligible = true;
+				}
+			}
+			if (eligible) paths.push(original);
+		}
+		const { destinations, batches } = websiteScope(paths);
+		const summary = [
+			count(visible, 'group') + ' shown',
+			count(selected, 'source') + ' selected',
+			covered && covered + ' covered by local or project repairs',
+			alternatives && alternatives + ' with local or project alternatives',
+			excluded && excluded + ' excluded',
+			edited && edited + ' needing individual review'
+		].filter(Boolean);
+		counts.textContent = summary.join(' · ');
+		const active = base && prefix && minimum.validity.valid && !exceptions.checked;
+		approve.disabled = !active || !pending.length;
+		clear.disabled = !active || !approved.length;
+		samples.textContent =
+			!active || !pending.length
+				? ''
+				: [
+						`${count(pending.length, 'source')} to approve · ${count(destinations, 'URL')} · ${batches} verification ${batches === 1 ? 'batch' : 'batches'}`,
+						...paths.slice(0, 3).map((path) => base + path)
+					].join('\n');
+	}
+
+	function apply(select) {
+		update();
+		if ((select ? approve : clear).disabled) return;
+		for (const choice of select ? pending : approved) {
+			choice.checked = select;
+			if (select) choice.dataset.bulk = '';
+			else delete choice.dataset.bulk;
+		}
+		update();
+	}
+	approve.addEventListener('click', () => apply(true));
+	clear.addEventListener('click', () => apply(false));
+	find.addEventListener('input', show);
+	minimum.addEventListener('input', show);
+	return { reset, show };
+}
+
 // The snapshot makes no requests. The author independently confirms the
 // website and replays the selected IDs against the current source.
 function bindWebsite(panel, byId, update) {
@@ -13,15 +154,17 @@ function bindWebsite(panel, byId, update) {
 		const path = item.querySelector('input[type="text"]');
 		const preview = item.querySelector('a');
 		const error = item.querySelector('span');
-		const all = item.querySelector('button');
+		const all = item.querySelector('button:not(.exclude)');
+		const exclude = item.querySelector('.exclude');
 		const choices = Array.from(item.querySelectorAll('input[name="website"]'), (choice) => ({
 			choice,
+			uses: Number(choice.dataset.uses ?? 1),
 			conflicts: choice.dataset.conflicts
 				.split(' ')
 				.map((id) => byId.get(id))
 				.filter(Boolean)
 		}));
-		const group = { path, preview, error, all, choices };
+		const group = { item, path, preview, error, all, exclude, choices };
 		groups.push(group);
 		path.addEventListener('input', () => {
 			render(group);
@@ -30,12 +173,13 @@ function bindWebsite(panel, byId, update) {
 		all?.addEventListener('click', () => {
 			const available = choices.filter(({ choice }) => !choice.disabled);
 			const select = available.some(({ choice }) => !choice.checked);
-			for (const { choice } of available) choice.checked = select;
+			for (const { choice } of select ? available : choices) manualChoice(choice, select);
 			update();
 		});
 	}
+	const bulk = bindWebsiteBulk(panel, groups, update);
 
-	function render(group) {
+	function render(group, reset = false) {
 		const { path, preview, error, choices } = group;
 		group.value = path.value;
 		const url = websiteTarget(base, path.value, path.dataset?.asset);
@@ -44,7 +188,11 @@ function bindWebsite(panel, byId, update) {
 		else preview.removeAttribute('href');
 		error.hidden = !!url;
 		path.setAttribute('aria-invalid', String(!url));
-		for (const { choice } of choices) choice.checked = false;
+		for (const { choice } of choices) {
+			choice.checked = false;
+			delete choice.dataset.bulk;
+			if (reset) delete choice.dataset.excluded;
+		}
 	}
 
 	function refresh() {
@@ -52,7 +200,8 @@ function bindWebsite(panel, byId, update) {
 		invalid.hidden = !!base || !input.value;
 		input.setAttribute('aria-invalid', String(!invalid.hidden));
 		list.hidden = !base;
-		for (const group of groups) render(group);
+		bulk?.reset();
+		for (const group of groups) render(group, true);
 	}
 
 	input.addEventListener('input', () => {
@@ -62,7 +211,11 @@ function bindWebsite(panel, byId, update) {
 	});
 	refresh();
 	return {
-		open() {
+		open(jump) {
+			if (jump && bulk) {
+				bulk.reset();
+				bulk.show();
+			}
 			if (!base) input.focus();
 			else list.open = true;
 			return !!base;
@@ -72,14 +225,19 @@ function bindWebsite(panel, byId, update) {
 			const paths = [];
 			if (base !== websiteBase(input.value)) refresh();
 			for (const group of groups) {
-				const { path, choices, error, all } = group;
+				const { path, choices, error, all, exclude } = group;
 				if (group.value !== path.value) render(group);
 				let available = 0,
 					selected = 0;
-				for (const { choice, conflicts } of choices) {
-					choice.disabled = !base || !error.hidden || conflicts.some((other) => other.checked);
-					if (choice.disabled) choice.checked = false;
-					else available++;
+				group.uses = 0;
+				for (const { choice, conflicts, uses } of choices) {
+					const covered = conflicts.some((other) => other.checked);
+					if (!covered) group.uses += uses;
+					choice.disabled = !base || !error.hidden || covered;
+					if (choice.disabled) {
+						choice.checked = false;
+						delete choice.dataset.bulk;
+					} else available++;
 					if (!choice.checked) continue;
 					selected++;
 					for (const other of conflicts) other.disabled = true;
@@ -93,7 +251,12 @@ function bindWebsite(panel, byId, update) {
 					all.textContent =
 						available && available === selected ? 'Clear group' : 'Select available sources';
 				}
+				if (exclude) {
+					exclude.hidden = path.value !== path.defaultValue || available === selected;
+					exclude.textContent = pathExcluded(choices) ? 'Allow bulk approval' : 'Exclude path';
+				}
 			}
+			bulk?.show();
 			return links.length ? { website: { base, links }, scope: websiteScope(paths) } : undefined;
 		}
 	};
@@ -214,7 +377,7 @@ export function bindReview(document, window) {
 		if (jump || (filter.value === 'error' && event.target.closest('a[href^="#proposal-"]'))) {
 			filter.value = 'all';
 			filterIssues();
-			if (jump && !website?.open()) event.preventDefault();
+			if (jump && !website?.open(true)) event.preventDefault();
 		}
 	});
 	document.addEventListener('change', update);
