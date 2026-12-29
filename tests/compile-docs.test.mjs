@@ -104,6 +104,42 @@ test('automatic repairs leave ambiguous, protected and unconfirmed destinations 
 	assert.equal(result.assets.size, 0);
 });
 
+test('checkout links only recover literal root project documents while local articles take priority', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '--8<-- "CONTRIBUTING.md"',
+		'SECURITY.md': '---\ndraft: true\n---\n# Hidden',
+		'../CONTRIBUTING.md':
+			'# Contribute\n\n[Changes](/CHANGELOG.md#v1) [Relative](CHANGELOG.md) [Draft](/SECURITY.md) [Other](/internal.md) [Unsafe](/private/../CHANGELOG.md)',
+		'../CHANGELOG.md': '# Releases',
+		'../SECURITY.md': '# Security',
+		'../internal.md': '# Internal'
+	});
+	const compile = createDocsCompiler({
+		...options,
+		config: {
+			site: { repositoryPath: 'docs', repositoryUrl: 'https://github.com/acme/manual' },
+			repositoryIncludes: { dir: '..', files: ['CONTRIBUTING.md'] }
+		},
+		autoRepair: { projectRoot: options.rootDir, repositoryRoot: options.rootDir }
+	});
+	const first = await compile();
+	assert.equal(first.errors.length, 4);
+	assert.deepEqual(first.repairs.linkRepairs, [
+		{
+			source: 'index.md',
+			kind: 'link',
+			from: '/CHANGELOG.md#v1',
+			to: 'https://github.com/acme/manual/blob/HEAD/CHANGELOG.md#v1'
+		}
+	]);
+	assert.equal(first.assets.size, 0);
+	const local = path.join(options.rootDir, 'docs/CHANGELOG.md');
+	await fs.writeFile(local, '# Releases\n\n## V1');
+	const next = await compile([local]);
+	assert.equal(next.repairs.linkRepairs, undefined);
+	assert.match(next.html.get('/'), /href="\/manual\/content\/changelog#v1">Changes/);
+});
+
 test('automatic repairs use an indexed demo only while directory links agree', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '# Manual\n\n[Try](./demo/) [Clear](/demo/?text=)',

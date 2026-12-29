@@ -134,11 +134,11 @@ export function localRepairs(content, detected, compiled, notes, watchFile) {
 	// Absolute and relative references can share one config key. Require
 	// exactly one confirmed destination across all spellings.
 	if (repositoryRoot && config.site?.repositoryPath) {
-		const outside = new Map();
+		const exact = new Map();
 		for (const [file, references] of Map.groupBy(compiled.missing, (item) => item.file)) {
-			// A path above the Markdown root cannot be a repositoryLinks key.
-			// Keep the exact article, spelling, query and fragment instead.
-			if (file.startsWith('../')) {
+			// Paths above the Markdown root and project documents need an
+			// exact article and URL. Never share them with other spellings.
+			if (references.some((item) => item.checkout)) {
 				for (const { source, url, checkout } of references) {
 					if (!checkout) continue;
 					const { target, directory, href } = checkout;
@@ -146,7 +146,7 @@ export function localRepairs(content, detected, compiled, notes, watchFile) {
 					if (watchFile && !directory && (entry?.isFile() || absent(repositoryRoot, target)))
 						watchFile(path.join(repositoryRoot, target));
 					if (directory ? !entry?.isDirectory() : !entry?.isFile()) continue;
-					outside.set(JSON.stringify([source, url]), { source, kind: 'link', from: url, to: href });
+					exact.set(JSON.stringify([source, url]), { source, kind: 'link', from: url, to: href });
 				}
 				continue;
 			}
@@ -161,7 +161,7 @@ export function localRepairs(content, detected, compiled, notes, watchFile) {
 				);
 			else if (!targets.has(undefined)) links.set(file, targets.values().next().value);
 		}
-		if (outside.size) settings.linkRepairs = [...outside.values()];
+		if (exact.size) settings.linkRepairs = [...exact.values()];
 	}
 	const images = new Set(
 		compiled.images

@@ -11,6 +11,7 @@ import {
 	absent,
 	assetDirectory,
 	isPublicPath,
+	projectDocument,
 	publicEntry,
 	resolveImageRoot,
 	imageSource
@@ -577,12 +578,19 @@ function repositoryLink(repository, file, suffix) {
 
 // Only offer a destination to the repair pass. It must still verify the
 // target in the checkout before saving a source-specific link.
-function checkoutLink({ repository, repositoryPath }, { absolute, file, raw, suffix }) {
-	if (!repository || !repositoryPath || absolute || !file.startsWith('../')) return;
+function checkoutLink(context, { absolute, file, raw, suffix }) {
+	const { repository, repositoryPath, contentRoot } = context;
+	if (!repository || !repositoryPath || /[\\\p{Cc}\p{Bidi_Control}]/u.test(suffix)) return;
+	// Included project documents can reference another root file, e.g.
+	// CONTRIBUTING.md linking to /CHANGELOG.md. Never expose a local draft.
+	if (absolute) {
+		if (raw !== '/' + file || !projectDocument(file) || !absent(contentRoot, file)) return;
+		return { target: file, directory: false, href: repositoryLink(repository, file, suffix) };
+	}
+	if (!file.startsWith('../')) return;
 	const directory = raw.endsWith('/');
 	if (!directory && !/\.(?:html?|py|rs|go|sh)$/i.test(file)) return;
 	if (!raw.startsWith('../') || !referenceTail(raw.replace(/\/$/, ''))) return;
-	if (/[\\\p{Cc}\p{Bidi_Control}]/u.test(suffix)) return;
 	const target = path.posix.join(repositoryPath, file);
 	if (!isPublicPath(target) || target === repositoryPath || target.startsWith(repositoryPath + '/'))
 		return;

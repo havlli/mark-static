@@ -422,7 +422,7 @@ Repository paths such as `/docs/reference.md` work alongside relative links. Set
 
 For links to `.js` and `.mjs` examples inside the Markdown directory, the compiler checks that the file exists and links to the source on GitHub. The static site excludes the scripts.
 
-For paths such as `../examples/` or `../examples/hello.py#L5`, automatic recovery checks that the directory or example exists inside the checkout before linking to it on GitHub. It preserves the query and fragment in an exact `linkRepairs` entry. A link alone never publishes the source file or directory contents. Copied manuals can also keep page URLs such as `/guide/index.html` when `site.repositoryPath` is `packages/guide` and there is no local `guide/` folder.
+For paths such as `../examples/` or `../examples/hello.py#L5`, automatic recovery checks that the directory or example exists inside the checkout before linking to it on GitHub. The same check applies to root-relative project documents such as `/CHANGELOG.md` when the local page is missing. It preserves the query and fragment in an exact `linkRepairs` entry. A link alone never publishes the source file or directory contents. Copied manuals can also keep page URLs such as `/guide/index.html` when `site.repositoryPath` is `packages/guide` and there is no local `guide/` folder.
 
 Use `repositoryLinks` for links to example folders or files outside the Markdown tree. Keys are exact paths from the Markdown root with no leading or trailing slash. Values are paths from the GitHub repository root. End a value with `/` to open a directory. For example, the following settings map `/example` and `/example/demo.html` to GitHub.
 
