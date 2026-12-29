@@ -2,6 +2,32 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8" />
+		<meta name="color-scheme" content="light dark" />
+		<script>
+			// Resolve the theme before any stylesheet or page content can paint.
+			(() => {
+				let theme;
+				try {
+					theme = localStorage.getItem('theme');
+				} catch {
+					// Storage may be disabled. Follow the device preference instead.
+				}
+				const dark =
+					theme === 'dark' ||
+					(theme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+				document.documentElement.classList.toggle('dark', dark);
+			})();
+		</script>
+		<style>
+			:where(html) {
+				color-scheme: light;
+				background-color: #fcfbf7;
+			}
+			:where(html.dark) {
+				color-scheme: dark;
+				background-color: #161716;
+			}
+		</style>
 		<link rel="icon" href="%sveltekit.assets%/favicon.png" />
 		<link rel="stylesheet" href="%sveltekit.assets%/mark-static-icons/css/all.min.css" />
 		<meta name="viewport" content="width=device-width" />

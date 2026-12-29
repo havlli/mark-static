@@ -525,6 +525,39 @@ test('automatic image recovery rechecks local priority, ambiguity and protected 
 	assert.equal(preferred.errors.length, 2);
 });
 
+test('the first paint respects saved or system theme before loading styles without saving a default', async () => {
+	const template = await fs.readFile('src/app.html', 'utf8');
+	const beforeStyles = template.slice(0, template.indexOf('rel="stylesheet"'));
+	const script = beforeStyles.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+	assert.ok(script);
+	assert.match(beforeStyles, /html\.dark\)[^{]*\{\s*color-scheme: dark;/);
+	for (const [saved, system, expected] of [
+		['dark', false, true],
+		['light', true, false],
+		[null, true, true],
+		[null, false, false],
+		['invalid', true, true],
+		['blocked', true, true],
+		['blocked', false, false]
+	]) {
+		const calls = [];
+		runInNewContext(script, {
+			localStorage: {
+				getItem(key) {
+					if (saved === 'blocked') throw new Error('Storage disabled');
+					return key === 'theme' ? saved : null;
+				},
+				setItem: (...args) => calls.push(args)
+			},
+			window: {
+				matchMedia: (query) => ({ matches: query === '(prefers-color-scheme: dark)' && system })
+			},
+			document: { documentElement: { classList: { toggle: (...args) => calls.push(args) } } }
+		});
+		assert.deepEqual(calls, [['dark', expected]]);
+	}
+});
+
 test('public homepage pairs the example files with compiled articles and searchable pages', async () => {
 	const { files, searchIndex } = await loadExample();
 	const pages = new Map(files.map((file) => [file.route, file]));

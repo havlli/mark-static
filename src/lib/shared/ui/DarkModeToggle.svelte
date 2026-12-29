@@ -14,26 +14,29 @@
 	const setDarkMode = (value) => {
 		isDark = value;
 		document.documentElement.classList.toggle('dark', value);
-		localStorage.setItem('theme', value ? 'dark' : 'light');
+		try {
+			localStorage.setItem('theme', value ? 'dark' : 'light');
+		} catch {
+			// The switch still works for this page when storage is disabled.
+		}
 	};
 
 	onMount(() => {
-		const savedTheme = localStorage.getItem('theme');
-		const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-		setDarkMode(savedTheme ? savedTheme === 'dark' : prefersDark);
+		isDark = document.documentElement.classList.contains('dark');
 	});
 </script>
 
 <button
 	type="button"
-	class={['lightswitch-track', { 'dark-mode': isDark }]}
+	class="lightswitch-track"
 	aria-label={isDark ? messages.light : messages.dark}
 	aria-pressed={isDark}
 	onclick={() => setDarkMode(!isDark)}
 >
 	<span class="lightswitch-thumb">
 		<svg class="lightswitch-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-			<path d={isDark ? svgPath.moon : svgPath.sun} />
+			<path class="moon" d={svgPath.moon} />
+			<path class="sun" d={svgPath.sun} />
 		</svg>
 	</span>
 </button>
@@ -53,7 +56,7 @@
 		transition: all 200ms;
 	}
 
-	.lightswitch-track.dark-mode {
+	:global(html.dark) .lightswitch-track {
 		background-color: rgb(17 24 39);
 	}
 
@@ -69,7 +72,7 @@
 		transition: all 200ms;
 	}
 
-	.lightswitch-track.dark-mode .lightswitch-thumb {
+	:global(html.dark) .lightswitch-thumb {
 		background-color: rgb(249 250 251);
 		transform: translateX(0) scale(0.8);
 	}
@@ -80,7 +83,12 @@
 		fill: rgb(249 250 251);
 	}
 
-	.lightswitch-track.dark-mode .lightswitch-icon {
+	:global(html.dark) .lightswitch-icon {
 		fill: rgb(17 24 39);
+	}
+
+	:global(html.dark) .sun,
+	:global(html:not(.dark)) .moon {
+		display: none;
 	}
 </style>

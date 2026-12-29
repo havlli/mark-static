@@ -16,7 +16,7 @@
 		],
 		"src/app.css": ["8f493f682471246a58d6"],
 		"src/app.d.ts": ["1ade2607df55c9a4f3d8"],
-		"src/app.html": ["5b970f73415c6bce4dfe"],
+		"src/app.html": ["5b970f73415c6bce4dfe", "ed82585538bea0ee78d4"],
 		"src/lib/editions.js": ["cd3f09fd55657ed82760"],
 		"src/lib/markdown/metadata.js": ["6ede403dc1305553ba43"],
 		"src/lib/markdown/render-content.js": [
@@ -31,7 +31,11 @@
 		"src/lib/shared/sidebar/SidebarTree.svelte": ["bf6b9fc1412cc497b9ab", "00d3e4ac8f8d51aea482"],
 		"src/lib/shared/sidebar/sidebar-icon-mapper.js": ["d95c5f42983b926efd16"],
 		"src/lib/shared/sidebar/sidebar-store.js": ["fc0ddfa43e155b4f190a"],
-		"src/lib/shared/ui/DarkModeToggle.svelte": ["acf42b02aea843ee17f0", "a65a8d26c1987d2f0faf"],
+		"src/lib/shared/ui/DarkModeToggle.svelte": [
+			"acf42b02aea843ee17f0",
+			"a65a8d26c1987d2f0faf",
+			"c1910891fa7cf5f0326a"
+		],
 		"src/lib/shared/ui/focus-trap.js": ["fdb6fbae692e70c46015", "b5e711f01515fd2529ef"],
 		"src/lib/shared/ui/ui-store.js": ["491fd296967e190945e3"],
 		"src/lib/site-config.js": ["8ca129a5251d13aa7e6c"],
