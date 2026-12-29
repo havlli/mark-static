@@ -776,6 +776,21 @@ test('automatic matching respects ownership, ambiguity, drafts and repeated boil
 	assert.equal((await inspect()).config.site.repositoryUrl, 'https://github.com/acme/fork');
 });
 
+test('a draft-only copy can still be checked without using drafts as checkout evidence', async (t) => {
+	const draft = '---\ndraft: true\n---\n# Coming soon';
+	const { cwd } = await importFixture(t, {
+		'original/.git/config': '[remote "origin"]\nurl = https://github.com/acme/manual',
+		'original/docs/soon.md': draft,
+		'copy/soon.md': draft
+	});
+	const run = (...args) =>
+		runCli(['check', '../copy', '--include-drafts', ...args], { cwd: path.join(cwd, 'original') });
+	const { stdout } = await run();
+	assert.match(stdout, /Checked 1 documentation pages/);
+	assert.doesNotMatch(stdout, /Using repository files|github.com/);
+	await assert.rejects(run('--repository', '.'), /No matching published Markdown page/);
+});
+
 test('repository document imports use only published snippets and export them outside static', async (t) => {
 	const home = '--8<-- "README.md"\n\n[Changes](changelog.md#latest)';
 	const changes = '--8<-- "CHANGELOG.md"';

@@ -143,7 +143,13 @@ export async function matchRepository(content, checkout, workingDir, staticMdx =
 		if (!source || (automatic && (source === content || source.startsWith(content + path.sep))))
 			continue;
 		if (automatic && nestedCheckout(root, source)) continue;
-		pages ??= await publishedSources(workingDir, content, staticMdx);
+		// A draft-only copy has no matching evidence. Let the actual command
+		// decide whether to include drafts and report empty-content errors.
+		pages ??= await publishedSources(workingDir, content, staticMdx).catch((error) => {
+			if (error.message.startsWith('No Markdown content pages')) return [];
+			throw error;
+		});
+		if (!pages.length) break;
 		const matchedSource = matchingSource(content, source, pages, automatic);
 		if (matchedSource) matches.push({ root, source, matchedSource });
 	}
