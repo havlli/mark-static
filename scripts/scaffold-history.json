@@ -108,7 +108,8 @@
 			"6eec99bff6215f2f519f",
 			"ad97cfa971c619d99668",
 			"092e31e8866ac99fa462",
-			"895dc6a785f749dc8c44"
+			"895dc6a785f749dc8c44",
+			"f6334077341e804ddf6b"
 		],
 		"scripts/link-suggestions.mjs": [
 			"46a300e07b50bf872b72",
@@ -118,9 +119,10 @@
 		"src/lib/review-selection.js": [
 			"725184edca21349e637e",
 			"058e6ede9eac3975f149",
-			"7e3e1a5da862bbd1611f"
+			"7e3e1a5da862bbd1611f",
+			"7686bf5cf4f475495eb4"
 		],
-		"src/lib/review-website.js": ["144a5548322188fc399d"]
+		"src/lib/review-website.js": ["144a5548322188fc399d", "9a5c8f204e0374dbbcd9"]
 	},
 	"dependencies": {
 		"dom-serializer": "^3.1.1",
