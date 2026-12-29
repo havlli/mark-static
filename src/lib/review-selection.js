@@ -1,4 +1,4 @@
-import { websiteBase, websiteTarget } from './review-website.js';
+import { websiteBase, websiteTarget, websiteScope, websiteBatchSize } from './review-website.js';
 
 // The snapshot makes no requests. The author independently confirms the
 // website and replays the selected IDs against the current source.
@@ -6,7 +6,6 @@ function bindWebsite(panel, byId, update) {
 	const input = panel.querySelector('#website-base');
 	const invalid = panel.querySelector('p[role="alert"]');
 	const list = panel.querySelector('details');
-	const instructions = panel.querySelector('#website-command');
 	const groups = [];
 	let base;
 
@@ -70,6 +69,7 @@ function bindWebsite(panel, byId, update) {
 		},
 		selection() {
 			const links = [];
+			const paths = [];
 			if (base !== websiteBase(input.value)) refresh();
 			for (const group of groups) {
 				const { path, choices, error, all } = group;
@@ -87,15 +87,69 @@ function bindWebsite(panel, byId, update) {
 					if (path.value !== path.defaultValue) entry.path = path.value;
 					links.push(entry);
 				}
+				if (selected) paths.push(path.value);
 				if (all) {
 					all.disabled = !available;
 					all.textContent =
 						available && available === selected ? 'Clear group' : 'Select available sources';
 				}
 			}
-			instructions.hidden = !links.length;
-			return links.length ? { base, links } : undefined;
+			return links.length ? { website: { base, links }, scope: websiteScope(paths) } : undefined;
 		}
+	};
+}
+
+// The report only prepares commands. A selection cannot authorize requests
+// or convey a verification result to the importer.
+function bindCommands(document, window) {
+	const steps = document.querySelector('#review-steps');
+	const jump = document.querySelector('#check-selection');
+	const online = document.querySelector('#website-command');
+	const scope = document.querySelector('#website-scope');
+	const localSave = document.querySelector('#local-save');
+	const review = document.querySelector('#review-command');
+	const verify = document.querySelector('#verify-command');
+	jump.addEventListener('click', () => {
+		steps.open = true;
+	});
+
+	function copy(button, code) {
+		const label = button.textContent;
+		let timer;
+		button.addEventListener('click', async () => {
+			const text = code.textContent;
+			try {
+				await window.navigator.clipboard.writeText(text);
+				if (text !== code.textContent) return;
+				button.textContent = 'Copied';
+			} catch {
+				const range = document.createRange();
+				range.selectNodeContents(code);
+				const selection = window.getSelection();
+				selection.removeAllRanges();
+				selection.addRange(range);
+				button.textContent = 'Selection ready to copy';
+			}
+			window.clearTimeout(timer);
+			timer = window.setTimeout(() => (button.textContent = label), 2200);
+		});
+	}
+	copy(document.querySelector('#copy-review'), review);
+	if (online) copy(document.querySelector('#copy-verify'), verify);
+	const offline = review.textContent;
+	return (count, selected) => {
+		jump.hidden = !count;
+		review.textContent = offline + (selected ? ' --website ' + selected.website.base : '');
+		if (!online) return;
+		online.hidden = !selected;
+		localSave.hidden = !!selected;
+		verify.textContent = selected ? review.textContent + ' --verify-website' : '';
+		if (!selected) {
+			scope.textContent = '';
+			return;
+		}
+		const { destinations, batches } = selected.scope;
+		scope.textContent = `${destinations} unverified website ${destinations === 1 ? 'destination' : 'destinations'} · ${batches} ${batches === 1 ? 'batch' : 'automatic batches'} of up to ${websiteBatchSize}. Repeated paths share one check.`;
 	};
 }
 
@@ -109,7 +163,7 @@ export function bindReview(document, window) {
 	const byId = new Map(choices.map((input) => [input.value, input]));
 	const panel = document.querySelector('#website');
 	const website = panel && bindWebsite(panel, byId, update);
-	const command = document.querySelector('#review-command');
+	const commands = bindCommands(document, window);
 
 	function selectedIds(inputs) {
 		return inputs.filter((input) => input.checked).map((input) => input.value);
@@ -128,14 +182,15 @@ export function bindReview(document, window) {
 			}
 		}
 		const selected = website?.selection();
-		if (command)
-			command.textContent =
-				'npx mark-static import ./docs --review-file mark-static-repairs.json --dry-run' +
-				(selected ? ' --website ' + selected.base : '');
-		const count = selectedIds(choices).length + (selected?.links.length ?? 0);
+		const count = selectedIds(choices).length + (selected?.website.links.length ?? 0);
+		commands(count, selected);
 		download.disabled = !count;
 		status.textContent = count + ' selected';
-		return selected;
+		if (selected) {
+			const { destinations } = selected.scope;
+			status.textContent += ` · ${destinations} ${destinations === 1 ? 'URL' : 'URLs'} to verify`;
+		}
+		return selected?.website;
 	}
 
 	function filterIssues() {

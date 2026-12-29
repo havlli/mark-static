@@ -645,6 +645,12 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			const report = await read('mark-static-review.html');
 			assert.match(report, /8 website repair options/);
 			assert.match(report, /6 website destinations/);
+			assert.match(report, /href="#review-steps"[^>]+>Check selection/);
+			assert.match(report, /Verify online before saving/);
+			assert.match(report, /Copy verification command/);
+			assert.match(report, /Copy offline command/);
+			assert.match(report, /A failed check blocks the entire write/);
+			assert.match(await read('mark-static-review.js'), /--verify-website/);
 			assert.match(report, /value="images\/demo.gif" data-asset="image"/);
 			assert.match(report, /value="book.pdf" data-asset="pdf"/);
 			assert.doesNotMatch(report, /<img\b/i);

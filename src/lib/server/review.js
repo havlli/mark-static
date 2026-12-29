@@ -166,7 +166,6 @@ ${links.some(({ kind }) => kind === 'image') ? '<p>Published pages will load sel
 <p>Check each proposed destination before selecting its sources. Edit paths relative to the website URL. Choose one repair per reference. Changing the website or path clears the affected selections.</p>
 <section><ul>${items.join('\n')}</ul></section>
 </details>
-<p id="website-command" hidden>Confirm the website independently and inspect every path before saving. To check selected pages, sections and file formats online, append <code>--verify-website</code> to the import command above.</p>
 </div>`;
 }
 
@@ -183,16 +182,34 @@ function selection(choices, errors, projectCount, websites) {
 <p><strong>${counts.join(' · ')}</strong></p>
 <p>Check proposed destinations in a new tab.${choices.length ? ' Each local repair covers one target in one file.' : ''}${fallbacks ? ' Page-only options discard the missing section.' : ''}</p>
 <p class="controls">Download your selection and send the JSON file to the author. Nothing is saved on this site.</p>
-<details><summary>How to check selected repairs</summary>
-<p>From the project directory, replace <code>./docs</code> with your Markdown folder and keep the same repository options.</p>
-<code id="review-command">npx mark-static import ./docs --review-file mark-static-repairs.json --dry-run</code>
-<p>Inspect the settings and remaining issues. Use <code>--write</code> in place of <code>--dry-run</code> to create a new config. If you have a config, merge the settings you want by hand.</p>
-</details>
 <div id="selection" class="controls">
 <label>Show <select><option value="all">All issues</option><option value="suggestion">Repair options</option>${projectCount ? '<option value="project">Project options</option>' : ''}${websites ? '<option value="website">Website options</option>' : ''}${errors ? '<option value="error">Build errors</option>' : ''}</select></label>
 <output aria-live="polite"></output>
 <button type="button" disabled>Download selection</button>
+<a href="#review-steps" id="check-selection" hidden>Check selection</a>
 </div>
+<details id="review-steps">
+<summary>How to check selected repairs</summary>
+<p>Save <code>mark-static-repairs.json</code> in the project directory. Replace <code>./docs</code> with your Markdown folder and keep the same repository options. Download again after changing a selection.</p>
+${
+	websites
+		? `<div id="website-command" hidden>
+<h3>Verify online before saving</h3>
+<p id="website-scope" role="status"></p>
+<p>Confirm the website independently. Running this command contacts the selected website from your terminal. It checks responses, exact anchors and file formats without writing a config.</p>
+<code class="command" id="verify-command"></code>
+<button type="button" class="controls" id="copy-verify">Copy verification command</button>
+<p>If a check fails, correct the path in <strong>Website options</strong>, reselect its sources and download again. When ready, replace <code>--dry-run</code> with <code>--write</code> and keep <code>--verify-website</code>. A failed check blocks the entire write.</p>
+<h3>Review offline</h3>
+<p>This checks local changes only. Website destinations remain unverified.</p>
+</div>`
+		: ''
+}
+<code class="command" id="review-command">npx mark-static import ./docs --review-file mark-static-repairs.json --dry-run</code>
+<button type="button" class="controls" id="copy-review">Copy offline command</button>
+<p id="local-save">Inspect the settings and remaining issues. Use <code>--write</code> in place of <code>--dry-run</code> to create a new config.</p>
+<p>If you have a config, merge the settings you want by hand. Run <code>mark-static check</code> before publishing.</p>
+</details>
 <script type="module" src="./${selectionFile}"></script>`;
 }
 
@@ -293,8 +310,13 @@ small { display: block; margin-top: .35rem; }
 .interactive #selection { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; background: Canvas; padding-block: .85rem; border-bottom: 1px solid var(--line); }
 @media (min-width: 38rem) and (min-height: 28rem) {
   #selection { position: sticky; top: 0; z-index: 1; }
-  html { scroll-padding-top: 6rem; }
+  html { scroll-padding-top: 8rem; }
 }
+#review-steps { margin: 1rem 0; }
+#review-steps h3 { font-size: 1rem; margin-bottom: .4rem; }
+#review-steps .command { display: block; padding: .8rem; background: color-mix(in srgb, currentColor 7%, transparent); user-select: all; }
+#review-steps button { margin-top: .5rem; font-size: .9rem; }
+#website-scope { font-weight: 600; margin-top: 0; }
 summary, button, label { cursor: pointer; }
 output { margin-left: auto; }
 button, select { font: inherit; border: 1px solid var(--line); border-radius: .4rem; padding: .35rem .7rem; }

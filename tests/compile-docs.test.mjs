@@ -132,9 +132,20 @@ test('the review download keeps compatible selections across filters and clears 
 			downloaded = JSON.parse(anchor.href);
 		}
 	};
+	const command = {
+		textContent: 'npx mark-static import ./docs --review-file mark-static-repairs.json --dry-run'
+	};
+	const elements = {
+		'#selection': { querySelector: (key) => controls[key] },
+		'#check-selection': field(),
+		'#review-steps': {},
+		'#local-save': {},
+		'#review-command': command,
+		'#copy-review': field()
+	};
+	let clipboard;
 	const document = {
-		querySelector: (key) =>
-			key === '#selection' ? { querySelector: (key) => controls[key] } : null,
+		querySelector: (key) => elements[key],
 		querySelectorAll: (key) => (key === 'section' ? [section] : items),
 		documentElement: { classList: { add() {} } },
 		addEventListener: listen,
@@ -148,6 +159,14 @@ test('the review download keeps compatible selections across filters and clears 
 			}
 		},
 		URL: { createObjectURL: (blob) => blob.json },
+		navigator: {
+			clipboard: {
+				writeText(text) {
+					clipboard = text;
+				}
+			}
+		},
+		clearTimeout() {},
 		setTimeout() {}
 	};
 	// Filter and checkbox changes have separate handlers.
@@ -156,11 +175,18 @@ test('the review download keeps compatible selections across filters and clears 
 	};
 	bindReview(document, window);
 	assert.ok(controls.button.disabled);
+	assert.equal(elements['#check-selection'].hidden, true);
 	handlers.click();
 	assert.equal(downloaded, undefined);
 	items[0].checked = true;
 	handlers.change();
 	assert.equal(controls.button.disabled, false);
+	assert.equal(elements['#check-selection'].hidden, false);
+	elements['#check-selection'].click();
+	assert.equal(elements['#review-steps'].open, true);
+	await elements['#copy-review'].click();
+	assert.equal(clipboard, command.textContent);
+	assert.doesNotMatch(clipboard, /--website|--verify-website|--write/);
 	assert.equal(controls.output.textContent, '1 selected');
 	controls.select.value = 'error';
 	handlers.filter();
@@ -230,13 +256,18 @@ test('the review download keeps compatible selections across filters and clears 
 	};
 	const list = { querySelectorAll: () => [group] };
 	const panel = {
-		querySelector: (key) =>
-			({ '#website-base': base, details: list, 'p[role="alert"]': {}, '#website-command': {} })[key]
+		querySelector: (key) => ({ '#website-base': base, details: list, 'p[role="alert"]': {} })[key]
 	};
-	const command = {};
-	const toolbar = document.querySelector('#selection');
-	document.querySelector = (key) =>
-		({ '#selection': toolbar, '#website': panel, '#review-command': command })[key];
+	const online = {};
+	const verify = {};
+	const scope = {};
+	Object.assign(elements, {
+		'#website': panel,
+		'#website-command': online,
+		'#verify-command': verify,
+		'#website-scope': scope,
+		'#copy-verify': field()
+	});
 	bindReview(document, window);
 	assert.equal(list.hidden, true);
 	base.value = 'https://docs.example.org/v1';
@@ -245,7 +276,15 @@ test('the review download keeps compatible selections across filters and clears 
 	assert.equal(preview.href, 'https://docs.example.org/v1/news/feed.xml');
 	assert.ok(websiteChoices[1].disabled);
 	groupButton.click();
-	assert.equal(controls.output.textContent, '4 selected');
+	assert.equal(controls.output.textContent, '4 selected · 1 URL to verify');
+	assert.equal(online.hidden, false);
+	assert.equal(elements['#local-save'].hidden, true);
+	assert.match(scope.textContent, /1 unverified website destination · 1 batch of up to 32/);
+	await elements['#copy-verify'].click();
+	assert.equal(clipboard, command.textContent + ' --verify-website');
+	assert.match(clipboard, /--dry-run --website https:\/\/docs.example.org\/v1\/ --verify-website$/);
+	await elements['#copy-review'].click();
+	assert.doesNotMatch(clipboard, /--verify-website|--write/);
 	handlers.click();
 	assert.deepEqual(downloaded, {
 		version: 3,
@@ -263,6 +302,10 @@ test('the review download keeps compatible selections across filters and clears 
 	assert.ok(groupButton.disabled);
 	assert.equal(controls.output.textContent, '2 selected');
 	assert.doesNotMatch(command.textContent, /--website/);
+	assert.equal(online.hidden, true);
+	assert.equal(elements['#local-save'].hidden, false);
+	assert.equal(verify.textContent, '');
+	assert.equal(scope.textContent, '');
 	project.checked = false;
 	handlers.change();
 	path.value = 'new#section';
@@ -273,6 +316,8 @@ test('the review download keeps compatible selections across filters and clears 
 	controls.select.value = 'error';
 	handlers.filter();
 	assert.ok(panel.hidden);
+	assert.equal(online.hidden, false);
+	assert.match(verify.textContent, /--verify-website$/);
 	handlers.click();
 	assert.deepEqual(
 		downloaded.website.links,
@@ -285,6 +330,8 @@ test('the review download keeps compatible selections across filters and clears 
 	base.input();
 	assert.equal(controls.output.textContent, '1 selected');
 	assert.equal(websiteChoices[0].checked, false);
+	assert.equal(online.hidden, true);
+	assert.doesNotMatch(command.textContent, /docs.example.org/);
 	handlers.click();
 	assert.equal(downloaded.version, 2);
 
