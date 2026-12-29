@@ -786,7 +786,11 @@ function resolveLocalResource(
 			(context.onMissing || context.linkRepairs.size) &&
 			(heading || !isDraftPath(context, asset.replace(/\.mdx?$/i, '')))
 		) {
-			const canRepair = heading || kind === 'repository' || repairable(context, asset);
+			const canRepair =
+				heading ||
+				kind === 'repository' ||
+				(kind === 'link' && raw === '/' && !!hash) ||
+				repairable(context, asset);
 			const to = canRepair
 				? context.linkRepairs.get(JSON.stringify([source, type, url]))
 				: undefined;
@@ -831,8 +835,7 @@ function resolveLocalResource(
 	const warn = (kind, reason, target, href = null) =>
 		problem('linkWarning', kind, reason, target, href);
 
-	function pageLink(target) {
-		const destination = raw ? basePath + target.route : '';
+	function pageLink(target, destination = raw ? basePath + target.route : '') {
 		if (!hash) return destination + suffix;
 		const prepared = context.prepared.get(sourceOf(target));
 		let id = resolveFragment(prepared, hash);
@@ -913,8 +916,25 @@ function resolveLocalResource(
 			const alias = resolveAlias(context, page, null, asset + (hash ? '#' + hash : ''), suffix);
 			if (alias !== undefined) return alias;
 		}
-		if (!file) return basePath + '/' + suffix;
-		if (absolute && route === '/content') return basePath + route + suffix;
+		if (!file || (absolute && route === '/content')) {
+			// A generated overview has no Markdown heading inventory. Never
+			// send its missing fragments to the prerender crawler. A homepage
+			// displaying the first article does have that article's anchors.
+			const generatedRoute = file ? route : '/';
+			const href = basePath + generatedRoute + suffix;
+			if (!hash) return href;
+			if (!file && context.homepage.useFirstPage)
+				return pageLink(routes.get(context.homepage.firstPageRoute), basePath + '/');
+			// Only the final renderer can verify custom homepage anchors.
+			// In a preview leave unverified targets available for review.
+			if (!file && !context.homepage.overview && !context.preview) return href;
+			return missing(
+				'link',
+				'heading link target not found on generated page',
+				generatedRoute,
+				href
+			);
+		}
 	}
 
 	const resolved =
@@ -1277,6 +1297,7 @@ function resolvePages(
 	}
 	const context = {
 		...indexPages(manifest.pages, draftPaths, documentsByRoute),
+		homepage: manifest.editions[0],
 		autoRepair: options.autoRepair,
 		preview: options.preview,
 		draftPaths,

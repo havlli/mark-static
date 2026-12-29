@@ -557,6 +557,45 @@ test('each edition chooses its own starting article and keeps recommendations lo
 	);
 });
 
+test('previews mark missing generated homepage fragments and keep first-article headings', async (t) => {
+	const options = await fixture(t, {
+		'guide.md': '# Guide\n\n## Sponsors',
+		'more.md': '# More\n\n[Home](/) [Support](/?source=blog#sponsors) [Invalid](/content#gone)'
+	});
+	const managed = { ...options, config: {}, autoRepair: { projectRoot: options.rootDir } };
+	const generated = await compileDocs(managed);
+	const preview = await compileDocs({ ...managed, preview: true });
+	assert.deepEqual(preview.errors, generated.errors);
+	assert.equal(preview.errors.length, 2);
+	assert.deepEqual(preview.reviewErrors, []);
+	assert.match(preview.html.get('/content/more'), /href="\/manual\/">Home/);
+	assert.deepEqual(
+		preview.unresolved.get('/content/more').issues.map(({ url }) => url),
+		['/?source=blog#sponsors', '/content#gone']
+	);
+	const first = await compileDocs({
+		...options,
+		config: { homepage: { useFirstPage: true, startPage: 'guide.md' } },
+		preview: true
+	});
+	assert.equal(first.errors.length, 1);
+	assert.match(first.html.get('/content/more'), /href="\/manual\/\?source=blog#sponsors"/);
+	const repaired = await compileDocs({
+		...options,
+		config: {
+			linkRepairs: [
+				{ source: 'more.md', kind: 'link', from: '/?source=blog#sponsors', to: 'guide.md#sponsors' }
+			]
+		},
+		preview: true
+	});
+	assert.match(
+		repaired.html.get('/content/more'),
+		/href="\/manual\/content\/guide\?source=blog#sponsors"/
+	);
+	assert.equal(repaired.unresolved.get('/content/more').issues.length, 1);
+});
+
 test('live preview marks unresolved resources without changing validation, assets or search', async (t) => {
 	const options = await fixture(t, {
 		'index.md': [
