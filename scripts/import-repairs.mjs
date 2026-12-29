@@ -50,34 +50,52 @@ export function suggestUrlPrefixes(missing) {
 	const groups = new Map();
 	for (const { source, url, file, prefixMatches, canRepair, severity } of missing) {
 		if (!canRepair || !prefixMatches) continue;
-		for (const { from, target, fragment } of prefixMatches) {
-			if (!groups.has(from)) groups.set(from, { pages: new Set(), matches: new Map(), scope: [] });
-			const { pages, matches, scope } = groups.get(from);
-			// A site root can point to the homepage under any prefix. It
-			// contributes to the count only after other pages confirm the rule.
+		for (const { from, to, target, fragment } of prefixMatches) {
+			const key = JSON.stringify([from, to]);
+			if (!groups.has(key))
+				groups.set(key, {
+					from,
+					to,
+					pages: new Set(),
+					matches: new Map(),
+					scope: [],
+					local: true
+				});
+			const group = groups.get(key);
+			const { pages, matches, scope } = group;
+			// A landing can benefit from an established rule, never establish it.
 			if (from !== '/' + file + '/') pages.add(target);
+			if (!source.startsWith(to.slice(1))) group.local = false;
 			if (!matches.has(url)) matches.set(url, { url, target, fragment, source, occurrences: 0 });
 			matches.get(url).occurrences++;
 			scope.push(JSON.stringify([source, url, target, fragment, severity]));
 		}
 	}
-	const candidates = [...groups].filter(([, group]) => group.pages.size >= 2);
+	const candidates = [...groups.values()].filter((group) => group.pages.size >= 2);
 	const suggestions = [];
-	for (const [from, { pages, matches, scope }] of candidates) {
-		// If stripping different numbers of segments is equally plausible,
-		// leave both interpretations for individual or grouped review.
+	for (const candidate of candidates) {
+		const { from, to, pages, matches, scope } = candidate;
+		// Copies of a manual can share most paths. Prefer a substitution
+		// only when all its references come from that tree. Never decide
+		// between editions by name, number of links or traversal order.
 		if (
 			candidates.some(
-				([other]) => other !== from && (other.startsWith(from) || from.startsWith(other))
+				(other) =>
+					other !== candidate &&
+					(other.from.startsWith(from) || from.startsWith(other.from)) &&
+					(to === '/' || other.to === '/' || !candidate.local || other.local)
 			)
 		)
 			continue;
 		const examples = [...matches.values()];
-		const evidence = pages.size + ' distinct published pages match after removing this prefix';
+		const evidence =
+			pages.size +
+			' distinct published pages match after ' +
+			(to === '/' ? 'removing this prefix' : 'replacing this prefix with ' + to);
 		const repair = suggestion(
 			'urlPrefixes',
 			from,
-			'/',
+			to,
 			scope.length,
 			examples[0].source,
 			evidence,

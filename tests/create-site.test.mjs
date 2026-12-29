@@ -1278,6 +1278,139 @@ test('import suggests a reviewed URL prefix only for distinct published pages wi
 	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
 });
 
+test('prefix substitution uses the referring tree and replays only the matching edition', async (t) => {
+	const { planReview } = await import('../scripts/import.mjs');
+	const home = [
+		'# Manual',
+		'[Intro](/docs/concepts/intro/?v=2#setup) [More](/docs/concepts/more.html)',
+		'[Home](/docs/) [Missing](/docs/concepts/intro#gone) ![Image](/docs/concepts/more)',
+		'[Other](https://site.example.org/docs/concepts/more.html)'
+	].join('\n\n');
+	const { cwd, inspect, run } = await importFixture(t, {
+		'docs/latest/index.md': home,
+		'docs/latest/concepts/intro.md': '# Intro\n\n## Installation {#setup}',
+		'docs/latest/concepts/more.md': '# More\n\n[Repeat](/docs/concepts/intro/?v=2#setup)',
+		'docs/v1/index.md': '# Previous\n\n[Old](/docs/concepts/obsolete)',
+		'docs/v1/concepts/intro.md': '# Intro\n\n## Setup',
+		'docs/v1/concepts/more.md': '# More',
+		'docs/v1/concepts/obsolete.md': '# Obsolete'
+	});
+	const plan = await inspect();
+	assert.equal(plan.repairSuggestions.length, 1);
+	const [choice] = plan.repairSuggestions;
+	assert.equal(choice.setting, 'urlPrefixes');
+	assert.equal(choice.from, '/docs/');
+	assert.equal(choice.to, '/latest/');
+	assert.equal(choice.occurrences, 4);
+	assert.equal(choice.matches.length, 3);
+	assert.ok(choice.matches.every(({ target }) => target.startsWith('latest/')));
+	assert.deepEqual(plan.externalLinkSuggestions, []);
+	assert.equal(plan.config.urlPrefixes, undefined);
+	const { options } = await planReview({ root: cwd, content: path.join(cwd, 'docs') });
+	assert.equal(options.length, 1);
+	const [option] = options;
+	assert.equal(option.to, choice.to);
+	assert.equal(option.links.length, choice.occurrences);
+	assert.ok(option.links.every(([source]) => source.startsWith('latest/')));
+	await fs.writeFile(
+		path.join(cwd, 'selection.json'),
+		JSON.stringify({ version: 2, repairs: [], recovery: [option.id] })
+	);
+	const args = ['--review-file', 'selection.json'];
+	const selected = await inspect(...args, '--dry-run');
+	assert.deepEqual(selected.config.urlPrefixes, { '/docs/': '/latest/' });
+	assert.equal(selected.beforeRepairs.errors - selected.errors.length, 4);
+	assert.deepEqual(selected.unresolvedLinks.map(({ kind }) => kind).sort(), [
+		'heading',
+		'image',
+		'link'
+	]);
+	assert.equal(
+		selected.unresolvedLinks.find((link) => link.kind === 'heading').target,
+		'latest/concepts/intro.md'
+	);
+	assert.ok(selected.errors.some((error) => error.includes('obsolete')));
+	assert.deepEqual((await inspect('--accept-repair', choice.id)).config, selected.config);
+	await fs.appendFile(path.join(cwd, 'docs/v1/index.md'), '\n\n[Intro](/docs/concepts/intro)');
+	assert.deepEqual(
+		(await inspect()).repairSuggestions.filter((item) => item.setting === 'urlPrefixes'),
+		[]
+	);
+	await assert.rejects(run('import', ...args, '--write'), /stale recovery/);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	assert.equal(await fs.readFile(path.join(cwd, 'docs/latest/index.md'), 'utf8'), home);
+});
+
+test('a prefix cannot switch editions to recover a missing heading or a shared path', async (t) => {
+	const { inspect } = await importFixture(t, {
+		'docs/current/index.md': [
+			'# Current',
+			'[A](/manual/a#removed) [B](/manual/b#removed)',
+			'[Shared](/docs/shared) [New](/docs/new)'
+		].join('\n\n'),
+		'docs/current/a.md': '# A',
+		'docs/current/b.md': '# B',
+		'docs/current/shared.md': '# Shared',
+		'docs/current/new.md': '# New',
+		'docs/v1/index.md': '# Previous\n\n[Shared](/docs/shared)',
+		'docs/v1/a.md': '# A\n\n## Removed',
+		'docs/v1/b.md': '# B\n\n## Removed',
+		'docs/v1/shared.md': '# Shared'
+	});
+	assert.deepEqual((await inspect()).repairSuggestions, []);
+});
+
+test('prefix substitution checks whole paths, source files, slugs and directory indexes', async (t) => {
+	const { inspect, run } = await importFixture(t, {
+		'docs/index.md': [
+			'# Manual',
+			'[Start](/old/reference/start) [API](/old/reference/guides/index.html)',
+			'[SDK](/old/reference/Client%20SDK.md) [API](/old/reference/Client%20SDK.md#api)',
+			'[Gone](/old/reference/removed)'
+		].join('\n\n'),
+		'docs/new/api/intro.md': '---\nslug: start\n---\n# Introduction',
+		'docs/new/api/guides/README.md': '# Guides',
+		'docs/new/api/Client SDK.md': '# Client SDK\n\n## API',
+		'docs/elsewhere/removed.md': '# Removed'
+	});
+	const { repairSuggestions, headingRepairs } = await inspect();
+	assert.equal(headingRepairs.length, 1);
+	assert.equal(repairSuggestions.length, 1);
+	const [choice] = repairSuggestions;
+	assert.equal(choice.occurrences, 3);
+	const { stdout } = await run('import', '--guide', '--dry-run');
+	assert.match(stdout, /\/old\/reference\/ → \/new\/api\//);
+	assert.match(stdout, /Client%20SDK.md → new\/api\/Client SDK.md/);
+	const saved = await inspect('--accept-repair', choice.id, '--write');
+	assert.deepEqual(saved.config.urlPrefixes, { '/old/reference/': '/new/api/' });
+	assert.equal(saved.errors.length, 1);
+	assert.match(saved.errors[0], /removed/);
+});
+
+test('prefix substitution withholds competing folders, weak evidence and protected paths', async (t) => {
+	const { inspect } = await importFixture(t, {
+		'docs/index.md': [
+			'# Manual',
+			'[A](/both/a) [B](/both/b) [Again](/both/a)',
+			'[C](/old/c) [Alias](/old/c.md) [D](/old/d#gone) [Start](/old/)',
+			'[Draft](/old/hidden) [Skipped](/old/skip.mdx) [Private](/old/private)',
+			'[Traversal](/old/../old/d) [Encoded](/old%2fd) [Relative](old/d) ![Image](/old/d)'
+		].join('\n\n'),
+		'docs/one/a.md': '# A',
+		'docs/one/b.md': '# B',
+		'docs/two/a.md': '# A',
+		'docs/two/b.md': '# B',
+		'docs/new/index.md': '# Home',
+		'docs/new/c.md': '# C',
+		'docs/new/d.md': '# D',
+		'docs/new/skip.mdx': '# Skip',
+		'docs/new/hidden.md': '---\ndraft: true\n---\n# Hidden',
+		'docs/new/private.md': '# Public',
+		'docs/old/private.md': '---\ndraft: true\n---\n# Private'
+	});
+	assert.deepEqual((await inspect()).repairSuggestions, []);
+});
+
 test('prefix detection withholds ambiguous, relative, private and single-page matches', async (t) => {
 	const { inspect } = await importFixture(t, {
 		'docs/index.md': [

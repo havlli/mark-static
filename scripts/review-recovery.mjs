@@ -103,7 +103,7 @@ function mappingScope({ missing, fragments }) {
 		add(file + url.slice(url.split(/[?#]/, 1)[0].length), link);
 		if (link.target) continue;
 		add(file.split('/')[0] + '/*', link);
-		for (const { from } of prefixMatches ?? []) add(from, link);
+		for (const { from, to } of prefixMatches ?? []) add(JSON.stringify([from, to]), link);
 	}
 	return scopes;
 }
@@ -151,7 +151,7 @@ export function reviewRecovery(ids) {
 			for (const item of suggestions) {
 				const { setting, from, to, occurrences, evidence, source } = item;
 				if (setting !== 'externalLinks' && setting !== 'urlPrefixes') continue;
-				const scope = scopes.get(from);
+				const scope = scopes.get(setting === 'urlPrefixes' ? JSON.stringify([from, to]) : from);
 				if (!scope?.length) continue;
 				const id = token('mapping', [item.id, from, to, occurrences, scope.sort()]);
 				options.push({

@@ -6,7 +6,7 @@ import { slug } from 'github-slugger';
 import { isExternalUrl, prepareMarkdown } from '../src/lib/markdown/render-content.js';
 import { createContentManifest, isLandingFile, stripOrderPrefix } from './generate-content.mjs';
 import { planRedirects } from './redirects.mjs';
-import { mappedPage, prefixCandidates, prefixPath, urlPrefixes } from './url-prefixes.mjs';
+import { mappedPage, matchPrefixes, prefixPath, urlPrefixes } from './url-prefixes.mjs';
 import {
 	absent,
 	assetDirectory,
@@ -461,16 +461,6 @@ function resolveFragment({ anchors, headings, aliases }, hash) {
 	if (candidates.length === 1) return candidates[0].id;
 }
 
-function matchingPrefixes(context, path, hash) {
-	const matches = [];
-	for (const { from, page } of prefixCandidates(context, path)) {
-		const target = sourceOf(page);
-		const fragment = hash ? resolveFragment(context.prepared.get(target), hash) : undefined;
-		if (!hash || fragment) matches.push({ from, target, fragment });
-	}
-	return matches;
-}
-
 // API reference definitions often outlive the parameter list in a heading.
 // Require both the reference label and the old fragment to identify the symbol.
 function matchesApiHeading(title, label, hash) {
@@ -771,7 +761,7 @@ function resolveLocalResource(
 	const resource = resourcePath(source, url, contentRoot, key, context.linkRepairs);
 	const { raw, suffix, pathname, absolute, file, asset } = resource;
 	const hash = decode(url.split('#').slice(1).join('#'));
-	let prefixMatches;
+	let missingPath;
 	// A folder's README links to children from inside the folder. A paired
 	// sibling file (guide.md next to guide/) still links from its parent.
 	const landing = page.slugPath === page.edition || page.sourcePath === path.posix.dirname(source);
@@ -808,7 +798,13 @@ function resolveLocalResource(
 				return { reason: 'Invalid repair destination', severity: 'error', href: null };
 			}
 			const checkout = kind === 'link' && canRepair && checkoutLink(context, resource);
-			if (checkout || canInfer(context, resource, heading))
+			if (checkout || canInfer(context, resource, heading)) {
+				const prefixMatches = missingPath && [];
+				if (missingPath && canRepair) {
+					const links = context.prefixLinks;
+					if (!links.has(missingPath)) links.set(missingPath, []);
+					links.get(missingPath).push({ source, hash, prefixMatches });
+				}
 				context.onMissing?.({
 					source,
 					url,
@@ -823,6 +819,7 @@ function resolveLocalResource(
 						? { target, headings: context.prepared.get(target).headings }
 						: { key, asset, absolute, prefixMatches })
 				});
+			}
 		}
 		const error = severity === 'error';
 		// Count the links that really lose their destination, after repairs.
@@ -993,12 +990,12 @@ function resolveLocalResource(
 			const match = shortPage(context, page, pathname, file);
 			if (match) return pageLink(match);
 			const repaired = context.linkRepairs.has(JSON.stringify([source, 'link', url]));
-			if (!repaired && absolute && (context.urlPrefixes.size || context.suggestPrefixes)) {
+			if (!repaired && absolute && (context.urlPrefixes.size || context.prefixLinks)) {
 				const path = prefixPath(context, raw, pathname, file, asset);
 				if (path) {
 					const mapped = context.urlPrefixes.size && mappedPage(context, path);
 					if (mapped) return pageLink(mapped);
-					if (context.suggestPrefixes) prefixMatches = matchingPrefixes(context, path, hash);
+					if (context.prefixLinks) missingPath = path;
 				}
 			}
 			const recovered =
@@ -1308,7 +1305,7 @@ function resolvePages(
 		imageRoot: resolveImageRoot(contentRoot, options.config?.imageRoot),
 		staticRoot: options.staticRoot ?? path.join(options.rootDir, 'static'),
 		onMissing: options.onMissing,
-		suggestPrefixes: options.onMissing && !options.autoRepair,
+		prefixLinks: options.onMissing && !options.autoRepair && new Map(),
 		onImageRepair: options.onImageRepair,
 		watchImage: options.watchImage,
 		repository: repositoryBase(options.config?.site?.repositoryUrl),
@@ -1637,6 +1634,15 @@ function resolvePages(
 			undefined,
 			dir
 		);
+	}
+	if (context.prefixLinks) {
+		matchPrefixes(context, context.prefixLinks, (links, from, to, page) => {
+			const target = sourceOf(page);
+			for (const { hash, prefixMatches } of links) {
+				const fragment = hash ? resolveFragment(prepared.get(target), hash) : undefined;
+				if (!hash || fragment) prefixMatches.push({ from, to, target, fragment });
+			}
+		});
 	}
 	warnings.push(...linkWarnings);
 	return {
