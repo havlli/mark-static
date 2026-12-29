@@ -2,7 +2,11 @@
 	"files": {
 		"scripts/check-docs.mjs": ["6fb7df1d95542ae9857c", "2e98ad18a598c525b3cb"],
 		"scripts/check-generated.mjs": ["d4e8b413cee960d50d95"],
-		"scripts/compile-docs.mjs": ["75e759f770343e4acc75", "825ffb5f4da69f79d438"],
+		"scripts/compile-docs.mjs": [
+			"75e759f770343e4acc75",
+			"825ffb5f4da69f79d438",
+			"50e3c3479cf95067533c"
+		],
 		"scripts/generate-content.mjs": [
 			"5b431ca131ac4cb7acf1",
 			"e0756e5222dc87285899",
@@ -82,6 +86,7 @@
 		"vite.config.js": ["0524f6a285f43b70908a", "4eb37a7ca1bc92f82e32", "2fa177cfb2eff8c5e571"]
 	},
 	"optionalFiles": {
+		"scripts/automatic-repairs.mjs": ["aa7eb8c349cf81ea52b7"],
 		"scripts/plugins.mjs": ["0d56b85b20f281aac57e"],
 		"src/routes/+page.server.js": ["55a7bf3d179ef411b7d7"],
 		"src/lib/shared/ThemeSlot.svelte": ["defd4562ec58aeb0411f"],
