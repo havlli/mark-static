@@ -1,7 +1,8 @@
 import { Parser } from 'htmlparser2';
+import { Buffer } from 'node:buffer';
 import { URL } from 'node:url';
 import { TextDecoder } from 'node:util';
-import { websiteBase, websitePath } from '../src/lib/review-website.js';
+import { websiteAsset, websiteBase, websitePath } from '../src/lib/review-website.js';
 
 const maxPages = 32;
 const maxBytes = 2 * 1024 * 1024;
@@ -47,8 +48,51 @@ async function inspectPage(body, fragments) {
 
 const route = (url) => url.pathname.toLowerCase().replace(/\.html$|\/$/, '');
 
+// Check both the declared format and a short prefix. A fallback HTML page
+// can return 200 even for a missing file. Never parse SVG as active content.
+/* eslint-disable no-control-regex -- File signatures contain non-printable bytes. */
+const formats = {
+	png: ['image/png', /^\x89PNG\r\n\x1a\n/],
+	jpg: ['image/jpeg', /^\xff\xd8\xff/],
+	gif: ['image/gif', /^GIF8[79]a/],
+	webp: ['image/webp', /^RIFF.{4}WEBP/s],
+	avif: ['image/avif', /^.{4}ftyp(?:avif|avis)/s],
+	svg: ['image/svg+xml', /^\s*<svg[\s/>]/i],
+	pdf: ['application/pdf', /^%PDF-/],
+	zip: ['application/zip', /^PK(?:\x03\x04|\x05\x06|\x07\x08)/],
+	csv: ['text/csv', /^\s*[^<\s]/],
+	json: ['application/json', /^\s*(?:[[{"\d-]|(?:true|false|null)\b)/],
+	mp4: ['video/mp4', /^.{4}ftyp/s],
+	webm: ['video/webm', /^\x1a\x45\xdf\xa3/],
+	mp3: ['audio/mpeg', /^(?:ID3|\xff[\xe0-\xff])/],
+	wav: ['audio/wav', /^RIFF.{4}WAVE/s],
+	ogg: ['audio/ogg', /^OggS/]
+};
+/* eslint-enable no-control-regex */
+
+async function inspectAsset(response, type, path) {
+	const ext = path.split('.').pop().toLowerCase();
+	const [mime, signature] = formats[ext === 'jpeg' ? 'jpg' : ext];
+	if (type !== mime || !response.body) {
+		await response.body?.cancel();
+		return false;
+	}
+	const prefix = Buffer.alloc(4096);
+	let bytes = 0;
+	for await (const chunk of response.body) {
+		const part = chunk.subarray(0, prefix.length - bytes);
+		prefix.set(part, bytes);
+		bytes += part.length;
+		if (bytes === prefix.length) break;
+	}
+	let start = prefix.toString('latin1', 0, bytes).replace(/^\xef\xbb\xbf/, '');
+	if (ext === 'svg') start = start.replace(/<!--.*?-->|<\?xml[^>]*>|<!DOCTYPE\s+svg[^>]*>/gis, '');
+	return signature.test(start);
+}
+
 async function checkPage(url, fragments, deadline, base) {
 	const signal = globalThis.AbortSignal.any([deadline, globalThis.AbortSignal.timeout(8000)]);
+	const asset = base && websiteAsset(url.pathname);
 	let current = url;
 	for (let redirects = 0; redirects <= 3; redirects++) {
 		const response = await globalThis.fetch(current, {
@@ -57,6 +101,11 @@ async function checkPage(url, fragments, deadline, base) {
 			signal
 		});
 		const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+		if (asset && response.status === 200) {
+			if ((await inspectAsset(response, type, current.pathname)) && !fragments.size)
+				return { url: current.href };
+			return;
+		}
 		if (base && response.status === 200 && /\.(?:txt|xml|rss|atom)$/i.test(current.pathname)) {
 			await response.body?.cancel();
 			const valid = /\.txt$/i.test(current.pathname)
@@ -83,14 +132,16 @@ async function checkPage(url, fragments, deadline, base) {
 			next.username ||
 			next.password ||
 			/[?#]/.test(next.href) ||
-			route(next) !== route(url)
+			(asset
+				? next.pathname.toLowerCase() !== url.pathname.toLowerCase()
+				: route(next) !== route(url))
 		)
 			return;
 		current = next;
 	}
 }
 
-// Website checks are opt-in and all-or-nothing. Share a bounded page read
+// Website checks are opt-in and all-or-nothing. Share a bounded read
 // across every selected occurrence and fragment of the same destination.
 export async function verifyWebsite(links, base) {
 	if (
@@ -101,7 +152,9 @@ export async function verifyWebsite(links, base) {
 		throw new Error('All website destinations must be under the trusted HTTPS base.');
 	const pages = Map.groupBy(links, ({ to }) => to.split('#')[0]);
 	if (pages.size > maxPages)
-		throw new Error('Use --verify-website with at most ' + maxPages + ' distinct pages at once.');
+		throw new Error(
+			'Use --verify-website with at most ' + maxPages + ' distinct destinations at once.'
+		);
 	const deadline = globalThis.AbortSignal.timeout(30000);
 	const failed = [];
 	const queue = pages.entries();
@@ -120,7 +173,7 @@ export async function verifyWebsite(links, base) {
 	await Promise.all([worker(), worker(), worker()]);
 	if (failed.length)
 		throw new Error(
-			'Could not verify website destinations or exact anchors. Check the paths and connectivity before saving.\n' +
+			'Could not verify website destinations, file formats or exact anchors. Check the paths and connectivity before saving.\n' +
 				[...new Set(failed)].join('\n')
 		);
 }

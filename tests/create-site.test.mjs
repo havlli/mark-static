@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { execFile } from 'node:child_process';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
@@ -1422,6 +1423,8 @@ test('website candidates respect source directories, hidden content and the orig
 		plan.unresolvedLinks.filter((l) => l.website).map((l) => [l.url, l.website.to])
 	);
 	assert.deepEqual(urls, {
+		'/file.png': base + 'file.png',
+		'out.zip': base + 'out.zip',
 		'/api/@scope/name.html#method': base + 'api/@scope/name.html#method',
 		'../api/client/index.md#Client.get': base + 'api/client/#Client.get',
 		'local.md': base + 'guides/local',
@@ -1442,6 +1445,69 @@ test('website candidates respect source directories, hidden content and the orig
 		/public HTTPS/
 	);
 	await assert.rejects(inspect('--verify-website', '--website', base), /review file/);
+});
+
+test('website assets keep the published path, resource kind and source-specific scope', async (t) => {
+	const { planReview } = await import('../scripts/import.mjs');
+	const { reviewedWebsiteLinks } = await import('../scripts/review-recovery.mjs');
+	const home = [
+		'# Manual',
+		'![Logo](/docs/Logo.svg) [Logo](/docs/Logo.svg) ![Other](/docs/Logo.svg)',
+		'![Private](.hidden/file.png) ![Token](/p.jpg?key=abc) ![Fragment](/p.svg#icon)',
+		'![Template]({{user.png}}) ![Outside](../banner.gif) ![Encoded](a%2fb.png)',
+		'![Wrong](/manual.pdf) ![Unknown](image) ![Local](here.png) [Script](/client.js)',
+		'[Archive](/project.zip?token=abc) [Config](/.env.json) [Hidden](x/../private.png)'
+	].join('\n\n');
+	const { cwd, inspect } = await importFixture(t, {
+		'docs/index.md': home,
+		'docs/here.png': 'local',
+		'docs/draft.md': '---\ndraft: true\n---\n# Draft\n\n![Secret](/private.png)',
+		'docs/guide/start.md': '# Guide\n\n![Demo](../images/demo.gif) [Book](files/guide.pdf)'
+	});
+	const base = 'https://docs.example.org/manual/';
+	const report = await planReview({ root: cwd, content: path.join(cwd, 'docs') });
+	const plan = await inspect('--website', base);
+	const links = plan.unresolvedLinks.filter((l) => l.website);
+	assert.deepEqual(
+		links.map((l) => [l.kind, l.website.asset, l.website.to, l.occurrences]).sort(),
+		[
+			['image', 'image', base + 'docs/Logo.svg', 2],
+			['link', 'image', base + 'docs/Logo.svg', 1],
+			['image', 'image', base + 'images/demo.gif', 1],
+			['link', 'pdf', base + 'guide/files/guide.pdf', 1]
+		].sort()
+	);
+	assert.deepEqual(
+		report.websites.map((l) => l.website.id),
+		links.map((l) => l.website.id)
+	);
+	assert.equal(new Set(links.map((l) => l.website.id)).size, 4);
+	const logo = links.find((l) => l.kind === 'image' && l.occurrences === 2);
+	const book = links.find((l) => l.website.asset === 'pdf');
+	const selection = (link, path) => ({ base, links: [{ id: link.website.id, path }] });
+	for (const path of ['missing', 'new.js', 'book.pdf', 'img.svg#icon', 'page#other.png'])
+		assert.throws(
+			() => reviewedWebsiteLinks(links, selection(logo, path), base),
+			/Invalid website/
+		);
+	assert.throws(
+		() => reviewedWebsiteLinks(links, selection(book, 'x.png'), base),
+		/Invalid website/
+	);
+	const website = selection(logo, 'public/new.webp');
+	await fs.writeFile(
+		path.join(cwd, 'selection.json'),
+		JSON.stringify({ version: 3, repairs: [], recovery: [], website })
+	);
+	const args = ['--website', base, '--review-file', 'selection.json'];
+	const selected = await inspect(...args);
+	assert.deepEqual(selected.config.linkRepairs, [
+		{ source: 'index.md', kind: 'image', from: '/docs/Logo.svg', to: base + 'public/new.webp' }
+	]);
+	assert.ok(selected.unresolvedLinks.some((l) => l.kind === 'link' && l.url === logo.url));
+	await fs.writeFile(path.join(cwd, 'docs/index.md'), home.replace('![Other](/docs/Logo.svg)', ''));
+	await assert.rejects(inspect(...args, '--write'), /stale/);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
 });
 
 test('website repair downloads reject mismatched trust, injected URLs, stale references and conflicts before writing', async (t) => {
@@ -1523,11 +1589,11 @@ test('website repair downloads reject mismatched trust, injected URLs, stale ref
 	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
 });
 
-test('website verification checks only selected pages and exact anchors before writing a mixed review', async (t) => {
+test('website verification checks selected pages, exact anchors and assets before writing a mixed review', async (t) => {
 	const { planReview } = await import('../scripts/import.mjs');
 	const { cwd, inspect } = await importFixture(t, {
 		'docs/index.md':
-			'# Manual\n\n[Install](old/install.md) [Start](/archive/a) [Other](/archive/b) [API](/api#open) [Read](/api#read) [Missing](/bad) [Other](/ignore)',
+			'# Manual\n\n[Install](old/install.md) [Start](/archive/a) [Other](/archive/b) [API](/api#open) [Read](/api#read) [Missing](/bad) [Other](/ignore) ![Demo](/demo.gif) [Download](/demo.gif)',
 		'docs/install.md': '# Install',
 		'docs/a.md': '# A',
 		'docs/b.md': '# B',
@@ -1535,6 +1601,7 @@ test('website verification checks only selected pages and exact anchors before w
 			import { appendFileSync } from 'node:fs';
 			globalThis.fetch = async (url,options)=>{
 				appendFileSync('requests',[url,options.redirect,options.credentials].join(' ')+'\\n');
+				if (url.pathname.endsWith('/demo.gif')) return new Response('GIF89a...', {headers:{'content-type':'image/gif'}});
 				return new Response('<title>API</title><a name="read"></a><h2 id="open"></h2><script id="bad"></script>',{headers:{'content-type':'text/html'}});
 			};
 		`
@@ -1546,7 +1613,7 @@ test('website verification checks only selected pages and exact anchors before w
 	const initial = await inspect('--website', base);
 	const local = initial.unresolvedLinks.find((l) => l.url === 'old/install.md');
 	const links = report.websites
-		.filter((l) => l.url.startsWith('/api'))
+		.filter((l) => l.url.startsWith('/api') || l.url === '/demo.gif')
 		.map((l) => ({ id: l.website.id }));
 	const edited = { id: report.websites.find((l) => l.url === '/bad').website.id, path: 'api#bad' };
 	links.push(edited);
@@ -1578,9 +1645,17 @@ test('website verification checks only selected pages and exact anchors before w
 	assert.equal(
 		offline.appliedRepairs.filter((r) => r.verified === false && r.setting === 'linkRepairs')
 			.length,
-		3
+		5
 	);
 	assert.equal(await exists(requests), false);
+	const imageId = report.websites.find((w) => w.kind === 'image').website.id;
+	const image = links.find((l) => l.id === imageId);
+	image.path = 'wrong.gif';
+	await save();
+	await assert.rejects(run('--verify-website', '--write'), /wrong.gif/);
+	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
+	delete image.path;
+	await save();
 	await assert.rejects(run('--verify-website', '--write'), /api#bad/);
 	assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
 	edited.path = 'api#read';
@@ -1588,15 +1663,85 @@ test('website verification checks only selected pages and exact anchors before w
 	const saved = await run('--verify-website', '--write');
 	assert.equal(
 		saved.appliedRepairs.filter((r) => r.verified && r.setting === 'linkRepairs').length,
-		3
+		5
 	);
+	assert.equal(saved.config.linkRepairs.find((r) => r.kind === 'image').to, base + 'demo.gif');
 	assert.equal(saved.config.linkRepairs.find((r) => r.from === '/bad').to, base + 'api#read');
 	assert.equal(
 		saved.config.linkRepairs.find((r) => r.from === 'old/install.md').to,
 		'/content/install'
 	);
 	assert.deepEqual(saved.config.urlPrefixes, { '/archive/': '/' });
-	assert.equal(await fs.readFile(requests, 'utf8'), (base + 'api manual omit\n').repeat(2));
+	assert.deepEqual(
+		(await fs.readFile(requests, 'utf8')).trim().split('\n').sort(),
+		['api', 'api', 'api', 'demo.gif', 'demo.gif', 'demo.gif', 'wrong.gif'].map(
+			(file) => base + file + ' manual omit'
+		)
+	);
+});
+
+test('website assets require the expected MIME type and file signature without reading the whole download', async (t) => {
+	const { verifyWebsite } = await import('../scripts/verify-api.mjs');
+	const base = 'https://docs.example.org/';
+	const samples = {
+		'logo.svg': [
+			'image/svg+xml; charset=utf-8',
+			'<?xml version="1.0"?>\n<!-- Logo --><svg viewBox="0 0 1 1"/>'
+		],
+		'demo.gif': ['image/gif', 'GIF89a'],
+		'screen.PNG': ['image/png', '\x89PNG\r\n\x1a\n'],
+		'photo.jpeg': ['image/jpeg', '\xff\xd8\xff'],
+		'cover.webp': ['image/webp', 'RIFF1234WEBP'],
+		'small.avif': ['image/avif', '1234ftypavif'],
+		'guide.pdf': ['application/pdf', '%PDF-1.6'],
+		'example.zip': ['application/zip', 'PK\x03\x04'],
+		'data.csv': ['text/csv', 'day,count\n'],
+		'data.json': ['application/json', '{"hello":1}'],
+		'video.mp4': ['video/mp4', '1234ftyp'],
+		'movie.webm': ['video/webm', '\x1a\x45\xdf\xa3'],
+		'sound.mp3': ['audio/mpeg', 'ID3'],
+		'voice.wav': ['audio/wav', 'RIFF1234WAVE'],
+		'recording.ogg': ['audio/ogg', 'OggS']
+	};
+	const invalid = {
+		'empty.png': ['image/png', ''],
+		'wrong.jpg': ['image/png', '\x89PNG\r\n\x1a\n'],
+		'fallback.svg': ['text/html', '<svg/>'],
+		'fake.svg': ['image/svg+xml', '<html><svg/></html>'],
+		'fake.gif': ['image/gif', '<html>Missing</html>'],
+		'fake.pdf': ['application/pdf', 'missing'],
+		'fake.zip': ['application/octet-stream', 'PK\x03\x04']
+	};
+	let cancelled = false;
+	t.mock.method(globalThis, 'fetch', async (url) => {
+		const name = url.href.slice(base.length);
+		if (name === 'redirect.gif') return globalThis.Response.redirect(base + 'redirect.gif.html');
+		if (name === 'large.gif') {
+			const body = new globalThis.ReadableStream({
+				start(controller) {
+					controller.enqueue(Buffer.from('GIF'));
+					controller.enqueue(Buffer.from('89a' + 'x'.repeat(5000)));
+				},
+				cancel() {
+					cancelled = true;
+				}
+			});
+			return new globalThis.Response(body, { headers: { 'content-type': 'image/gif' } });
+		}
+		const [type, content] = samples[name] ?? invalid[name] ?? ['text/html', 'Page'];
+		return new globalThis.Response(Buffer.from(content, 'latin1'), {
+			headers: { 'content-type': type }
+		});
+	});
+	const check = (names) =>
+		verifyWebsite(
+			names.map((path) => ({ to: base + path })),
+			base
+		);
+	await check([...Object.keys(samples), 'large.gif']);
+	assert.ok(cancelled);
+	const blocked = [...Object.keys(invalid), 'redirect.gif', 'demo.gif#frag'];
+	await assert.rejects(check(blocked), (e) => blocked.every((p) => e.message.includes(base + p)));
 });
 
 test('website verification bounds requests and rejects unsafe redirects and unsupported responses', async (t) => {

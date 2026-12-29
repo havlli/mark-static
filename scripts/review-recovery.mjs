@@ -80,7 +80,7 @@ export function reviewedWebsiteLinks(links, website, base) {
 				'Unknown, stale or duplicate website repair. Rebuild the review site and select links again.'
 			);
 		current.delete(id);
-		const to = websiteTarget(base, path ?? link.website.path);
+		const to = websiteTarget(base, path ?? link.website.path, link.website.asset);
 		if (!to) throw new Error('Invalid website repair path.');
 		return { id: link.id, to };
 	});

@@ -32,6 +32,15 @@ export function websitePath(path) {
 	return publicPath(name) && (fragment === undefined || /^[\w.:-]+$/.test(fragment));
 }
 
-export function websiteTarget(base, path) {
-	if (base && websitePath(path)) return base + path;
+// Image formats can change when a site optimizes its graphics. Keep other
+// downloads in the reviewed format, even when the path is edited offline.
+export function websiteAsset(path) {
+	if (/\.(?:avif|gif|jpe?g|png|svg|webp)$/i.test(path)) return 'image';
+	return /\.(pdf|zip|csv|json|mp4|webm|mp3|wav|ogg)$/i.exec(path)?.[1].toLowerCase();
+}
+
+export function websiteTarget(base, path, asset) {
+	if (!base || !websitePath(path)) return;
+	if (asset && (path.includes('#') || websiteAsset(path) !== asset)) return;
+	return base + path;
 }

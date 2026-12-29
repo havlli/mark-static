@@ -1,6 +1,6 @@
 import { hash } from 'node:crypto';
 import path from 'node:path';
-import { websitePath, websiteTarget } from '../src/lib/review-website.js';
+import { websiteAsset, websitePath, websiteTarget } from '../src/lib/review-website.js';
 import { generatedMarkers } from '../src/lib/markdown/metadata.js';
 import { isPublicPath, sourceOf } from './compile-docs.mjs';
 import { isLandingFile, stripOrderPrefix } from './generate-content.mjs';
@@ -242,12 +242,15 @@ function suggest(links, context) {
 // the review site's deployment base. Never send a query or a template value.
 function websiteChoice(items, id, base) {
 	const { kind, url, file, source, severity } = items[0];
-	if (kind !== 'link' || !isPublicPath(source)) return;
+	if ((kind !== 'link' && kind !== 'image') || !isPublicPath(source)) return;
 	const [raw, fragment] = url.split(/#(.*)/s);
 	const tail = url.replace(/^(?:\/|(?:\.\.?\/)+)/, '');
 	if (!websitePath(tail)) return;
 	const ext = path.posix.extname(file);
-	if (ext && !/^\.(?:mdx?|html?|txt|xml|rss|atom)$/i.test(ext)) return;
+	const asset = websiteAsset(file);
+	if (kind === 'image' && asset !== 'image') return;
+	if (asset && (fragment !== undefined || raw.endsWith('/'))) return;
+	if (!asset && ext && !/^\.(?:mdx?|html?|txt|xml|rss|atom)$/i.test(ext)) return;
 	let pathname = file + (raw.endsWith('/') ? '/' : '');
 	if (/\.mdx?$/i.test(file))
 		pathname = file.replace(/(^|\/)index\.mdx?$/i, '$1').replace(/\.mdx?$/i, '');
@@ -257,10 +260,11 @@ function websiteChoice(items, id, base) {
 	const proposed = outside ? '' : pathname + (fragment === undefined ? '' : '#' + fragment);
 	if (!outside && !websitePath(proposed)) return;
 	const scope = [id, severity, items.map((item) => item.label).sort(), proposed];
-	const to = websiteTarget(base, proposed);
+	const to = websiteTarget(base, proposed, asset);
 	return {
 		id: hash('sha256', JSON.stringify(scope)).slice(0, 20),
 		path: proposed,
+		...(asset && { asset }),
 		...(to && { to })
 	};
 }

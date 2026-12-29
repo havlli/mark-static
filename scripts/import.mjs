@@ -246,9 +246,13 @@ export async function planImport(
 				if (repair.setting !== 'linkRepairs' || !ids.has(repair.id)) continue;
 				repair.verified = !!checkWebsite;
 				repair.evidence = checkWebsite
-					? 'Checked website destination and any exact anchor'
+					? 'Checked website destination and applicable anchor or file format'
 					: 'Selected website destination (unverified)';
 			}
+			if (repairs.appliedRepairs.some((r) => r.kind === 'image' && ids.has(r.id)))
+				notes.add(
+					'Readers will load selected images from the trusted website. Keep the original site available.'
+				);
 		}
 		// An individual override may have resolved the last occurrence of a
 		// broader suggestion. Keep only choices that still apply and can be replayed.
@@ -372,7 +376,13 @@ export async function planReview({ root, content, repository }) {
 		options,
 		websites: plan.unresolvedLinks
 			.filter((link) => link.website)
-			.map(({ source, url, website, occurrences }) => ({ source, url, website, occurrences })),
+			.map(({ source, kind, url, website, occurrences }) => ({
+				source,
+				kind,
+				url,
+				website,
+				occurrences
+			})),
 		hint,
 		images,
 		examples,
