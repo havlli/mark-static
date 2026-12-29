@@ -8,6 +8,7 @@ import sanitizeHtml from 'sanitize-html';
 import GithubSlugger, { slug } from 'github-slugger';
 import { headingTitle, MarkdownTokenizer, parseMarkdown, splitHeading } from './metadata.js';
 import { docsBlock, escapeHtml, renderQuote } from './blocks.js';
+import { preserveComponentAnchors } from './component-anchors.js';
 import { apiDirective, apiMarkup, symbolicReference } from './api-links.js';
 
 export function isExternalUrl(url) {
@@ -596,7 +597,7 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 	const images = {};
 	const parser = createParser(extension, tokenizer.refs, api, literalTitles, escapedApis, images);
 	const html = await parser.parse(body, { tokenizer });
-	const document = parseDocument(sanitizeRenderedMarkdown(html));
+	const document = parseDocument(sanitizeRenderedMarkdown(preserveComponentAnchors(html)));
 	const anchors = new Set();
 	const elements = findAll(
 		({ attribs }) =>

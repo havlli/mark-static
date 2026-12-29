@@ -1757,6 +1757,39 @@ test('indexes sanitized HTML anchors, including tables, before resolving forward
 	assert.equal(edited.stats.rendered, 1);
 });
 
+test('links to component IDs in Markdown tables and static MDX across live edits', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Start\n\n[Field](api.md?mode=all#bodylimit) [Other](more.mdx#other)',
+		'api.md': [
+			'# API',
+			'',
+			'| Key | Description |',
+			'| --- | --- |',
+			'| <Reference id="BodyLimit">BodyLimit</Reference> | [See also](#BodyLimit) |'
+		].join('\n'),
+		'more.mdx': '# More\n\n<Bookmark id="other" />'
+	});
+	const compile = createDocsCompiler({ ...options, config: { staticMdx: true }, preview: true });
+	const original = await compile();
+	assert.deepEqual([...original.errors, ...original.warnings], []);
+	assert.match(original.html.get('/'), /href="\/manual\/content\/api\?mode=all#BodyLimit"/);
+	assert.match(original.html.get('/'), /href="\/manual\/content\/more#other"/);
+	assert.match(
+		original.html.get('/content/api'),
+		/<td><span id="BodyLimit">BodyLimit<\/span><\/td>/
+	);
+	assert.match(original.html.get('/content/api'), /href="#BodyLimit"/);
+	const api = path.join(options.rootDir, 'docs/api.md');
+	await fs.writeFile(api, '# API\n\n<Reference id={value}>BodyLimit</Reference>');
+	const changed = await compile([api]);
+	assert.equal(changed.errors.length, 1);
+	assert.equal(changed.unresolved.get('/').issues[0].url, 'api.md?mode=all#bodylimit');
+	await fs.writeFile(api, '# API\n\n<Field id="bodylimit">BodyLimit</Field>');
+	const restored = await compile([api]);
+	assert.deepEqual(restored.errors, []);
+	assert.match(restored.html.get('/'), /href="\/manual\/content\/api\?mode=all#bodylimit"/);
+});
+
 test('keeps one destination for adjacent explicit anchors and headings in either order', async (t) => {
 	const options = await fixture(t, {
 		'index.md': [

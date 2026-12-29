@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { parseDocument } from 'htmlparser2';
 import { parseMarkdown } from '../src/lib/markdown/metadata.js';
 import { renderMarkdownContent } from '../src/lib/markdown/render-content.js';
 
@@ -278,6 +279,58 @@ test('does not turn code, escaped syntax or malformed heading IDs into controls 
 	assert.match(html, /<code>\{#sample\}<\/code>/);
 	assert.match(html, /Escaped \{#sample\}/);
 	assert.doesNotMatch(html, /id="sample"|<img|<script|href="javascript:| onclick="/);
+});
+
+test('preserves literal component bookmarks and formatted children without copying props', async () => {
+	const html = await renderMarkdownContent(
+		[
+			'<Reference className="card" id = \'Net.v1:大小\' onClick="run()">**Size** [Help](#more)</Reference>',
+			'<Anchor id="more" />',
+			'<Outer id="outer"><Inner id="inner">Nested</Inner></Outer>',
+			'<Badge id="note">Note <script>run()</script><img src="pic.png" onerror="run()"></Badge>'
+		].join('\n\n'),
+		testPage
+	);
+	assert.equal(parseDocument(html).children[0].children[0].attribs.id, 'Net.v1:大小');
+	assert.match(html, /<strong>Size<\/strong> <a href="#more">Help<\/a><\/span>/);
+	assert.match(html, /<span id="more"><\/span>/);
+	assert.match(html, /<span id="outer"><span id="inner">Nested<\/span><\/span>/);
+	assert.match(html, /<span id="note">Note <img src="\/content\/Guides\/Intro\/pic.png"/);
+	assert.doesNotMatch(html, /className|onClick|onerror|run\(\)|<script|<Reference|<Badge/i);
+});
+
+test('ignores dynamic, ambiguous and example component IDs without claiming real anchors', async () => {
+	const html = await renderMarkdownContent(
+		[
+			'<Reference id={compute()}>Expression</Reference>',
+			'<Reference id="spread" {...props}>Spread</Reference>',
+			'<Reference id="first" id="second">Conflicting</Reference>',
+			'<Reference id="bad%id">Unsafe</Reference>',
+			'<Reference id="two words">Invalid</Reference>',
+			'<Reference id="ambiguous">One</Reference> <Field id="ambiguous">Two</Field>',
+			'<Reference id="real">Component</Reference>',
+			'## Real',
+			'<Reference id="named">Name</Reference> <a name="named"></a>',
+			'<reference id="lower">Unknown HTML</reference>',
+			'<Script id="script">notVisible()</Script>',
+			'<Input id="input" />',
+			'<pre><Reference id="pre">Example</Reference></pre>',
+			'<code><Reference id="code">Example</Reference></code>',
+			'<!-- <Reference id="comment">Comment</Reference> -->',
+			'`<Reference id="literal">Literal</Reference>`',
+			'~~~mdx\n<Reference id="fenced">Fenced</Reference>\n~~~',
+			'<Reference id="unclosed">Incomplete'
+		].join('\n\n'),
+		testPage
+	);
+	assert.deepEqual(
+		[...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]),
+		['real']
+	);
+	assert.match(html, /<h2 id="real">Real<\/h2>/);
+	assert.match(html, /<a name="named">/);
+	assert.match(html, /One Two/);
+	assert.doesNotMatch(html, /notVisible/);
 });
 
 test('heading attributes cannot inject markup, swallow templates or alter literal examples', async () => {
