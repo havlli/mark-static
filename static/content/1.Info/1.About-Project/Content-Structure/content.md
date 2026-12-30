@@ -24,6 +24,14 @@ export default {
 
 Add `useFirstPage: true` to the homepage settings to open the article directly when there is no landing file. To write your own homepage, add an `index.md`. The preview picks up changes as you edit.
 
+### Links to an imported homepage
+
+Some manuals mark an article such as `intro.md` as the original homepage with `slug: /`. The article keeps a URL based on its file or folder name. If mark-static generates an overview, links to sections on the old homepage can still reach that article.
+
+For example, with `## Limits` in `intro.md`, both `[Limits](/#limits)` and `[Limits](../#limits)` in `api/options.md` open `/content/intro#limits`. Queries and the deployment path are preserved. A link to `/` opens the overview.
+
+This fallback requires one published `slug: /` declaration and a matching fragment in the default edition. It leaves ambiguous or missing targets for review. An authored homepage, a custom homepage or an article displayed directly at the root keeps its own links.
+
 ## Direct Markdown Pages
 
 For simple pages, drop `.md` files directly into the content tree:
@@ -49,6 +57,20 @@ This produces routes like:
 Set `staticMdx: true` at the top level of `markstatic.config.js` to include `.mdx` pages. These pages use the Markdown renderer, frontmatter, draft filtering, link checks and search. The renderer never executes JavaScript expressions or loads JSX components. A trusted plugin can convert shared components to Markdown before rendering.
 
 Give `guide.md` and `guide.mdx` distinct slugs if you publish both.
+
+Both Markdown and static MDX preserve unique, literal IDs on capitalized components. For example, a link to `options.md#size` can target the first cell in this table.
+
+```mdx
+import Reference from '@site/components/reference';
+
+| Key                                   | Description          |
+| ------------------------------------- | -------------------- |
+| <Reference id="size">Size</Reference> | Maximum request size |
+```
+
+The renderer outputs `<span id="size">Size</span>` and keeps the label's formatting. A self-closing component such as `<Bookmark id="limits" />` creates an empty span. Other props are discarded. A leading default import is hidden when every recognized use of that component becomes a static anchor.
+
+Use a quoted ID containing letters, numbers, combining marks, dots, underscores, colons or hyphens. Expressions, spread props, code samples and duplicate component IDs cannot create bookmarks. Existing HTML anchors and headings keep their IDs.
 
 ## Folder Landing Pages
 

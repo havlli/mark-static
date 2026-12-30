@@ -490,6 +490,10 @@ The starting page favors getting started guides, quick starts and introductions.
 
 Set `staticMdx: true` in the site config to include `.mdx` files as Markdown. Folder landings prefer the `.md` names above, followed by their `.mdx` equivalents. The renderer never imports components or evaluates JavaScript expressions. Use a trusted Markdown plugin to turn project-specific JSX into static content. Give sibling pages distinct slugs if they share a filename stem.
 
+Markdown and static MDX can keep component bookmarks such as `<Reference id="size">Size</Reference>`. A unique, quoted ID becomes a plain span around the label. Dynamic props, duplicate IDs and code examples cannot supply a new bookmark. See [static component anchors](static/content/1.Info/1.About-Project/Content-Structure/content.md#static-mdx-pages).
+
+When a generated overview replaces an imported homepage, a single published article with `slug: /` in the default edition can supply its fragments. For example, `../#limits` from `api/options.md` can open `/content/intro#limits` when `intro.md` declares that slug and contains the heading. A link to `/` still opens the overview.
+
 Use ordinary relative Markdown links and keep images next to your pages:
 
 ```md
