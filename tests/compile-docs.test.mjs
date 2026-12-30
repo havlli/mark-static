@@ -5060,6 +5060,103 @@ test('repository snippets restrict filenames, drafts, cycles, traversal and syml
 	}
 });
 
+test('discovered roots follow valid sections, ambiguity, local overrides and cache changes', async (t) => {
+	const code = (line) => '# --8<-- [start:demo]\n' + line + '\n# --8<-- [end:demo]';
+	const options = await fixture(t, {
+		'index.md': '# Index\n\n~~~python\n--8<-- "python/test.py:demo"\n~~~',
+		'other.md': '# Unrelated',
+		'src/python/test.py': code('first'),
+		'../snippets/python/test.py': code('wrong').replace('start:demo', 'start:other')
+	});
+	const root = options.rootDir;
+	const source = path.join(root, 'docs');
+	const input = path.join(source, 'src/python/test.py');
+	const conflict = path.join(root, 'snippets/python/test.py');
+	const watched = new Set();
+	options.autoRepair = { projectRoot: root, source };
+	options.watchImage = (file) => watched.add(file);
+	const compile = createDocsCompiler(options);
+	const first = await compile();
+	assert.deepEqual(first.repairs.includeRoots, { python: 'src/python' });
+	assert.match(first.html.get('/'), /first/);
+	assert.match(first.manifest.pages[0].searchText, /first/);
+	assert.deepEqual([...first.companionFiles], [input]);
+	assert.ok(watched.has(input) && watched.has(conflict));
+	assert.deepEqual((await compile()).stats, { parsed: 0, rendered: 0 });
+	await fs.writeFile(input, code('changed'));
+	assert.match((await compile([input])).html.get('/'), /changed/);
+	await fs.writeFile(conflict, code('second'));
+	const ambiguous = await compile([conflict]);
+	assert.equal(ambiguous.repairs.includeRoots, undefined);
+	assert.match(ambiguous.warnings.join('\n'), /multiple snippet directories match python/);
+	assert.doesNotMatch(ambiguous.html.get('/'), /changed|second/);
+	assert.equal(ambiguous.contentIssues[0].kind, 'unavailable-include');
+	await fs.rm(input);
+	assert.match((await compile([input])).html.get('/'), /second/);
+	const local = path.join(source, 'python/test.py');
+	await fs.mkdir(path.dirname(local));
+	await fs.writeFile(local, code('local'));
+	const overridden = await compile([local]);
+	assert.equal(overridden.repairs.includeRoots, undefined);
+	assert.match(overridden.html.get('/'), /local/);
+	assert.deepEqual(overridden.html, (await compileDocs(options)).html);
+});
+
+test('a detached guide discovers only its own examples, and explicit roots take precedence', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n--8<-- "python/start.py:1:1"',
+		'src/python/start.py': 'local',
+		'../snippets/python/start.py': 'outside'
+	});
+	const detected = await compileDocs({ ...options, autoRepair: {} });
+	assert.deepEqual(detected.repairs.includeRoots, { python: 'src/python' });
+	assert.match(detected.html.get('/'), /local/);
+	assert.doesNotMatch(detected.html.get('/'), /outside/);
+	const explicit = await compileDocs({
+		...options,
+		config: { includeRoots: { python: '../snippets/python' } }
+	});
+	assert.match(explicit.html.get('/'), /outside/);
+	assert.match((await compileDocs(options)).html.get('/'), /Include unavailable/);
+});
+
+test('one discovered directory must satisfy all live PyMdown requests without crossing trust boundaries', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n--8<-- "python/demo.py:demo"\n\n--8<-- "rust/main.rs"',
+		'other.md': '# More\n\n--8<-- "python/other.py"',
+		'src/python/demo.py': '# --8<-- [start:demo]\nprivate\n# --8<-- [end:demo]',
+		'../snippets/python/other.py': 'private',
+		'../src/rust/main.rs': 'private',
+		'../examples/rust/.git': 'gitdir: ../nested',
+		'../examples/rust/main.rs': 'private',
+		'../secret/rust/main.rs': 'private'
+	});
+	const root = options.rootDir;
+	const source = path.join(root, 'docs');
+	options.autoRepair = { source, projectRoot: root };
+	await fs.symlink(path.join(root, 'secret'), path.join(source, 'snippets'), 'junction');
+	async function blocked() {
+		const result = await compileDocs(options);
+		assert.equal(result.repairs.includeRoots, undefined);
+		assert.deepEqual(result.errors, []);
+		assert.equal(result.companionFiles.size, 0);
+		assert.doesNotMatch([...result.html.values()].join(''), /private/);
+	}
+	await blocked();
+	const dir = path.join(source, 'src/python');
+	await fs.writeFile(path.join(dir, 'other.py'), 'second');
+	for (const text of [
+		'private',
+		'# --8<-- [start:demo]\nprivate',
+		'# --8<-- [start:demo]\n# --8<-- [end:demo]',
+		'# --8<-- [start:demo]\nprivate\0\n# --8<-- [end:demo]',
+		'# --8<-- [start:demo]\nprivate\n# --8<-- [end:demo]\n'.repeat(2)
+	]) {
+		await fs.writeFile(path.join(dir, 'demo.py'), text);
+		await blocked();
+	}
+});
+
 test('PyMdown snippets include Markdown, sections and ordered ranges across nested examples', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '# Home\n\n[Setup](guide/tutorial.md#setup)',

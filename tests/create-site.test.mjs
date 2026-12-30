@@ -157,6 +157,7 @@ test('published package contains the scaffold CLI template payload', async () =>
 	assert.equal(files.has('src/lib/review-website.js'), true);
 	assert.equal(files.has('scripts/automatic-repairs.mjs'), true);
 	assert.equal(files.has('scripts/sibling-docs.mjs'), true);
+	assert.equal(files.has('scripts/snippet-roots.mjs'), true);
 	assert.equal(files.has('scripts/link-suggestions.mjs'), true);
 	assert.equal(files.has('scripts/import-repairs.mjs'), true);
 	assert.equal(files.has('scripts/url-prefixes.mjs'), true);
@@ -985,6 +986,51 @@ test('nested MkDocs recovers declared snippets without a GitHub origin and respe
 	assert.equal(detached.repositoryRecovery.examples, 1);
 	assert.deepEqual([...detached.errors, ...detached.warnings], []);
 	await run('check');
+});
+
+test('a nested guide discovers PyMdown sources, persists the mapping and exports just its inputs', async (t) => {
+	const home = [
+		'# Guide',
+		'=== "Python"\n\n    ~~~python\n    --8<-- "python/guide/start.py:example"\n    ~~~',
+		'--8<--\npython/guide/other.py:2:2\n--8<--',
+		'~~~md\n--8<-- "python/ignored.py"\n~~~',
+		';--8<-- "python/ignored.py"'
+	].join('\n\n');
+	const { cwd, run, inspect } = await importFixture(t, {
+		'copy/index.md': home,
+		'upstream/.git/config': '',
+		'upstream/docs/source/guide/index.md': home,
+		'upstream/docs/source/guide/draft.md': '---\ndraft: true\n---\n--8<-- "rust/private.rs"',
+		'upstream/docs/source/src/python/guide/start.py':
+			'hidden\n# --8<-- [start:example]\nprint("<script>")\n# --8<-- [end:example]',
+		'upstream/docs/source/src/python/guide/other.py': 'unused\nsecond',
+		'upstream/docs/source/src/python/ignored.py': 'private',
+		'upstream/docs/source/src/rust/private.rs': 'private',
+		'upstream/docs/source/snippets/python/guide/start.py': 'no matching section'
+	});
+	const args = ['copy', '--repository', 'upstream', '--repository-path', 'docs/source/guide'];
+	const local = await inspect('upstream/docs/source/guide');
+	assert.deepEqual(local.config.includeRoots, { python: '../src/python' });
+	assert.deepEqual(local.contentIssues, []);
+	assert.equal(local.repositoryRecovery.examples, 2);
+	assert.equal((await inspect('copy')).config.includeRoots, undefined);
+	await assert.rejects(
+		run('check', 'upstream/docs/source/guide', '--no-config'),
+		/missing or unsafe include/
+	);
+	assert.match((await run('check', ...args)).stdout, /includeRoots .*src\/python/);
+	await run('export', ...args, '--out-dir', 'portable');
+	const saved = await inspect(...args, '--write');
+	assert.deepEqual(saved.config.includeRoots, { python: '../upstream/docs/source/src/python' });
+	assert.deepEqual([...saved.errors, ...saved.warnings], []);
+	await run('check');
+	const portable = path.join(cwd, 'portable');
+	const files = await fs.readdir(portable, { recursive: true });
+	assert.equal(files.filter((file) => file.endsWith('.py')).length, 2);
+	assert.ok(files.includes(path.join('includes', '0', 'guide', 'start.py')));
+	await fs.rename(path.join(cwd, 'upstream'), path.join(cwd, 'gone'));
+	await runCli(['check'], { cwd: portable });
+	assert.equal(await fs.readFile(path.join(cwd, 'copy/index.md'), 'utf8'), home);
 });
 
 test('a VuePress manual reuses only referenced sibling examples and raster images in standalone exports', async (t) => {

@@ -221,7 +221,12 @@ async function copySite(targetDir, project, config) {
 		external,
 		{
 			autoRepair: project.autoRepair,
-			onRepairs({ imageRoot, ...portable }) {
+			onRepairs({ imageRoot, includeRoots, ...portable }) {
+				for (const dir of Object.values(includeRoots ?? {})) {
+					const root = path.resolve(project.content, dir);
+					if (targetDir.startsWith(root + path.sep))
+						throw new Error('Choose an output directory outside the discovered snippet directory.');
+				}
 				// Freeze the working links and titles. Images move into the export.
 				if (imageRoot && targetDir.startsWith(path.resolve(project.content, imageRoot) + path.sep))
 					throw new Error('Choose an output directory outside the image directory.');

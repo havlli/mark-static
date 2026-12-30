@@ -158,6 +158,7 @@ export function fileIncludes(context, source, body) {
 	const warnings = new Set();
 	const errors = new Set();
 	const missingRoots = new Map();
+	const snippetRequests = [];
 	// Metadata extraction and HTML rendering must see the same inputs.
 	const inputs = new Map();
 	function definition(line) {
@@ -182,6 +183,7 @@ export function fileIncludes(context, source, body) {
 		return { file: candidates[0] ?? slug, root: true, raw: match[0], problem };
 	}
 	function extension(onUnavailable, onReference, api, onFencedApi) {
+		if (onUnavailable) snippetRequests.length = 0;
 		const stack = [source];
 		const snapshots = context.generatedDocs?.[source]?.apiReferences;
 		let inSnapshot = false;
@@ -228,6 +230,21 @@ export function fileIncludes(context, source, body) {
 					relative = name.slice(key.length + 1);
 				}
 			}
+			// Only the rendered page can nominate an example directory. Also
+			// remember incompatible directives that a prefix would capture.
+			if (onUnavailable && name.includes('/') && !name.startsWith('../')) {
+				snippetRequests.push({
+					name,
+					selector,
+					mount: prefix && dir,
+					eligible:
+						spec.pymdown &&
+						example &&
+						selector !== '' &&
+						isPublicPath(file) &&
+						!/[?#%\p{Cc}\p{Bidi_Control}]/u.test(file)
+				});
+			}
 			// A conventional MkDocs checkout addresses docs/ or content/ from
 			// mkdocs.yml. Never shadow a directory, configured mount or symlink.
 			const base = spec.pymdown && !prefix && /^(docs|content)\//.exec(name)?.[1];
@@ -268,7 +285,7 @@ export function fileIncludes(context, source, body) {
 			files.set(identity, { absolute, prefix, relative, repositoryFile });
 			let input = inputs.get(absolute);
 			if (!input) {
-				const stat = publicEntry(dir, relative, { stayInCheckout: prefix === '@snippets' });
+				const stat = publicEntry(dir, relative, { stayInCheckout: !!prefix });
 				if (
 					!stat?.isFile() ||
 					(repositoryFile &&
@@ -417,6 +434,7 @@ export function fileIncludes(context, source, body) {
 		warnings,
 		errors,
 		missingRoots,
+		snippetRequests,
 		apiSymbols,
 		apiLimits: python.limits,
 		repositoryRoot: repositoryIncludes?.root

@@ -6,6 +6,7 @@ import { slug } from 'github-slugger';
 import { isExternalUrl, prepareMarkdown } from '../src/lib/markdown/render-content.js';
 import { createContentManifest, isLandingFile, stripOrderPrefix } from './generate-content.mjs';
 import { planRedirects } from './redirects.mjs';
+import { snippetRoots } from './snippet-roots.mjs';
 import { mappedPage, matchPrefixes, prefixPath, urlPrefixes } from './url-prefixes.mjs';
 import {
 	absent,
@@ -1265,7 +1266,7 @@ export function createDocsCompiler(options) {
 	};
 }
 
-export async function compileDocs(options, cache) {
+export async function compileDocs(options, cache = createCache()) {
 	const stats = { parsed: 0, rendered: 0 };
 	const routeDirectories = new Map();
 	const documentsByRoute = new Map();
@@ -1289,10 +1290,29 @@ export async function compileDocs(options, cache) {
 		cache,
 		stats
 	});
-	if (cache) cache.rendered = prepared;
+	cache.rendered = prepared;
 	const contentRoot = path.resolve(options.rootDir, options.contentDir);
-	// Parse Markdown and run plugins once. A repair can change link resolution,
-	// so only render HTML and update the live cache after the last decision.
+	const project = options.snippetProject || options.autoRepair;
+	if (project && !options.snippetsResolved) {
+		const configured = options.config?.includeRoots ?? {};
+		const { roots, conflicts, changed } = snippetRoots(
+			contentRoot,
+			project,
+			prepared,
+			configured,
+			options.watchImage
+		);
+		options = { ...options, snippetConflicts: conflicts, snippetsResolved: true };
+		if (Object.keys(roots).length) {
+			options.snippetRoots = roots;
+			options.config = { ...options.config, includeRoots: { ...configured, ...roots } };
+		}
+		if (changed.size) {
+			for (const source of changed) cache.documents.delete(path.join(contentRoot, source));
+			return compileDocs(options, cache);
+		}
+	}
+	// Only render HTML and update the live cache after link repairs settle.
 	const resolve = (settings) =>
 		resolvePages(settings, {
 			manifest,
@@ -1334,7 +1354,9 @@ export async function compileDocs(options, cache) {
 
 		html.set(route, result.html);
 	}
-	return { ...compiled, html };
+	if (options.snippetRoots && compiled.repairs)
+		compiled.repairs.includeRoots = options.snippetRoots;
+	return { ...compiled, html, snippetRoots: options.snippetRoots };
 }
 
 function resolvePages(
@@ -1572,8 +1594,21 @@ function resolvePages(
 			'API directive inside an unclosed code fence',
 			'Check the closing fence before this directive.'
 		);
-		for (const [file, occurrences] of result.unavailable)
+		for (const [file, occurrences] of result.unavailable) {
 			record(source, 'unavailable-include', file, occurrences);
+			const prefix = file.split('/', 1)[0];
+			if (options.snippetConflicts?.has(prefix))
+				report(
+					'linkWarning',
+					'include',
+					source +
+						': multiple snippet directories match ' +
+						prefix +
+						'. Choose the intended directory in includeRoots.',
+					source,
+					prefix
+				);
+		}
 		if (result.includes) {
 			for (const [prefix, paths] of result.includes.missingRoots) {
 				if (!missingRoots.has(prefix)) missingRoots.set(prefix, new Set());
@@ -1779,6 +1814,8 @@ export function repairReport(repairs) {
 		if (count) parts.push(count + ' ' + label + (count === 1 ? '' : 's'));
 	}
 	if (repairs.imageRoot) parts.push('imageRoot ' + repairs.imageRoot);
+	if (repairs.includeRoots)
+		parts.push('includeRoots ' + Object.values(repairs.includeRoots).join(', '));
 	return parts.length
 		? 'Automatic repairs · ' +
 				parts.join(' · ') +

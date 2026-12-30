@@ -116,6 +116,7 @@ export async function planImport(
 	const hosted = new Set();
 	const options = {
 		siblings: siblingDocuments(detected),
+		snippetProject: detected,
 		rootDir: root,
 		contentDir: content,
 		config,
@@ -132,6 +133,8 @@ export async function planImport(
 			}
 		}
 	});
+	if (compiled.snippetRoots)
+		config.includeRoots = { ...config.includeRoots, ...compiled.snippetRoots };
 	const mdxFiles = compiled.stats.mdxFiles ?? 0;
 	if (staticMdx) recovery?.mdx(compiled);
 	if (config.repositoryIncludes) {

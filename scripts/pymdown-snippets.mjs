@@ -43,21 +43,28 @@ export function readSnippets(src) {
 	return { raw: src.slice(0, line.length + 1 + end.index + end[0].length), entries };
 }
 
-export function selectSnippet(text, selector) {
+export function selectSnippet(text, selector, requirePair = false) {
 	let lines = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
 	if (selector && /^[a-z][\w-]*$/i.test(selector)) {
 		const selected = [];
 		let found = false;
+		let closed = false;
 		for (const line of lines) {
 			const match = section.exec(line);
 			if (!match) {
-				if (found) selected.push(line);
+				if (found && !closed) selected.push(line);
 			} else if (match[2] === selector) {
-				if (match[1].toLowerCase() === 'end') break;
-				found = true;
+				if (match[1].toLowerCase() === 'end') {
+					if (!requirePair) break;
+					if (!found || closed) return;
+					closed = true;
+				} else {
+					if (requirePair && found) return;
+					found = true;
+				}
 			}
 		}
-		if (!found) return;
+		if (!found || (requirePair && !closed)) return;
 		return selected.join('\n');
 	}
 	if (selector) {
