@@ -2959,6 +2959,27 @@ test('filename recovery tracks case-only renames and draft changes in preview', 
 	assert.deepEqual((await compile([after])).html, (await compileDocs(options)).html);
 });
 
+test('a single watch event after a case-only directory rename drops the old spelling', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Start\n\n[Guide](guides/topic.md) ![Logo](guides/logo.png)',
+		'Guides/Topic.md': '# Guide',
+		'Guides/Logo.png': 'logo'
+	});
+	const compile = createDocsCompiler({ ...options, preview: true });
+	const before = path.join(options.rootDir, 'docs/Guides');
+	const after = path.join(options.rootDir, 'docs/GUIDES');
+	assert.deepEqual((await compile()).errors, []);
+	await fs.rename(before, after);
+	await fs.writeFile(path.join(after, 'Topic.md'), '# Updated');
+	const result = await compile([after]);
+	assert.deepEqual(result.errors, []);
+	assert.deepEqual(result.assets, (await compileDocs(options)).assets);
+	await fs.rename(after, before);
+	const restored = await compile([path.join(before, 'Topic.md')]);
+	assert.deepEqual(restored.html, (await compileDocs(options)).html);
+	assert.deepEqual(restored.errors, []);
+});
+
 test('matches case variants of complete clean paths only when unambiguous', async (t) => {
 	const options = await fixture(t, {
 		'index.md': [

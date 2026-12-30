@@ -199,26 +199,29 @@ function glossaryLink(terms, label) {
 	if (matches.size === 1) return matches.values().next().value;
 }
 
+function filenameKey(name) {
+	return name.normalize('NFC').toLowerCase();
+}
+
 // Use the directory entries already read for this manifest. A successful
 // stat("scripts.md") does not tell us whether the name is actually Scripts.md.
 // Include unpublished files and symlinks in conflicts, never as new pages.
 function indexFilenames(root, directories) {
 	const folded = new Map();
 	const exact = new Set();
-	const key = (name) => name.normalize('NFC').toLowerCase();
 	for (const [directory, entries] of directories) {
 		const prefix = path.relative(root, directory).split(path.sep).join('/');
 		for (const entry of entries) {
 			if (!/\.mdx?$/i.test(entry.name) && !websiteAsset(entry.name)) continue;
 			const name = prefix ? prefix + '/' + entry.name : entry.name;
-			const id = key(name);
+			const id = filenameKey(name);
 			if (entry.isFile()) exact.add(name);
 			folded.set(id, entry.isFile() && !folded.has(id) ? name : null);
 		}
 	}
 	return (name) => {
 		if (exact.has(name)) return name;
-		const actual = folded.get(key(name));
+		const actual = folded.get(filenameKey(name));
 		if (!actual) return actual;
 		// A symlink or non-directory in the requested path must not be bypassed
 		// by changing the case of one of its parent directories.
@@ -1230,6 +1233,33 @@ function createCache() {
 	return { documents: new Map(), directories: new Map(), rendered: new Map() };
 }
 
+// Some watchers report just the new path, sometimes a file inside a renamed
+// directory. Refresh the nearest known parent and discard the previous spelling
+// before its cached descendants can compete with the new files.
+function changedPaths(cache, changed) {
+	const paths = new Set(changed);
+	const parents = new Map();
+	for (const file of changed) {
+		if (cache.documents.has(file) || cache.directories.has(file)) continue;
+		let child = file;
+		let parent = path.dirname(child);
+		while (child !== parent && !cache.directories.has(parent)) {
+			child = parent;
+			parent = path.dirname(child);
+		}
+		if (!cache.directories.has(parent)) continue;
+		paths.add(child);
+		if (!parents.has(parent)) parents.set(parent, new Set());
+		parents.get(parent).add(filenameKey(path.basename(child)));
+	}
+	for (const [parent, names] of parents) {
+		for (const entry of cache.directories.get(parent)) {
+			if (names.has(filenameKey(entry.name))) paths.add(path.join(parent, entry.name));
+		}
+	}
+	return paths;
+}
+
 // An export includes draft sources and their assets, even if a draft has a
 // conflicting slug. Keep them out of the public routes and validation graph.
 export async function collectContentFiles(
@@ -1340,8 +1370,9 @@ export function createDocsCompiler(options) {
 	let cache;
 	return async function compile(changed = []) {
 		cache ??= createCache();
-		for (const file of changed) invalidate(cache, file);
-		for (const file of changed) cache.directories.delete(path.dirname(file));
+		const paths = changedPaths(cache, changed);
+		for (const file of paths) invalidate(cache, file);
+		for (const file of paths) cache.directories.delete(path.dirname(file));
 		try {
 			return await compileDocs(options, cache);
 		} catch (error) {
