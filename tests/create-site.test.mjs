@@ -1486,6 +1486,11 @@ test('prefix proposals never turn a command reference into a self-link or repeat
 	const self = await inspect();
 	assert.equal(prefix(self), undefined);
 	assert.match(self.unresolvedLinks.find((link) => link.source === 'a.md').action, /this article/);
+	const repeated = self.unresolvedLinks.find(
+		(link) => link.source === 'index.md' && link.url === '/commands/a.md'
+	);
+	assert.equal(repeated.suggestion, undefined);
+	assert.match(repeated.action, /Another article.*a\.md/);
 	await write('a.md', '# A\n\n[Section](/commands/a.md#details)\n\n## Details');
 	assert.ok(prefix(await inspect()));
 	await write('index.md', home + ' and [tutorial](a.md)');

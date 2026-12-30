@@ -204,24 +204,27 @@ function pageChoice(links, names, pages) {
 	if (named === null || (named && title && title !== named)) return;
 	const page = named ?? title;
 	if (!page) return;
-	if (sourceOf(page) === source && !hash)
+	const destination = sourceOf(page);
+	if (destination === source && !hash)
 		return {
+			destination,
 			action:
 				'The matching page is this article. Check for a separate manual or supply the intended section.'
 		};
-	if (sourceOf(page) === source) return;
+	if (destination === source) return;
 	if (links.some((item) => repeatsDestination(item, page.route, hash)))
 		return {
+			destination,
 			action:
 				'A nearby link already goes to ' +
-				sourceOf(page) +
+				destination +
 				'. Check whether this link belongs to a separate manual.'
 		};
 	if (!named && /\d/.test(name)) return;
 	// Never silently drop a fragment to make a moved page fit.
-	if (hash && !pages.get(sourceOf(page)).anchors.has(hash)) return;
+	if (hash && !pages.get(destination).anchors.has(hash)) return;
 	return {
-		destination: sourceOf(page),
+		destination,
 		to: page.route + (hash ? '#' + encodeURIComponent(hash) : ''),
 		evidence: named
 			? 'Unique page name or title in this edition'
@@ -320,6 +323,7 @@ export function individualLinks(content, compiled, anchors, website) {
 		JSON.stringify([source, kind, url, target])
 	);
 	const links = [];
+	const conflicts = new Set();
 	for (const [key, items] of grouped) {
 		const { source, url, kind, severity, label, target } = items[0];
 		const id = hash('sha256', key).slice(0, 12);
@@ -347,8 +351,10 @@ export function individualLinks(content, compiled, anchors, website) {
 			link.action =
 				'Check the destination in the sibling documentation. Confirm the repository URL, page and section before linking.';
 		const choice = !link.action && suggest(items, context);
-		if (choice?.action) link.action = choice.action;
-		else if (choice) {
+		if (choice?.action) {
+			link.action = choice.action;
+			if (url.startsWith('/')) conflicts.add(JSON.stringify([url, choice.destination]));
+		} else if (choice) {
 			// Bind replay to the reviewed destination and its scope. Neither the
 			// deployment base nor the order of unrelated articles affects an ID.
 			const scope = [
@@ -369,6 +375,18 @@ export function individualLinks(content, compiled, anchors, website) {
 			if (candidate) link.website = candidate;
 		}
 		links.push(link);
+	}
+	// A site-relative URL names the same resource in other articles. A
+	// different edition, query or fragment can still have a valid target.
+	for (const link of links) {
+		if (link.kind !== 'link' || !link.suggestion) continue;
+		const { destination } = link.suggestion;
+		if (!conflicts.has(JSON.stringify([link.url, destination]))) continue;
+		delete link.suggestion;
+		link.action =
+			'Another article uses this URL in a way that conflicts with ' +
+			destination +
+			'. Check the intended manual.';
 	}
 	return links.sort(
 		(a, b) => a.severity.localeCompare(b.severity) || b.occurrences - a.occurrences
