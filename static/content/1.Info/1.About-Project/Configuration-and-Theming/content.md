@@ -182,6 +182,12 @@ The sidebar highlights the current page. When the top level contains only two or
 
 The outline highlights the section you are reading. On smaller screens, open the menu above the article to jump to a heading. The indicator respects your device's reduced motion setting.
 
+To share this section, hover over its heading or use Tab to reveal the link. On touchscreens the link is always visible. Activate it to jump to the section and copy its full URL. If your browser blocks clipboard access, copy the URL from the address bar.
+
+Use **Copy code** on a code block to copy the example with its indentation. In a code group, switch to the tab you want first. If your browser blocks copying, the button selects the example so you can copy it manually.
+
+At the end of an article, **Previous** and **Next** follow the sidebar order for the current language and version. The links include authored homepages and skip generated overviews and drafts.
+
 Try `npx mark-static dev --theme forest --background grid` to override the configured choices for one run. Set `theme.skeleton` to an installed Skeleton palette such as `wintry` or `pine`.
 
 ## Custom Theme Overrides

@@ -1128,6 +1128,12 @@ Generated sites use the [demo's reading layout](https://havlli.github.io/mark-st
 
 The sidebar highlights the current page. If the top level contains only two or three folders without landing pages, readers can switch sections with the arrow keys. Other structures show a single chapter list. The outline follows the current heading and folds into a menu on smaller screens.
 
+- Use **Copy code** on a code block to copy the example with its indentation. Each tab has its own button. If clipboard access is blocked, the button selects the code for manual copying.
+- Hover over a heading or use Tab to reveal its link. Touch users see it beside the heading. Activating the link opens the section and copies its full URL, including any deployment path and the heading's canonical ID.
+- Use **Previous** and **Next** below an article to follow sidebar order within the current language and version. Authored homepages participate. Generated overviews and drafts stay out of the sequence.
+
+Heading links and article navigation work without JavaScript. Automatic copying needs JavaScript and clipboard access, normally available on HTTPS and localhost.
+
 For managed sites, put CSS in `theme/custom.css`. Standalone sites define tokens in `src/theme.css` and override them in `src/custom-theme.css`. A migrated project loads both custom files, with `theme/custom.css` last.
 
 Set these CSS variables on `body`. Use `.dark body` for dark mode.

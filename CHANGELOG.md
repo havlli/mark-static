@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- Copy code from individual examples and code groups. If clipboard access is unavailable, the button selects the example for manual copying.
+- Share a section using the link beside its heading. The link opens the section and copies its full URL when clipboard access is available.
+- Follow **Previous** and **Next** links in sidebar order within the current language and version.
+- Recognize original 0.4.16 standalone templates during migration.
+
 ## 0.4.16 - 2026-12-30
 
 - Highlight the current heading as you read, including nested sections and fragment links. Open the same outline on smaller screens and follow the device's reduced motion preference.
