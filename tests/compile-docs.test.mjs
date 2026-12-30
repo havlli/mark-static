@@ -5214,12 +5214,15 @@ test('a detached guide discovers only its own examples, and explicit roots take 
 	const options = await fixture(t, {
 		'index.md': '# Guide\n\n--8<-- "python/start.py:1:1"',
 		'src/python/start.py': 'local',
+		'../snippets/python/.git/config': '',
 		'../snippets/python/start.py': 'outside'
 	});
 	const detected = await compileDocs({ ...options, autoRepair: {} });
 	assert.deepEqual(detected.repairs.includeRoots, { python: 'src/python' });
 	assert.match(detected.html.get('/'), /local/);
 	assert.doesNotMatch(detected.html.get('/'), /outside/);
+	const checkout = await compileDocs({ ...options, autoRepair: { projectRoot: options.rootDir } });
+	assert.deepEqual(checkout.repairs.includeRoots, { python: 'src/python' });
 	const explicit = await compileDocs({
 		...options,
 		config: { includeRoots: { python: '../snippets/python' } }

@@ -565,6 +565,7 @@ export async function createContentManifest(options = {}) {
 		contentRoot,
 		excluded,
 		includeRoots: resolveIncludeRoots(contentRoot, config.includeRoots),
+		snippetRoots: options.snippetRoots ?? {},
 		repositoryPath: config.site?.repositoryPath,
 		repositoryIncludes: resolveRepositoryIncludes(contentRoot, config.repositoryIncludes),
 		pythonPackages: resolvePythonPackages(contentRoot, config.pythonPackages),

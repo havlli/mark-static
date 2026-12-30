@@ -311,7 +311,11 @@ export function fileIncludes(context, source, body) {
 			files.set(identity, { absolute, prefix, relative, repositoryFile });
 			let input = inputs.get(absolute);
 			if (!input) {
-				const stat = publicEntry(dir, relative, { stayInCheckout: !!prefix });
+				// Explicit roots can point to a trusted checkout of their own.
+				const stat = publicEntry(dir, relative, {
+					stayInCheckout:
+						prefix === '@snippets' || (prefix && Object.hasOwn(context.snippetRoots, prefix))
+				});
 				if (
 					!stat?.isFile() ||
 					(repositoryFile &&
