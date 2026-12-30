@@ -12,7 +12,8 @@
 			"ac0a5fb8a306a0415cc2",
 			"64bf864ac1d2cd212656",
 			"91fedb01850cf0b9a577",
-			"9a37f02a1bb03352bc73"
+			"9a37f02a1bb03352bc73",
+			"641bd06156738fa43688"
 		],
 		"scripts/generate-content.mjs": [
 			"5b431ca131ac4cb7acf1",
@@ -29,7 +30,7 @@
 		],
 		"src/app.d.ts": ["1ade2607df55c9a4f3d8"],
 		"src/app.html": ["5b970f73415c6bce4dfe", "ed82585538bea0ee78d4", "e7bddaa5f040cd1581dd"],
-		"src/lib/editions.js": ["cd3f09fd55657ed82760"],
+		"src/lib/editions.js": ["cd3f09fd55657ed82760", "6a841dab9fcf449bb23a"],
 		"src/lib/markdown/metadata.js": ["6ede403dc1305553ba43"],
 		"src/lib/markdown/render-content.js": [
 			"6d7f8f708e8b2bfc97fa",
@@ -37,9 +38,10 @@
 			"6da92659c873711b681c",
 			"b5af9b28ffad46ea3088",
 			"5f44bf577c3b1377ee82",
-			"d609a9545791bea4b80e"
+			"d609a9545791bea4b80e",
+			"2f1b1b850b4d3e6c2c1f"
 		],
-		"src/lib/messages.js": ["068b8392014b6894dbea"],
+		"src/lib/messages.js": ["068b8392014b6894dbea", "669195aa6ebecd32d4af"],
 		"src/lib/shared/BaseAnchor.svelte": ["c6e303bc50d19586b84a", "f87f72b8507ed32009a7"],
 		"src/lib/shared/sidebar/MenuRail.svelte": [
 			"8057b6ac7a46a3fa162e",
@@ -116,7 +118,8 @@
 			"b154b9012796c23f63a9",
 			"2280a52b343dafd2a9fa",
 			"0492c4723dd2d96727c2",
-			"3553e8dc7fb45e1bd670"
+			"3553e8dc7fb45e1bd670",
+			"a74ad254247f100e4023"
 		],
 		"src/routes/content/[...slug]/ImageModal.svelte": [
 			"1647867a355d990d6259",
@@ -132,7 +135,8 @@
 			"8883b4c382403ea0a99f",
 			"f3db37008ed0d218e3fc",
 			"60af1534239feda380cb",
-			"e46338283fcc196b3d5e"
+			"e46338283fcc196b3d5e",
+			"812bea7b98bc9f1289c3"
 		],
 		"vite.config.js": ["0524f6a285f43b70908a", "4eb37a7ca1bc92f82e32", "2fa177cfb2eff8c5e571"]
 	},
@@ -184,8 +188,8 @@
 		"scripts/pymdown-snippets.mjs": ["2b7da9d16a805508fb72"],
 		"src/lib/preview.js": ["c86846304665ba7640fe"],
 		"src/hooks.server.js": ["0cae2ef16af9431c33cc"],
-		"src/lib/markdown/article.css": ["4c6bbb5eb4dab5eb00a3"],
-		"src/lib/markdown/blocks.css": ["de75963482916bef3d22"]
+		"src/lib/markdown/article.css": ["4c6bbb5eb4dab5eb00a3", "512ed9d9d3a4a73bc329"],
+		"src/lib/markdown/blocks.css": ["de75963482916bef3d22", "efe7e0ae72fdd517993d"]
 	},
 	"dependencies": {
 		"dom-serializer": "^3.1.1",
