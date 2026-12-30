@@ -1,4 +1,5 @@
 <script>
+	import { afterNavigate } from '$app/navigation';
 	import { getDocs } from '#lib/docs-context.js';
 	import SidebarLeft from '#lib/shared/sidebar/Sidebar.svelte';
 
@@ -8,6 +9,12 @@
 	const messages = $derived(docs().messages);
 
 	let { children } = $props();
+	let main;
+	afterNavigate(({ from, to }) => {
+		if (from && to && from.url.pathname !== to.url.pathname && !to.url.hash) {
+			main.scrollTo({ top: 0, behavior: 'instant' });
+		}
+	});
 </script>
 
 <a
@@ -16,9 +23,14 @@
 >
 	{messages.skip}
 </a>
-<aside class="w-auto h-full hidden lg:block">
+<aside class="docs-navigation shrink-0 h-full hidden lg:block">
 	<SidebarLeft />
 </aside>
-<main id={mainId} tabindex="-1" class="overflow-y-auto p-10 flex-auto w-full scroll-smooth">
+<main
+	bind:this={main}
+	id={mainId}
+	tabindex="-1"
+	class="docs-scroll overflow-y-auto p-5 sm:p-10 flex-auto w-full min-w-0 scroll-pt-16 xl:scroll-pt-8 motion-safe:scroll-smooth"
+>
 	{@render children()}
 </main>

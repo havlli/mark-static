@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseDocument } from 'htmlparser2';
+import { currentHeading } from '../src/lib/shared/outline.js';
 import { parseMarkdown } from '../src/lib/markdown/metadata.js';
 import { renderMarkdownContent } from '../src/lib/markdown/render-content.js';
 
@@ -515,4 +516,32 @@ test('MkDocs and PyMdown preserve indented notice, tab and fence boundaries', as
 	assert.match(html, /!!! warning/);
 	assert.match(html, /<h1 id="setext-title">Setext title<\/h1>/);
 	assert.match(html, /!!! note\nNo indented body/);
+});
+
+test('the outline follows the reading position in both directions and reaches a short final section', () => {
+	const entries = [56, 320, 560, 1300, 1700].map((top, index) => ({ index, top }));
+	const active = (scroll, height = 800) =>
+		currentHeading(entries, scroll, height, 1800 - height)?.index;
+	assert.equal(active(0), 0);
+	assert.equal(active(195), 0);
+	assert.equal(active(205), 1);
+	assert.equal(active(450), 2);
+	assert.equal(active(450, 400), 1);
+	assert.equal(active(1000), 4);
+	assert.equal(active(990), 2);
+	assert.equal(active(0), 0);
+	assert.equal(currentHeading([], 0, 800, 0), undefined);
+});
+
+test('the outline honors fragment links when headings share a clamped scroll position', () => {
+	const entries = [{ top: 50 }, { top: 750 }, { top: 900 }];
+	const [title, section, last] = entries;
+	assert.equal(currentHeading(entries, 0, 1000, 0), title);
+	assert.equal(currentHeading(entries, 0, 1000, 0, section), section);
+	assert.equal(currentHeading(entries, 400, 600, 400, section), section);
+	assert.equal(currentHeading(entries, 400, 600, 400, title), last);
+	assert.equal(currentHeading(entries, 40, 600, 400, last), title);
+	const adjacent = [{ top: 200 }, { top: 250 }];
+	assert.equal(currentHeading(adjacent, 168, 800, 900, adjacent[0], 32), adjacent[0]);
+	assert.equal(currentHeading(adjacent, 185, 800, 900, adjacent[0], 32), adjacent[1]);
 });

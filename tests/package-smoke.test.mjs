@@ -864,6 +864,9 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		assert.ok(guide.includes(`href="${basePath}/content/guides/authoring-content"`));
 		assert.match(guide, /aria-current="page"/);
 		assert.match(guide, /href="#authoring-content"/);
+		assert.match(guide, /<nav [^>]*aria-label="On this page"/);
+		assert.equal(guide.match(/aria-current="location"/g)?.length, 1);
+		assert.doesNotMatch(guide, /masthead|Search docs|class="library /);
 		assert.match(guide, /<h1 id="authoring-content">Authoring Content<\/h1>/);
 	}
 
