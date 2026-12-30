@@ -16,6 +16,8 @@ export const actions = {
 	template:
 		'Generate the Markdown with resolved template URLs or replace these expressions with links.',
 	repository: 'Set site.repositoryUrl and site.repositoryPath to keep source links.',
+	'ambiguous-snippet':
+		'Run mark-static import to see the matching directories. Map the prefix to one trusted folder in includeRoots.',
 	'unexpanded-snippet':
 		'Move the snippet to a Markdown block or a source code fence. Put literal examples in a Markdown fence.',
 	'incomplete-snippet':

@@ -5181,9 +5181,24 @@ test('discovered roots follow valid sections, ambiguity, local overrides and cac
 	await fs.writeFile(conflict, code('second'));
 	const ambiguous = await compile([conflict]);
 	assert.equal(ambiguous.repairs.includeRoots, undefined);
-	assert.match(ambiguous.warnings.join('\n'), /multiple snippet directories match python/);
+	assert.equal(ambiguous.warnings.length, 1);
+	assert.match(ambiguous.warnings[0], /multiple snippet directories match python/);
+	assert.match(ambiguous.warnings[0], /"\.\.\/snippets\/python"/);
+	assert.match(ambiguous.warnings[0], /"src\/python"/);
 	assert.doesNotMatch(ambiguous.html.get('/'), /changed|second/);
-	assert.equal(ambiguous.contentIssues[0].kind, 'unavailable-include');
+	assert.deepEqual(ambiguous.contentIssues, [
+		{ source: 'index.md', kind: 'ambiguous-snippet', target: 'python/test.py', occurrences: 1 }
+	]);
+	const report = reviewHtml(
+		new Map([['/', { source: 'index.md', issues: [], review: ambiguous.contentIssues }]]),
+		'',
+		'Docs',
+		[],
+		[]
+	);
+	assert.match(report, /Multiple snippet directories match python\/test.py/);
+	assert.match(report, /one trusted folder in includeRoots/);
+	assert.doesNotMatch(report, /snippets\/python|src\/python/);
 	await fs.rm(input);
 	assert.match((await compile([input])).html.get('/'), /second/);
 	const local = path.join(source, 'python/test.py');

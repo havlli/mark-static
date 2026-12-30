@@ -2,6 +2,7 @@ export const reportFile = 'mark-static-review.html';
 
 export const labels = {
 	'empty-article': 'Empty article after rendering',
+	'ambiguous-snippet': 'Multiple snippet directories match',
 	'unexpanded-snippet': 'Unexpanded snippet directive',
 	'incomplete-snippet': 'Empty or altered code snippet',
 	'unavailable-include': 'Unavailable include',

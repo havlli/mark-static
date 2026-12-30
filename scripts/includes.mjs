@@ -164,7 +164,7 @@ export function fileIncludes(context, source, body) {
 	const files = new Map();
 	const apiSymbols = new Set();
 	const python = pythonResolver(context, files);
-	const warnings = new Set();
+	const warnings = new Map();
 	const errors = new Set();
 	const missingRoots = new Map();
 	const snippetRequests = [];
@@ -206,10 +206,11 @@ export function fileIncludes(context, source, body) {
 			let name = path.posix.join(root ? '.' : path.posix.dirname(stack.at(-1)), file);
 			function unavailable(reason, fatal = true) {
 				onUnavailable?.(file);
-				if (reason)
-					(fatal ? errors : warnings).add(
-						source + ': ' + reason + ': ' + file + (selector ? ':' + selector : '')
-					);
+				if (reason) {
+					const issue = source + ': ' + reason + ': ' + file + (selector ? ':' + selector : '');
+					if (fatal) errors.add(issue);
+					else warnings.set(issue, file);
+				}
 				const text = 'Include unavailable: ' + file;
 				return { type: 'code', raw, text };
 			}

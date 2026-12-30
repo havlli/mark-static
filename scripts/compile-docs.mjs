@@ -1615,15 +1615,19 @@ function resolvePages(
 			);
 		}
 		for (const [file, occurrences] of result.unavailable) {
-			record(source, 'unavailable-include', file, occurrences);
 			const prefix = file.split('/', 1)[0];
-			if (options.snippetConflicts?.has(prefix))
+			const choices = options.snippetConflicts?.get(prefix);
+			// Keep checkout paths in the CLI diagnostics, out of shared reports.
+			record(source, choices ? 'ambiguous-snippet' : 'unavailable-include', file, occurrences);
+			if (choices)
 				report(
 					'linkWarning',
-					'include',
+					'ambiguous-snippet',
 					source +
 						': multiple snippet directories match ' +
 						prefix +
+						': ' +
+						choices.map((dir) => JSON.stringify(dir)).join(', ') +
 						'. Choose the intended directory in includeRoots.',
 					source,
 					prefix
@@ -1631,6 +1635,7 @@ function resolvePages(
 		}
 		if (result.includes) {
 			for (const [prefix, paths] of result.includes.missingRoots) {
+				if (options.snippetConflicts?.has(prefix)) continue;
 				if (!missingRoots.has(prefix)) missingRoots.set(prefix, new Set());
 				for (const file of paths) missingRoots.get(prefix).add(file);
 			}
@@ -1652,7 +1657,9 @@ function resolvePages(
 				}
 			}
 			for (const issue of result.includes.errors) report('error', 'include', issue, source);
-			for (const issue of result.includes.warnings) report('linkWarning', 'include', issue, source);
+			for (const [issue, file] of result.includes.warnings)
+				if (!options.snippetConflicts?.has(file.split('/', 1)[0]))
+					report('linkWarning', 'include', issue, source);
 		}
 		options.onPage?.({
 			source,

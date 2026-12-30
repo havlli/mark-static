@@ -98,7 +98,7 @@ function matches(root, dir, requests, listings, watch) {
 // request before introducing a persistent includeRoots setting.
 export function snippetRoots(content, project, prepared, configured, watch) {
 	const roots = {};
-	const conflicts = new Set();
+	const conflicts = new Map();
 	const { projectRoot, source = content } = project;
 	const root = projectRoot ?? content;
 	const explicit = new Set(Object.keys(configured).map((key) => key.split('/', 1)[0]));
@@ -129,13 +129,18 @@ export function snippetRoots(content, project, prepared, configured, watch) {
 			const relative = relativeDir(root, dir);
 			if (!isPublicPath(relative) || dir === source || dir === content) continue;
 			try {
-				if (matches(root, dir, files, listings, watch)) found.push(dir);
+				const setting = relativeDir(content, dir);
+				if (
+					isPublicPath(setting.replace(/^(?:\.\.\/)+/, '')) &&
+					matches(root, dir, files, listings, watch)
+				)
+					found.push(setting);
 			} catch {
 				// Unreadable companion directories cannot establish a match.
 			}
 		}
-		if (found.length === 1) roots[prefix] = relativeDir(content, found[0]);
-		if (found.length > 1) conflicts.add(prefix);
+		if (found.length === 1) roots[prefix] = found[0];
+		if (found.length > 1) conflicts.set(prefix, found);
 	}
 	// A cached page may still be using a mount that disappeared or
 	// became ambiguous. Reparse only the articles whose choice changed.
