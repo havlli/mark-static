@@ -57,6 +57,7 @@ async function checkReadingStyles(output, html, base) {
 	assert.match(css, /aria-current[^{}]*\{color:var\(--ms-active-text\)/);
 	assert.match(css, /\.hljs-keyword/);
 	assert.match(css, /\.ms-copy-code/);
+	assert.match(css, /\.ms-heading-anchor/);
 	assert.doesNotMatch(html, /github(?:-dark)?\.min\.css/);
 	assert.doesNotMatch(css, /Instrument Serif|\.masthead/);
 }
@@ -1237,6 +1238,10 @@ async function exerciseManagedSite(cli, fixture) {
 	assert.match(home, /href="\/manual\/content\/guides\/getting-started#setup"/);
 	const guide = await read('content/guides/getting-started.html');
 	assert.match(guide, /<h2 id="setup">Install tools<\/h2>/);
+	assert.match(
+		guide,
+		/<\/h2><a class="ms-heading-anchor" href="#setup" aria-label="Link to Install tools"/
+	);
 	assert.match(guide, /<nav [^>]*aria-label="Article navigation"/);
 	assert.match(guide, /rel="prev" href="\/manual\/"/);
 	assert.match(guide, /rel="next" href="\/manual\/content\/reference"/);
@@ -1265,6 +1270,7 @@ async function exerciseManagedSite(cli, fixture) {
 	);
 	assert.equal(indexes.length, 1);
 	const sections = new Map(JSON.parse(await read(indexes[0])));
+	assert.doesNotMatch(JSON.stringify([...sections]), /Link to Install tools|Copy code/);
 	assert.equal(
 		sections.get('/content/reference').find((part) => part.text.includes('uniqueSearchOption')).id,
 		'options'

@@ -19,6 +19,7 @@ function selectCode(block) {
 export function enhanceCopy(article, status, messages) {
 	const view = article.ownerDocument.defaultView;
 	const buttons = article.querySelectorAll('button.ms-copy-code');
+	const links = article.querySelectorAll('a.ms-heading-anchor');
 	let current;
 	let timer;
 	let request = 0;
@@ -31,32 +32,46 @@ export function enhanceCopy(article, status, messages) {
 	}
 
 	async function copy(event) {
-		const control = event.target.closest('button.ms-copy-code');
+		const control = event.target.closest('button.ms-copy-code, a.ms-heading-anchor');
 		if (!control) return;
+		// Keep native fragment navigation, including open-in-new-tab gestures.
+		const link = control.tagName === 'A';
+		if (
+			link &&
+			(event.defaultPrevented ||
+				event.metaKey ||
+				event.ctrlKey ||
+				event.shiftKey ||
+				event.altKey ||
+				event.button !== 0)
+		)
+			return;
 		const block = control.previousElementSibling;
 		const id = ++request;
 		clear();
 		try {
-			await view.navigator.clipboard.writeText(codeText(block));
+			await view.navigator.clipboard.writeText(link ? control.href : codeText(block));
 			if (id !== request) return;
 			current = control;
 			control.setAttribute('data-copied', '');
-			status.textContent = messages.codeCopied;
+			status.textContent = link ? messages.linkCopied : messages.codeCopied;
 		} catch {
 			// Insecure origins and denied permissions still support manual copy.
 			if (id !== request) return;
-			selectCode(block);
-			status.textContent = messages.codeSelected;
+			if (!link) selectCode(block);
+			status.textContent = link ? messages.linkFallback : messages.codeSelected;
 		}
 		timer = view.setTimeout(clear, 2500);
 	}
 
 	article.addEventListener('click', copy);
 	for (const button of buttons) button.hidden = false;
+	for (const link of links) link.title = messages.copyLink;
 	return () => {
 		request++;
 		article.removeEventListener('click', copy);
 		for (const button of buttons) button.hidden = true;
+		for (const link of links) link.removeAttribute('title');
 		clear();
 	};
 }

@@ -604,6 +604,33 @@ test('copy buttons are separate from examples, search and authored markup', asyn
 	);
 });
 
+test('permalinks use final IDs outside linked headings without changing aliases or search', async () => {
+	const prepared = await prepareMarkdown(
+		[
+			'# API',
+			'## [Read & write](#api) {#Net.v1:大小}',
+			'### Repeat',
+			'### Repeat',
+			'',
+			'<h6 id="x&amp;%&quot;">A &quot;quote&quot;</h6>',
+			'<pre><h3 id="literal">Literal</h3></pre>',
+			'<a href="#api"><h4 id="linked">Linked</h4></a>'
+		].join('\n')
+	);
+	const html = prepared.render(['#api', '#api'], null, [], messagesFor({ locale: 'de' }));
+	assert.match(html, /<a href="#api">Read &amp; write<\/a><\/h2><a class="ms-heading-anchor"/);
+	assert.match(html, /aria-label="Link zu Read &amp; write"/);
+	assert.match(html, /class="ms-heading-alias" id="read-write"/);
+	assert.deepEqual(
+		[...html.matchAll(/class="ms-heading-anchor" href="#([^"]+)"/g)].map(([, id]) =>
+			decodeURIComponent(id)
+		),
+		['api', 'Net.v1:大小', 'repeat', 'repeat-1', 'x&%"']
+	);
+	assert.doesNotMatch(JSON.stringify(prepared.sections), /Link zu|ms-heading-anchor/);
+	assert.equal(prepared.resources.length, 2);
+});
+
 test('clipboard feedback waits for success, selects on failure and ignores stale writes', async () => {
 	const messages = messagesFor({ locale: 'en' });
 	const status = {};
@@ -646,9 +673,10 @@ test('clipboard feedback waits for success, selects on failure and ignores stale
 			delete this[name];
 		}
 	};
+	const link = { ...button, tagName: 'A', href: 'https://example.org/book/install?x=3#part%3A1' };
 	const article = {
 		ownerDocument,
-		querySelectorAll: () => [button],
+		querySelectorAll: (selector) => (selector.startsWith('button') ? [button] : [link]),
 		addEventListener(event, fn) {
 			this[event] = fn;
 		},
@@ -667,7 +695,18 @@ test('clipboard feedback waits for success, selects on failure and ignores stale
 	await first;
 	assert.equal(status.textContent, messages.codeCopied);
 	assert.ok(button['data-copied']);
+	const clickLink = { target: { closest: () => link }, button: 0 };
+	await article.click({ ...clickLink, ctrlKey: true });
+	await article.click({ ...clickLink, button: 1 });
+	assert.equal(writes.length, 1);
+	await article.click(clickLink);
+	assert.equal(writes[1], link.href);
+	assert.equal(status.textContent, messages.linkCopied);
+	assert.equal(button['data-copied'], undefined);
 	delete view.navigator.clipboard;
+	await article.click(clickLink);
+	assert.equal(status.textContent, messages.linkFallback);
+	assert.equal(selected, undefined);
 	await article.click(event);
 	assert.equal(selected, block);
 	assert.equal(status.textContent, messages.codeSelected);

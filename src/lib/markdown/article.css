@@ -43,7 +43,7 @@
 	margin-block: 1.25rem 1.5rem;
 	line-height: 1.08;
 }
-.page-content h1 + p {
+.page-content :is(h1, .ms-heading:has(> h1)) + p {
 	font-size: 1.125rem;
 	line-height: 1.65;
 	letter-spacing: -0.015em;
@@ -62,8 +62,38 @@
 .page-content h5 {
 	font-size: 1.125rem;
 }
-.page-content h1 + h2 {
+.page-content :is(h1, .ms-heading:has(> h1)) + h2,
+.page-content :is(h1, .ms-heading:has(> h1)) + .ms-heading > h2 {
 	margin-top: 2rem;
+}
+.page-content .ms-heading {
+	position: relative;
+	width: fit-content;
+	max-width: 100%;
+	padding-inline-end: 2.75rem;
+}
+.page-content .ms-heading > a.ms-heading-anchor {
+	position: absolute;
+	inset-inline-end: 0;
+	top: 50%;
+	transform: translateY(-50%);
+	display: grid;
+	place-items: center;
+	width: 2.25rem;
+	height: 2.25rem;
+	font-size: 0.9375rem;
+	border-radius: 8px;
+	color: var(--ms-text-muted);
+	text-decoration: none;
+}
+.page-content .ms-heading > a.ms-heading-anchor:is(:hover, :focus-visible, [data-copied]) {
+	color: var(--ms-active-text);
+	background: color-mix(in srgb, var(--ms-accent) 10%, var(--ms-page-bg));
+}
+@media (hover: hover) and (pointer: fine) {
+	.page-content .ms-heading:not(:hover, :focus-within) > a.ms-heading-anchor:not([data-copied]) {
+		opacity: 0;
+	}
 }
 .page-content strong {
 	font-weight: 600;
@@ -245,7 +275,7 @@
 .page-content .ms-copy-code[data-copied] {
 	color: #a3d8c4;
 }
-.page-content .ms-copy-code[data-copied] i::before {
+.page-content :is(.ms-copy-code, .ms-heading-anchor)[data-copied] i::before {
 	font-weight: 900;
 	content: '\f00c';
 }
@@ -268,20 +298,25 @@
 	pointer-events: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-	.page-content .ms-copy-code {
+	.page-content :is(.ms-copy-code, .ms-heading-anchor) {
 		transition:
+			opacity 140ms,
 			color 140ms,
 			background-color 140ms;
 	}
 }
 @media print {
+	.page-content .ms-heading {
+		padding-inline-end: 0;
+	}
+	.page-content .ms-heading > a.ms-heading-anchor,
 	.page-content .ms-copy-code,
 	.ms-copy-status {
 		display: none;
 	}
 }
 @media (width < 40rem) {
-	.page-content h1 + p {
+	.page-content :is(h1, .ms-heading:has(> h1)) + p {
 		font-size: 1.0625rem;
 	}
 	.page-content pre {
