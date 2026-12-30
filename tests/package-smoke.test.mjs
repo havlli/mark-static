@@ -708,6 +708,33 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			assert.equal(await fs.readFile(path.join(docs, 'index.md'), 'utf8'), index);
 		}
 	);
+	await t.test(
+		'builds imported component anchors and homepage fragments under a base path',
+		async () => {
+			const cwd = path.join(fixture, 'component anchors');
+			const docs = path.join(cwd, 'docs');
+			await fs.mkdir(path.join(docs, 'api'), { recursive: true });
+			const intro = '---\nslug: /\n---\n# Introduction\n\n## Limits\n\n[Size](api/options.md#size)';
+			const options = [
+				"import Reference from '@site/components/reference';",
+				'# Options',
+				'| Key | Details |\n| --- | --- |\n| <Reference id="size">Size</Reference> | [Limits](../?mode=all#limits) |'
+			].join('\n\n');
+			await fs.writeFile(path.join(docs, 'intro.md'), intro);
+			await fs.writeFile(path.join(docs, 'api/options.md'), options);
+			await runNode([cli, 'check', 'docs'], { cwd });
+			await runNode([cli, 'build', 'docs', '--strict', '--base', '/book'], { cwd });
+			const read = (file) => fs.readFile(path.join(cwd, 'build', file), 'utf8');
+			assert.match(await read('index.html'), /class="ms-start"/);
+			assert.match(await read('content/intro.html'), /href="\/book\/content\/api\/options#size"/);
+			const api = await read('content/api/options.html');
+			assert.match(api, /<span id="size">Size<\/span>/);
+			assert.match(api, /href="\/book\/content\/intro\?mode=all#limits"/);
+			assert.doesNotMatch(api, /import Reference|<Reference|data-ms-unresolved/);
+			assert.equal(await fs.readFile(path.join(docs, 'intro.md'), 'utf8'), intro);
+			assert.equal(await fs.readFile(path.join(docs, 'api/options.md'), 'utf8'), options);
+		}
+	);
 	await t.test('builds automatic homepages with edition and deployment paths', async () => {
 		const cwd = path.join(fixture, 'automatic home');
 		const content = path.join(cwd, 'docs');
