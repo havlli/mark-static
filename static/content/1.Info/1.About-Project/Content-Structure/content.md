@@ -212,6 +212,22 @@ If `slots.md` and `$$slots.md` share a folder, their URLs end in `slots` and `do
 
 ## Preserve an existing chapter order
 
+Run `npx mark-static dev ./docs` from your project to preview an existing menu. Automatic detection reads MkDocs `nav` in `mkdocs.yml` or `mkdocs.yaml`, Zensical `project.nav` in `zensical.toml`, and static Docusaurus lists in `sidebars.json`. It skips JavaScript configuration and plugins.
+
+For example, this MkDocs menu puts **Install** before **Deploy** even though the files are in different folders.
+
+```yaml
+nav:
+  - Home: index.md
+  - Guides:
+      - Install: setup.md
+      - Deploy: operations/deploy.md
+```
+
+Changing the list updates the sidebar, breadcrumbs and **Previous** and **Next** links. Page URLs stay the same. A matching `SUMMARY.md` takes priority. If several menus match, `check` reports the conflict and the site keeps folder order.
+
+For a copied guide, run `npx mark-static import ./docs --repository ../upstream --json` with the matching checkout. Review `config.navigation` before using `--write`. A saved config and a standalone export keep a copy of the menu. To refresh an existing config, repeat the read-only import and replace its `navigation` setting.
+
 For Docusaurus pages, keep the existing `sidebar_position` and `sidebar_label` fields. Positions can be decimals, so a page with position `1.5` comes between `1` and `2`. A position on a folder landing page orders that folder. The label appears in the sidebar, breadcrumbs and article links. The browser tab and search results keep the page title.
 
 For a book, place `SUMMARY.md` at the root of the Markdown folder for each language and version. Link to the actual Markdown files, even when they have custom slugs.
