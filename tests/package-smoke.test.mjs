@@ -292,15 +292,15 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			const cwd = path.join(fixture, 'mixed-case');
 			const docs = path.join(cwd, 'docs');
 			await fs.mkdir(path.join(docs, 'Guides/Deploy'), { recursive: true });
-			await fs.writeFile(path.join(docs, 'index.md'), '# Manual\n\n[Install](Guides/Install.md)');
+			await fs.writeFile(path.join(docs, 'index.md'), '# Manual\n\n[Install](guides/install.MD)');
 			await fs.writeFile(
 				path.join(docs, 'Guides/Install.md'),
-				'# Install\n\n![Logo](Logo.svg)\n\n[Deploy](Deploy/content.md)'
+				'# Install\n\n![Logo](Logo.svg) ![Same](./logo.SVG)\n\n[Deploy](Deploy/content.md)'
 			);
 			await fs.writeFile(path.join(docs, 'Guides/Logo.svg'), '<svg/>');
 			await fs.writeFile(
 				path.join(docs, 'Guides/Deploy/content.md'),
-				'# Deploy\n\n![Diagram](Flow%20Chart.png?v=2#light)'
+				'# Deploy\n\n![Diagram](flow%20chart.png?v=2#light)'
 			);
 			await fs.writeFile(path.join(docs, 'Guides/Deploy/Flow Chart.png'), 'diagram');
 			await runNode([cli, 'build', 'docs', '--strict', '--base', '/book'], { cwd });
@@ -325,7 +325,8 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			const read = (file) => fs.readFile(path.join(output, file), 'utf8');
 			assert.match(await read('index.html'), /href="\/book\/content\/guides\/install"/);
 			const install = await read('content/guides/install.html');
-			assert.match(install, /src="\/book\/content\/guides\/Logo.svg"/);
+			assert.equal(install.match(/src="\/book\/content\/guides\/Logo.svg"/g)?.length, 2);
+			assert.equal(files.has('content/guides/logo.SVG'), false);
 			assert.match(install, /href="\/book\/content\/guides\/deploy"/);
 			assert.match(
 				await read('content/guides/deploy.html'),

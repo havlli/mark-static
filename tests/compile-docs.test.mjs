@@ -1034,6 +1034,76 @@ test('assets use the casing of shared route directories and retain source paths 
 	}
 });
 
+test('asset filenames use one spelling for links, images, reviewed choices and exports', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Start',
+			'![Logo](./guides/images/logo%20one.png?v=2#dark) ![Other](Guides/Images/Logo%20One.PNG)',
+			'[Download](/docs/GUIDES/manual.pdf) ![Reviewed](Guides/Images/logo%20one.png)'
+		].join('\n\n'),
+		'Guides/index.md': '# Guides',
+		'Guides/Images/Logo One.PNG': 'logo',
+		'Guides/Manual.PDF': 'manual',
+		'Other.svg': '<svg/>',
+		'Draft.md': '---\ndraft: true\n---\n# Draft\n\n![Photo](photo.jpg)',
+		'Photo.JPG': 'photo'
+	});
+	options.config = {
+		linkRepairs: [
+			{ source: 'index.md', kind: 'image', from: 'Guides/Images/logo%20one.png', to: 'other.svg' }
+		]
+	};
+	const { html, assets, errors } = await compileDocs(options);
+	assert.deepEqual(errors, []);
+	assert.match(html.get('/'), /src="\/manual\/content\/guides\/Images\/Logo%20One.PNG\?v=2#dark"/);
+	assert.match(html.get('/'), /src="\/manual\/content\/guides\/Images\/Logo%20One.PNG"/);
+	assert.match(html.get('/'), /href="\/manual\/content\/guides\/Manual.PDF"/);
+	assert.match(html.get('/'), /src="\/manual\/content\/Other.svg"/);
+	assert.deepEqual(
+		[...assets.keys()],
+		['guides/Images/Logo One.PNG', 'guides/Manual.PDF', 'Other.svg']
+	);
+	const docs = path.join(options.rootDir, 'docs');
+	const exported = await collectContentFiles(options.rootDir, docs, options.config);
+	assert.deepEqual([...exported.keys()].sort(), [
+		'Draft.md',
+		'Guides/Images/Logo One.PNG',
+		'Guides/Manual.PDF',
+		'Guides/index.md',
+		'Other.svg',
+		'Photo.JPG',
+		'index.md'
+	]);
+});
+
+test('asset case recovery stays in the requested public directory and refreshes on edits', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Start',
+			'![Live](./img/logo.png) ![Other](other/logo.png) ![Alias](alias.png)',
+			'![Encoded](img%2Flogo.png) ![Normalized](private/../img/logo.png) ![Hidden](.img/logo.png)'
+		].join('\n\n'),
+		'Img/Logo.PNG': 'logo',
+		'.img/Logo.PNG': 'hidden'
+	});
+	const docs = path.join(options.rootDir, 'docs');
+	await fs.symlink('Img/Logo.PNG', path.join(docs, 'Alias.PNG'));
+	const compile = createDocsCompiler({ ...options, preview: true });
+	const initial = await compile();
+	assert.deepEqual([...initial.assets.keys()], ['Img/Logo.PNG']);
+	assert.equal(initial.errors.length, 5);
+	const before = path.join(docs, 'Img/Logo.PNG');
+	const after = path.join(docs, 'Img/LOGO.png');
+	await fs.rename(before, after);
+	const updated = await compile([before, after]);
+	assert.deepEqual([...updated.assets.keys()], ['Img/LOGO.png']);
+	assert.match(updated.html.get('/'), /src="\/manual\/content\/Img\/LOGO.png"/);
+	await fs.unlink(after);
+	const removed = await compile([after]);
+	assert.equal(removed.assets.size, 0);
+	assert.equal(removed.errors.length, 6);
+});
+
 test('asset paths follow route additions and removals during live preview', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '# Manual\n\n![Logo](Guides/Logo.png)',

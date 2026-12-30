@@ -4,6 +4,7 @@ import path from 'node:path';
 import { URL } from 'node:url';
 import { slug } from 'github-slugger';
 import { isExternalUrl, prepareMarkdown } from '../src/lib/markdown/render-content.js';
+import { websiteAsset } from '../src/lib/review-website.js';
 import { createContentManifest, isLandingFile, stripOrderPrefix } from './generate-content.mjs';
 import { planRedirects } from './redirects.mjs';
 import { snippetRoots } from './snippet-roots.mjs';
@@ -203,17 +204,28 @@ function glossaryLink(terms, label) {
 // Include unpublished files and symlinks in conflicts, never as new pages.
 function indexFilenames(root, directories) {
 	const folded = new Map();
+	const exact = new Set();
 	const key = (name) => name.normalize('NFC').toLowerCase();
 	for (const [directory, entries] of directories) {
 		const prefix = path.relative(root, directory).split(path.sep).join('/');
 		for (const entry of entries) {
-			if (!/\.mdx?$/i.test(entry.name)) continue;
+			if (!/\.mdx?$/i.test(entry.name) && !websiteAsset(entry.name)) continue;
 			const name = prefix ? prefix + '/' + entry.name : entry.name;
 			const id = key(name);
+			if (entry.isFile()) exact.add(name);
 			folded.set(id, entry.isFile() && !folded.has(id) ? name : null);
 		}
 	}
-	return (name) => folded.get(key(name));
+	return (name) => {
+		if (exact.has(name)) return name;
+		const actual = folded.get(key(name));
+		if (!actual) return actual;
+		// A symlink or non-directory in the requested path must not be bypassed
+		// by changing the case of one of its parent directories.
+		if (!isPublicPath(name) || !isPublicPath(actual)) return null;
+		if (!absent(root, name) && !isPublicFile(root, name)) return null;
+		return actual;
+	};
 }
 
 // Exact sources and routes have already won. Only change the spelling of a
@@ -230,8 +242,7 @@ function casePage(context, { raw, file, asset, absolute }) {
 	}
 	if (actual === undefined) return;
 	const page = actual && context.sources.get(actual);
-	if (!page || page.draft || !isPublicPath(actual)) return null;
-	if (!absent(context.contentRoot, name) && !isPublicFile(context.contentRoot, name)) return null;
+	if (!page || page.draft) return null;
 	// In standalone sites /content/... can point back into static/content.
 	if (
 		absolute &&
@@ -369,6 +380,17 @@ function siblingImage(context, source, url, { raw, file }) {
 function resolveAsset(context, source, url, key, resource) {
 	const { contentRoot, staticRoot, imageRoot } = context;
 	const { asset, file, absolute } = resource;
+	// Stage all references to the same local image or download under its
+	// actual name. Do not broaden the lookup to static or repository roots.
+	if (websiteAsset(asset)) {
+		const actual = context.filename(asset);
+		if (actual === null) return;
+		if (actual && actual !== asset) {
+			if (!referenceTail(resource.raw) || !isPublicPath(file) || !isAsset(contentRoot, actual))
+				return;
+			return { output: actual, file: path.join(contentRoot, actual), corrected: true };
+		}
+	}
 	if (isAsset(contentRoot, asset)) return { output: asset, file: path.join(contentRoot, asset) };
 	if (!absolute) return key === 'src' && siblingImage(context, source, url, resource);
 	if (isAsset(staticRoot, file)) return { static: true };
@@ -795,8 +817,11 @@ function repairDestination(context, kind, target, to, suffix) {
 	}
 	const { basePath, contentRoot } = context;
 	if (kind === 'image') {
-		if (!imageExtension.test(to) || !isPublicFile(contentRoot, to)) return;
-		return publishAsset(context, to, path.join(contentRoot, to));
+		if (!imageExtension.test(to)) return;
+		const match = context.filename(to);
+		const file = match ?? to;
+		if (match === null || !isPublicFile(contentRoot, file)) return;
+		return publishAsset(context, file, path.join(contentRoot, file));
 	}
 	const [name, fragment] = to.split(/#(.*)/s);
 	const page = name.startsWith('/')
@@ -852,12 +877,25 @@ function resolveLocalResource(
 	const route = absolute
 		? '/' + file
 		: path.posix.resolve(landing ? page.route : path.posix.dirname(page.route), pathname);
+	function reviewed(kind, target) {
+		if (!context.linkRepairs.size) return;
+		const type = kind === 'repository' ? 'link' : kind;
+		const to = context.linkRepairs.get(JSON.stringify([source, type, url]));
+		if (to === undefined) return;
+		const href = repairDestination(context, type, target, to, suffix);
+		if (href) return href;
+		const message =
+			'Invalid linkRepairs destination for ' + source + '. Choose a published target or HTTPS URL.';
+		if (!context.preview) throw new Error(message);
+		context.report('error', kind, message, source, target, hash);
+		return { reason: 'Invalid repair destination', severity: 'error', href: null };
+	}
+
 	// Live and static previews mark broken destinations. A page fallback
 	// remains usable, and configuration and output errors still block builds.
 	function problem(level, kind, reason, target, fallback = null) {
 		const severity = level === 'linkWarning' ? 'warning' : 'error';
 		const heading = kind === 'heading';
-		const type = kind === 'repository' ? 'link' : kind;
 		const rootFragment = (heading || kind === 'link') && !!hash && !file && rootReference(raw);
 		if (
 			(context.onMissing || context.linkRepairs.size || rootFragment) &&
@@ -867,21 +905,9 @@ function resolveLocalResource(
 				heading ||
 				kind === 'repository' ||
 				rootFragment ||
-				(caseMatch !== null && (!!caseMatch || repairable(context, asset)));
-			const to = canRepair
-				? context.linkRepairs.get(JSON.stringify([source, type, url]))
-				: undefined;
-			if (to !== undefined) {
-				const href = repairDestination(context, type, target, to, suffix);
-				if (href) return href;
-				const message =
-					'Invalid linkRepairs destination for ' +
-					source +
-					'. Choose a published target or HTTPS URL.';
-				if (!context.preview) throw new Error(message);
-				context.report('error', kind, message, source, target, hash);
-				return { reason: 'Invalid repair destination', severity: 'error', href: null };
-			}
+				(caseMatch !== null && repairable(context, asset));
+			const replacement = canRepair && reviewed(kind, target);
+			if (replacement) return replacement;
 			// A generated overview can replace the original homepage, including
 			// an empty index. Check the original article only after the actual
 			// destination, configured aliases and individual repairs have failed.
@@ -1047,6 +1073,10 @@ function resolveLocalResource(
 			repositoryImage(context, source, url, resource));
 	if (resolved?.data) return resolved.data;
 	if (resolved?.static) return basePath + url;
+	if (resolved?.corrected) {
+		const replacement = reviewed(key === 'src' ? 'image' : 'link', asset);
+		if (replacement) return replacement;
+	}
 	if (resolved) {
 		const href = publishAsset(context, resolved.output, resolved.file);
 		if (!href)
@@ -1090,13 +1120,10 @@ function resolveLocalResource(
 		// A null lookup is a conflict or a protected path. Only an absent
 		// destination permits a wider search after explicit mappings.
 		if (target === undefined) {
-			const repaired = context.linkRepairs.has(JSON.stringify([source, 'link', url]));
-			if (caseMatch) {
-				if (repaired) return missing('link', 'link target not found', file, url);
-				return pageLink(caseMatch);
-			}
+			if (caseMatch) return reviewed('link', file) ?? pageLink(caseMatch);
 			const match = shortPage(context, page, pathname, file);
 			if (match) return pageLink(match);
+			const repaired = context.linkRepairs.has(JSON.stringify([source, 'link', url]));
 			let prefix;
 			if (
 				!repaired &&
@@ -1232,6 +1259,7 @@ export async function collectContentFiles(
 	const files = new Map(assets);
 	const context = {
 		contentRoot: contentDir,
+		filename: indexFilenames(contentDir, cache.directories),
 		staticRoot: path.join(rootDir, 'static'),
 		imageRoot: resolveImageRoot(contentDir, repairs?.imageRoot ?? config?.imageRoot),
 		linkRepairs: linkRepairs(config?.linkRepairs)
