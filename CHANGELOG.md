@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.4.16 - 2026-12-30
 
 - Highlight the current heading as you read, including nested sections and fragment links. Open the same outline on smaller screens and follow the device's reduced motion preference.
 - Give generated sites the demo's reading layout, locally bundled Geist font, higher-contrast links and code highlighting. Sites keep their own name, repository links and theme overrides.
