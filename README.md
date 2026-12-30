@@ -60,7 +60,7 @@ Without a config, `dev`, `preview ./docs`, `check` and `build` apply the same re
 - Match old heading links against published sections and API signatures. A link labelled `client.send()` can reach `client.send(body: string)` when the match is unique.
 - Recover supported `redirect_from` paths and referenced permalinks.
 - Find root-relative images in common locations such as `public/`, `static/` and `../website/static/`. Only referenced images are copied. Image folders outside the Markdown tree can supply raster images only.
-- Link to confirmed example files and directories on GitHub when the checkout identifies a repository.
+- Link to confirmed example files, directories and [sibling manuals](#recover-files-from-a-local-checkout) on GitHub when the checkout identifies a repository.
 - [Recover companion files from the original checkout](#recover-files-from-a-local-checkout) when previewing or building an edited copy.
 
 The preview rechecks matches as you edit. A new exact heading takes priority over an inferred match. Ambiguous links stay visible for review with `import --guide`. Suggested HTTPS mappings and URL prefixes still need your approval. Neither the Markdown nor your config is rewritten. A standalone export saves the resolved settings in the exported project.
@@ -246,6 +246,12 @@ The managed commands require automatic detection to use these flags. A project c
 
 The report lists the matched page and counts distinct companion images and example files plus repository link occurrences. Inspect `repositoryRecovery` and `config` with `--json`. Review the selected `includeRoots`, `imageRoot` and GitHub destinations before publishing. The importer checks conventional `docs_src`, `examples` and `listings` directories, including nested MkDocs projects. It can also use an Angular site's declared `src/assets` for root-relative images. External image roots supply raster images only.
 
+For example, a checkout can contain both a tutorial in `book/explore.md` and a command reference in `commands/docs/explore.md`. When you import the book, `[Tutorial](explore.md)` stays local. If no local page matches `[Command](/commands/docs/explore.md)`, the CLI can link directly to the sibling file on GitHub. The book stays the only manual in the generated site.
+
+The CLI checks the referenced path in the checkout. It accepts a unique Markdown or MDX file, a clean or `.html` URL with a matching Markdown source, or a directory with one README or index. It checks fragments against GitHub-style heading IDs. Drafts, symlinks, nested checkouts and ambiguous matches stay out of automatic recovery. Inspect the exact source URLs in `config.linkRepairs`. Links use the repository's `HEAD` and keep queries and fragments. The check runs offline, so confirm that readers have access and that the default branch contains the same files.
+
+For a VuePress manual beside `snippets/` and `assets/`, the CLI recognizes standalone lines such as `@[code](@snippets/install.sh)` and relative images such as `../assets/diagram.png`. It displays code as escaped text without running VuePress configuration. Review `includeRoots['@snippets']` and `siblingAssets` before publishing. Only referenced raster images are copied from the sibling assets folder.
+
 PyMdown snippets can also load [project documents and their images](#include-project-documents) from the checkout. Review the filenames in `config.repositoryIncludes` and the image list in the import notes.
 
 No checkout is downloaded. The saved settings use relative paths, so keep the checkout available for builds and CI. To work independently, run `npx mark-static eject ../docs-app` after saving a config, or `npx mark-static export ./docs --repository ../upstream --out-dir ../docs-app` without one. The export copies referenced documents, examples and images.
@@ -275,6 +281,8 @@ JSON output, piped commands and explicit selections skip prompts. A changed sugg
 ### Map an old URL prefix
 
 Run `npx mark-static import ./docs --guide` to detect prefixes that can be removed or replaced. For example, a link to `/docs/concepts/routing#params` can lead to `latest/concepts/routing.md#params` when you import a versioned manual. The importer looks for at least two distinct published pages, checks the linked headings and leaves ambiguous choices for individual review.
+
+The guide withholds a rule if a sibling manual competes for the same path, a page would link back to itself, or two links in the same paragraph, list item or table cell would lead to the same destination. A link to a section on the current page can still qualify. If you add a checkout or change the articles, regenerate the review before approving a rule. The importer rejects stale selections.
 
 ```js
 export default {

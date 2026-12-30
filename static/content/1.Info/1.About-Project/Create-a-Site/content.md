@@ -131,6 +131,12 @@ npx mark-static import ./docs --repository ../upstream --guide
 
 For a nested or ambiguous layout, add `--repository-path docs/en/docs` to identify the original directory. Omit the first directory to use the checkout's own documentation. With `--repository`, `preview` always starts a live server.
 
+Two manuals can share a filename. For example, `explore.md` can be a local tutorial while `/commands/docs/explore.md` refers to a command in a sibling manual. Local pages take priority. With a matching GitHub checkout, the CLI can link to the exact sibling file after checking the path and any linked heading. Review `config.linkRepairs` and confirm that readers can open the file on the default branch. The CLI checks the checkout offline.
+
+The guide skips broad URL prefix suggestions that compete with sibling files, create self-links or repeat a nearby destination. Rebuild the review after adding a checkout to see the updated choices.
+
+For a VuePress manual next to `snippets/` and `assets/`, check the recovered code and images. A line such as `@[code](@snippets/install.sh)` displays a code block. A reference such as `../assets/diagram.png` includes the referenced raster image.
+
 Use `import` with `--json` to review `repositoryRecovery`, the proposed image and example directories, and any GitHub links. Add `--write` to save a new configuration. The saved settings refer to local files. Keep the checkout available when you build or export a standalone site while the files are present.
 
 ## Upgrade a standalone site
