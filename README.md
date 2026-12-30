@@ -200,6 +200,9 @@ An article can have valid links and still be missing its examples or instruction
 | `removed-link`        | The label lost its destination. Restore the heading, supply repository metadata or review the link with `--guide`.                         |
 | `page-fallback`       | The link still opens the page but lost its section. Check the original fragment.                                                           |
 | `unavailable-include` | An example or included file could not be expanded. Check the path, selector and trusted `includeRoots`.                                    |
+| `ambiguous-snippet`   | Several directories satisfy the same prefix. Review the paths in the CLI and set `includeRoots` to the intended folder.                    |
+| `unexpanded-snippet`  | A PyMdown directive appeared in the article. Move it out of raw HTML or use a Markdown fence for literal examples.                         |
+| `incomplete-snippet`  | A selection was empty or the rendered code changed or disappeared. Check the selector and surrounding HTML.                                |
 | `api-reference`       | A symbol, selected member or literal Python export is missing. Check the package version or supply generated Markdown.                     |
 | `api-limit`           | Check the reported limit. Split large references across pages or supply generated Markdown for an oversized Python file.                   |
 | `api-cross-reference` | A guide or docstring names a local API without a unique published target. Check the name, member selection and edition.                    |
@@ -210,7 +213,7 @@ An article can have valid links and still be missing its examples or instruction
 | `template-call`       | A call such as `{{ install() }}` appears in the article. Expand it upstream or put literal examples in code.                               |
 | `mdx-import`          | Static MDX still displays an import statement. Convert the affected components to Markdown.                                                |
 
-These checks use the rendered article and the compiler's link and include decisions. They never run template calls or imported components. Review custom templates visually as well. A clean report cannot establish that every upstream feature survived.
+The compiler compares each included code block with its text after highlighting and HTML sanitization. It checks each occurrence separately, including selections combined in one fence. The checks never execute examples, template calls or imported components. Review custom templates visually as well. A clean report cannot establish that every upstream feature survived.
 
 Ordinary builds warn about incomplete content. Run `npx mark-static check` or `npx mark-static build --strict` to fail on warnings. Existing errors, including unsafe includes and missing local pages, still stop ordinary builds.
 
@@ -656,7 +659,15 @@ Included Markdown participates in heading IDs, search and link checks. Its links
 
 PyMdown snippets work with local files. Put `--8<-- "partials/intro.md"` on its own line to include Markdown, or put `--8<-- "examples/demo.cpp:2:8"` inside a code fence to display lines 2 through 8. Use `:name` for a section between `--8<-- [start:name]` and `--8<-- [end:name]`. Put unquoted paths between two standalone `--8<--` lines to include a list of files. A leading semicolon escapes a directive or skips a list entry. The compiler never fetches remote snippets.
 
-In MkDocs content, indent the body under `!!! note`, `??? example`, `???+ example` or `=== "Tab label"` by four spaces. Nested fences keep their language and indentation. Local SVG snippets outside fences use the image pipeline. See [PyMdown snippets](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#pymdown-snippets) for examples.
+In MkDocs content, indent the body under `!!! note`, `??? example`, `???+ example` or `=== "Tab label"` by four spaces. Nested fences keep their language and indentation. Local SVG snippets outside fences use the image pipeline. A path starting with the exact `site.repositoryPath` can resolve to a diagram inside a nested manual. See [PyMdown snippets](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#pymdown-snippets) for examples.
+
+For `--8<-- "python/guide/start.py:connect"`, automatic detection looks for language folders in conventional locations such as `src/python` within the documentation tree and `snippets/python` or `examples/python` in the checkout. For a guide in `docs/source/guide`, the CLI can infer `includeRoots: { python: '../src/python' }` from `docs/source/src/python`. To inspect a copied guide, run
+
+```bash
+npx mark-static import ./docs --repository ../upstream --repository-path docs/source/guide --json
+```
+
+The CLI checks published articles and requires one directory that satisfies every request for the prefix. Each named section needs a single matching start and end marker with content between them. Local examples take priority over a checkout. When several directories match, the CLI lists the choices and leaves the examples unresolved. Check `config.includeRoots` and `contentIssues` before using `--write`.
 
 For a full checkout, the CLI can detect a sibling `docs_src` in a MkDocs or GitHub project and `listings` or `examples` for mdBook. Review `includeRoots` in the import report before publishing. Use `--no-config` with `dev`, `check` or `build` to restrict includes to the Markdown tree. In an existing config, map each supported prefix to a trusted directory relative to that tree.
 

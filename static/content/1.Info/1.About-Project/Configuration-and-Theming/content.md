@@ -252,6 +252,9 @@ Run `npx mark-static import ./docs --json` to review `contentIssues` after repai
 - A `removed-link` leaves its label as text. A `page-fallback` still opens the destination page but loses the requested section.
 - For missing Python symbols, unsupported member options, unexpanded directives or unclosed code fences, [review API coverage](../Markdown-Extensions/content.md#review-api-coverage).
 - An `unavailable-include` leaves a placeholder. Check the original file, selected lines and trusted `includeRoots`.
+- An `ambiguous-snippet` has several matching [example directories](../Markdown-Extensions/content.md#find-example-directories). Run `import` to see the paths and map the prefix to one trusted directory.
+- An `unexpanded-snippet` appears as a directive in the article. Move it out of raw HTML or put literal examples in a Markdown fence.
+- An `incomplete-snippet` has an empty selection or a missing or changed code block after rendering. Check the range or section and the surrounding HTML. The compiler compares each block separately after highlighting and sanitization.
 - An `empty-article` has no visible text or image. A generated overview with links counts as content.
 - A `template-call` such as `{{ install() }}` or an `mdx-import` appears as prose. Generate static Markdown before importing, or put literal examples in code.
 

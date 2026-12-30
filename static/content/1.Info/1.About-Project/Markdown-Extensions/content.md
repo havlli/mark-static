@@ -485,6 +485,30 @@ examples/client.output:-2:
 
 Ranges count from one and include both endpoints. Use `:4` to read from line four to the end or `:1:2,5:7` to combine ranges. Skip a file in a list with a leading semicolon. To show a literal directive, use a Markdown fence or prefix the marker with `;`.
 
+#### Find example directories
+
+Suppose a guide in `docs/source/guide` uses `--8<-- "python/guide/start.py:connect"`. Its examples live next to the guide in `docs/source/src/python`. Run the following from the checkout to inspect the proposed mapping.
+
+```bash
+npx mark-static import docs/source/guide --json
+```
+
+For a copied guide, run `npx mark-static import ./docs --repository ../upstream --repository-path docs/source/guide --json`. A copy with its own complete example directory keeps its local examples. The paths in `config.includeRoots` are relative to the Markdown folder. For the original guide, the mapping is
+
+```js
+export default {
+	includeRoots: { python: '../src/python' }
+};
+```
+
+Automatic detection checks conventional locations such as `snippets/python`, `examples/python` and the documentation tree's `src/python`. It checks every requested file, range and section for that prefix across published pages. Named sections need a unique pair of markers and a nonempty selection. A local `python/` entry or an explicit mapping takes priority. If several directories match, run `import` to see the choices and configure the intended folder.
+
+Preview, check and build apply the mapping in memory when automatic detection is enabled. Run `import --write` to save a new configuration. The [content fidelity report](../Configuration-and-Theming/content.md#check-content-fidelity) flags missing and altered examples. A hidden setup cell containing only one fenced PyMdown directive stays out of the article and search. The compiler never executes it.
+
+For an SVG snippet outside a fence, a path such as `docs/source/guide/images/chart.svg` can resolve to the local `images/chart.svg` when `site.repositoryPath` is `docs/source/guide`. The renderer uses an image element and keeps the SVG markup out of the article.
+
+#### Share project documents
+
 To share a project README and license with your documentation, use the filenames directly. For example, put the following in `docs/index.md`.
 
 ````md
