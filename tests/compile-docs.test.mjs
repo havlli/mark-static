@@ -663,6 +663,96 @@ test('checkout links only recover literal root project documents while local art
 	assert.match(next.html.get('/'), /href="\/manual\/content\/changelog#v1">Changes/);
 });
 
+test('automatic sibling links refresh when anchors, drafts and local pages change', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Start\n\n[See](/reference/guide#install) [Second](../reference/guide.md#install)',
+		'../reference/guide.md': '# Guide\n\n## Install'
+	});
+	const config = {
+		site: { repositoryPath: 'docs', repositoryUrl: 'https://github.com/acme/docs' }
+	};
+	const watched = new Set();
+	const compile = createDocsCompiler({
+		...options,
+		config,
+		autoRepair: { projectRoot: options.rootDir, repositoryRoot: options.rootDir },
+		watchImage: (name) => watched.add(name)
+	});
+	const guide = path.join(options.rootDir, 'reference/guide.md');
+	const first = await compile();
+	assert.equal(first.repairs.linkRepairs.length, 2);
+	assert.deepEqual(first.errors, []);
+	assert.ok(watched.has(guide));
+	assert.match(first.html.get('/'), /blob\/HEAD\/reference\/guide.md#install/);
+	await fs.writeFile(guide, '# Guide\n\n## Uninstall');
+	assert.equal((await compile([guide])).errors.length, 2);
+	await fs.writeFile(guide, '---\ndraft: true\n---\n# Install');
+	assert.equal((await compile([guide])).errors.length, 2);
+	await fs.writeFile(guide, '# Install');
+	const local = path.join(options.rootDir, 'docs/reference/guide.md');
+	await fs.mkdir(path.dirname(local));
+	await fs.writeFile(local, '# Install');
+	const restored = await compile([path.dirname(local), local, guide]);
+	assert.deepEqual(restored.errors, []);
+	assert.match(restored.html.get('/'), /href="\/manual\/content\/reference\/guide#install"/);
+	assert.equal(restored.repairs.linkRepairs.length, 1);
+});
+
+test('sibling discovery rejects unsafe paths, drafts, nested checkouts and competing landings', async (t) => {
+	const bad = [
+		'/manual/hidden.md',
+		'/manual/partial',
+		'/manual/either',
+		'/manual/both/',
+		'/manual/gone.md',
+		'/manual/bad.md',
+		'/manual/linked.md',
+		'/sub/docs/page.md',
+		'/manual%2Fpublic.md',
+		'/manual/sub/../public.md',
+		'/manual/.hidden.md',
+		'/manual/public.md#missing',
+		'/manual/draft.md',
+		'/manual/other.md',
+		'../manual/missing.md',
+		'../manual/sub/../public.md',
+		'../manual/hidden.md',
+		'/internal',
+		'/internal.md'
+	];
+	const options = await fixture(t, {
+		'index.md': '# Start\n\n' + bad.map((url) => '[Target](' + url + ')').join(' '),
+		'../manual/public.md': '# Public',
+		'../manual/hidden.md': '---\ndraft: true\n---\n# Draft',
+		'../manual/bad.md': '---\ninvalid: [\n---\n# Invalid',
+		'../manual/.hidden.md': '# Hidden',
+		'../manual/partial.md': '# A',
+		'../manual/partial.mdx': '# B',
+		'../manual/either.md': '# A',
+		'../manual/either/index.md': '# B',
+		'../manual/both/README.md': '# A',
+		'../manual/both/index.md': '# B',
+		'../sub/.git': 'gitdir: ../other',
+		'../sub/docs/page.md': '# Nested',
+		'manual/draft.md': '---\ndraft: true\n---\n# Draft',
+		'../manual/draft.md': '# Remote',
+		'../manual/other.md': '# Linked',
+		'../internal.md': '# Internal'
+	});
+	const target = path.join(options.rootDir, 'manual/public.md');
+	await fs.symlink(target, path.join(options.rootDir, 'manual/linked.md'));
+	await fs.symlink(target, path.join(options.rootDir, 'docs/manual/other.md'));
+	const result = await compileDocs({
+		...options,
+		config: { site: { repositoryPath: 'docs', repositoryUrl: 'https://github.com/acme/docs' } },
+		autoRepair: { projectRoot: options.rootDir, repositoryRoot: options.rootDir }
+	});
+	assert.deepEqual(result.repairs, {});
+	assert.equal(result.errors.length, bad.length, result.errors.join('\n'));
+	assert.equal(result.assets.size, 0);
+});
+
 test('automatic repairs use an indexed demo only while directory links agree', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '# Manual\n\n[Try](./demo/) [Clear](/demo/?text=)',

@@ -156,6 +156,7 @@ test('published package contains the scaffold CLI template payload', async () =>
 	assert.equal(files.has('scripts/review-recovery.mjs'), true);
 	assert.equal(files.has('src/lib/review-website.js'), true);
 	assert.equal(files.has('scripts/automatic-repairs.mjs'), true);
+	assert.equal(files.has('scripts/sibling-docs.mjs'), true);
 	assert.equal(files.has('scripts/link-suggestions.mjs'), true);
 	assert.equal(files.has('scripts/import-repairs.mjs'), true);
 	assert.equal(files.has('scripts/url-prefixes.mjs'), true);
@@ -984,6 +985,87 @@ test('nested MkDocs recovers declared snippets without a GitHub origin and respe
 	assert.equal(detached.repositoryRecovery.examples, 1);
 	assert.deepEqual([...detached.errors, ...detached.warnings], []);
 	await run('check');
+});
+
+test('a checkout recovers exact sibling manuals while retaining local articles and saved repairs', async (t) => {
+	const source = [
+		'# Manual',
+		'[Tutorial](explore.md) [Command](/commands/docs/explore.md)',
+		'[Usage](/commands/docs/explore.html?mode=all#usage) [Clean](/commands/docs/explore)',
+		'[Index](/commands/) [Index HTML](/commands/index.html) [Relative](../commands/docs/explore#usage)',
+		'[SDK](/reference/Client%20SDK.md#api) [Local](/reference/local.md)'
+	].join('\n\n');
+	const { cwd, run, inspect } = await importFixture(t, {
+		'copy/index.md': source,
+		'copy/explore.md': '# Tutorial',
+		'copy/reference/local.md': '# Local',
+		'upstream/book/index.md': source,
+		'upstream/.git/config': '[remote "origin"]\nurl = https://github.com/acme/manual.git',
+		'upstream/commands/docs/explore.md': '# Reference\n\n## Usage\n\nUnpublished text',
+		'upstream/commands/README.md': '# Commands',
+		'upstream/reference/Client SDK.md': '# API',
+		'upstream/reference/local.md': '# Different'
+	});
+	const args = ['copy', '--repository', 'upstream'];
+	const plan = await inspect(...args);
+	const github = 'https://github.com/acme/manual/blob/HEAD/';
+	assert.deepEqual(plan.errors, []);
+	assert.equal(plan.repositoryRecovery.links, 7);
+	assert.deepEqual(Object.fromEntries(plan.config.linkRepairs.map((r) => [r.from, r.to])), {
+		'/commands/docs/explore.md': github + 'commands/docs/explore.md',
+		'/commands/docs/explore.html?mode=all#usage':
+			github + 'commands/docs/explore.md?mode=all#usage',
+		'/commands/docs/explore': github + 'commands/docs/explore.md',
+		'/commands/': github + 'commands/README.md',
+		'/commands/index.html': github + 'commands/README.md',
+		'../commands/docs/explore#usage': github + 'commands/docs/explore.md#usage',
+		'/reference/Client%20SDK.md#api': github + 'reference/Client%20SDK.md#api'
+	});
+	await run('check', ...args);
+	await run('import', ...args, '--write');
+	await fs.rename(path.join(cwd, 'upstream'), path.join(cwd, 'moved'));
+	await run('check');
+	assert.equal(await fs.readFile(path.join(cwd, 'copy/index.md'), 'utf8'), source);
+});
+
+test('sibling destinations veto conflicting prefix and individual suggestions even without a remote', async (t) => {
+	const source =
+		'# Start\n\n[Command](/commands/a.md) [B](/commands/b.md) [C](/commands/c.md) [D](/commands/d.md#details)';
+	const { cwd, inspect, run } = await importFixture(t, {
+		'docs/index.md': source,
+		'docs/a.md': '# A',
+		'docs/b.md': '# B',
+		'docs/c.md': '# C',
+		'docs/d.md': '# D\n\n## Details'
+	});
+	const before = await inspect();
+	const choice = before.repairSuggestions.find((item) => item.setting === 'urlPrefixes');
+	assert.ok(choice);
+	await fs.mkdir(path.join(cwd, '.git'));
+	await fs.mkdir(path.join(cwd, 'commands'));
+	await fs.writeFile(path.join(cwd, 'commands/a.md'), '# A command');
+	await fs.writeFile(path.join(cwd, 'commands/d.md'), '# D command\n\n```md\n## Details\n```');
+	const conflict = await inspect();
+	assert.equal(conflict.errors.length, 4);
+	assert.equal(
+		conflict.unresolvedLinks.find((link) => link.url === '/commands/a.md').suggestion,
+		undefined
+	);
+	assert.deepEqual(conflict.repairSuggestions, []);
+	await assert.rejects(run('import', '--accept-repair', choice.id), /stale repair/);
+	await fs.writeFile(
+		path.join(cwd, '.git/config'),
+		'[remote "origin"]\nurl = https://github.com/acme/project.git'
+	);
+	const resolved = await inspect();
+	assert.equal(resolved.config.linkRepairs.length, 1);
+	assert.equal(resolved.errors.length, 3);
+	assert.deepEqual(resolved.repairSuggestions, []);
+	assert.deepEqual(resolved.headingRepairs, []);
+	assert.match(
+		resolved.unresolvedLinks.find((link) => link.url.endsWith('#details')).action,
+		/sibling/
+	);
 });
 
 test('checkout recovery keeps conflicting relative and absolute source links unresolved', async (t) => {

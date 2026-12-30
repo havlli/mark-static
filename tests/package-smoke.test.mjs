@@ -202,13 +202,14 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			const cwd = path.join(fixture, 'detached');
 			const upstream = path.join(cwd, 'upstream');
 			const home =
-				'# Manual\n\n[Project](../README.md) ![Chart](/chart.png)\n\n{{#include ../examples/demo.js}}';
+				'# Manual\n\n[Project](../README.md) ![Chart](/chart.png)\n\n[Command](/commands/docs/explore.md#usage)\n\n{{#include ../examples/demo.js}}';
 			const files = {
 				'upstream/.git/config': '[remote "origin"]\nurl = git@github.com:acme/manual.git',
 				'upstream/README.md': '# Project',
 				'upstream/docs/index.md': home,
 				'upstream/docs/reference.md': '# Reference',
 				'upstream/docs/guide.md': '# Upstream',
+				'upstream/commands/docs/explore.md': '# Explore\n\n## Usage\n\nSeparate manual body',
 				'upstream/website/static/chart.png': 'chart',
 				'upstream/website/static/unused.png': 'unused',
 				'upstream/examples/demo.js': 'console.log("firstExample")',
@@ -224,6 +225,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			const config = path.join(upstream, 'markstatic.config.js');
 			await fs.writeFile(config, 'throw new Error("never execute")');
 			const link = 'https://github.com/acme/manual/blob/HEAD/README.md';
+			const command = 'https://github.com/acme/manual/blob/HEAD/commands/docs/explore.md#usage';
 			await withServer(
 				cli,
 				cwd,
@@ -231,6 +233,8 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 				async (request, waitFor, logs) => {
 					const start = await (await request('/')).text();
 					assert.ok(start.includes(link), logs());
+					assert.ok(start.includes(command), logs());
+					assert.doesNotMatch(start, /Separate manual body/);
 					assert.match(start, /firstExample/);
 					assert.doesNotMatch(start, /data-ms-unresolved/);
 					assert.match(logs(), /Using repository files from upstream\/docs/);
@@ -256,13 +260,15 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			const read = (file) => fs.readFile(path.join(output, file), 'utf8');
 			const built = await read('index.html');
 			assert.ok(built.includes(link));
+			assert.ok(built.includes(command));
+			assert.doesNotMatch(built, /Separate manual body/);
 			assert.match(built, /secondExample/);
 			assert.match(built, /src="\/manual\/content\/chart.png"/);
 			assert.ok(!built.includes(cwd));
 			assert.match(await read('content/guide.html'), /New paragraph/);
 			assert.equal(await read('content/chart.png'), 'updated');
 			const published = await fs.readdir(output, { recursive: true });
-			assert.ok(!published.some((file) => /unused\.png|private\.js|demo\.js/.test(file)));
+			assert.ok(!published.some((file) => /unused\.png|private\.js|demo\.js|explore\./.test(file)));
 			assert.equal(await exists(config), false);
 			assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
 			assert.equal(await fs.readFile(path.join(upstream, 'docs/guide.md'), 'utf8'), '# Upstream');

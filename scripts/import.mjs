@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { compileDocs } from './compile-docs.mjs';
 import { commonJSConfig, detectImport, relativeDir } from './detect-import.mjs';
+import { siblingDocuments } from './sibling-docs.mjs';
 import { collectReferences, localRepairs } from './automatic-repairs.mjs';
 import { suggestExternalLinks } from './external-link-suggestions.mjs';
 import { planGeneratedDocs } from './generated-docs.mjs';
@@ -66,7 +67,12 @@ async function validateImport(options) {
 		...hooks,
 		onDiagnostic: (diagnostic) => diagnostics.push(diagnostic)
 	});
-	return { ...compiled, ...evidence, diagnostics, prefixes: suggestUrlPrefixes(evidence.missing) };
+	return {
+		...compiled,
+		...evidence,
+		diagnostics,
+		prefixes: suggestUrlPrefixes(evidence.missing, options.siblings?.conflicts)
+	};
 }
 
 export async function planImport(
@@ -109,6 +115,7 @@ export async function planImport(
 	if (staticMdx) config.staticMdx = true;
 	const hosted = new Set();
 	const options = {
+		siblings: siblingDocuments(detected),
 		rootDir: root,
 		contentDir: content,
 		config,

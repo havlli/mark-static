@@ -7,6 +7,7 @@ import {
 	publicEntry,
 	resolveImageRoot
 } from './content-paths.mjs';
+import { siblingDocuments } from './sibling-docs.mjs';
 import { repairHeadings } from './heading-repairs.mjs';
 import { isRedirectPath } from './redirects.mjs';
 
@@ -138,7 +139,7 @@ export function localRepairs(content, detected, compiled, notes, watchFile) {
 		for (const [file, references] of Map.groupBy(compiled.missing, (item) => item.file)) {
 			// Paths above the Markdown root and project documents need an
 			// exact article and URL. Never share them with other spellings.
-			if (references.some((item) => item.checkout)) {
+			if (references.some((item) => item.checkout || item.sibling)) {
 				for (const { source, url, checkout } of references) {
 					if (!checkout) continue;
 					const { target, directory, href } = checkout;
@@ -173,7 +174,13 @@ export function localRepairs(content, detected, compiled, notes, watchFile) {
 	// A full path in a detected image root takes priority over a shorter
 	// match. Recheck with the selected root before reporting any recoveries.
 	for (const { asset } of compiled.imageRepairs) images.add(asset);
-	const roots = imageRoots(content, images, detected.source, projectRoot, watchFile);
+	const roots = imageRoots(
+		content,
+		images,
+		detected.source,
+		projectRoot ?? detected.imageBoundary,
+		watchFile
+	);
 	if (roots.length === 1) settings.imageRoot = roots[0];
 	if (titles.size) settings.fallbackTitles = Object.fromEntries(titles);
 	if (links.size) settings.repositoryLinks = Object.fromEntries(links);
@@ -200,12 +207,15 @@ export function inferredTitle(title) {
 export function resolveWithRepairs(options, content, resolve, titles) {
 	const { config = {}, autoRepair, watchImage } = options;
 	const settings = {};
+	const detected = { source: content, ...autoRepair, config };
+	const siblings = siblingDocuments(detected, watchImage);
 	function check() {
 		const { hooks, evidence } = collectReferences();
 		const diagnostics = [];
 		const assets = options.sourceAssets && new Map();
 		const result = resolve({
 			...options,
+			siblings,
 			...hooks,
 			config: { ...config, ...settings },
 			sourceAssets: assets,
@@ -214,7 +224,6 @@ export function resolveWithRepairs(options, content, resolve, titles) {
 		return { evidence, result, diagnostics, assets };
 	}
 	let pass = check();
-	const detected = { source: content, ...autoRepair, config };
 	const local = localRepairs(content, detected, pass.evidence, new Set(), watchImage);
 	Object.assign(settings, local.settings);
 	if (Object.keys(settings).length) {

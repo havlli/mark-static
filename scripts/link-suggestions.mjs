@@ -331,6 +331,9 @@ export function individualLinks(content, compiled, anchors, website) {
 				link.action =
 					'Run mark-static import --json and inspect generatedRepairs. Supply rendered Markdown with --generated-docs if needed.';
 		}
+		if (items[0].sibling)
+			link.action =
+				'Check the destination in the sibling documentation. Confirm the repository URL, page and section before linking.';
 		const choice = !link.action && suggest(items, context);
 		if (choice) {
 			// Bind replay to the reviewed destination and its scope. Neither the

@@ -772,7 +772,7 @@ function resolveLocalResource(
 	const resource = resourcePath(source, url, contentRoot, key, context.linkRepairs);
 	const { raw, suffix, pathname, absolute, file, asset } = resource;
 	const hash = decode(url.split('#').slice(1).join('#'));
-	let missingPath;
+	let missingPath, sibling;
 	// A folder's README links to children from inside the folder. A paired
 	// sibling file (guide.md next to guide/) still links from its parent.
 	const landing = page.slugPath === page.edition || page.sourcePath === path.posix.dirname(source);
@@ -814,8 +814,13 @@ function resolveLocalResource(
 				const id = resolveFragment(context.prepared.get(sourceOf(home)), hash);
 				if (id) return basePath + home.route + suffix.split('#')[0] + '#' + encodeURIComponent(id);
 			}
-			const checkout = kind === 'link' && canRepair && checkoutLink(context, resource);
-			if (checkout || canInfer(context, resource, heading)) {
+			let checkout;
+			if (kind === 'link' && canRepair) {
+				if (sibling && context.repository)
+					checkout = { target: sibling, href: repositoryLink(context.repository, sibling, suffix) };
+				else if (sibling === undefined) checkout = checkoutLink(context, resource);
+			}
+			if (sibling !== undefined || checkout || canInfer(context, resource, heading)) {
 				const prefixMatches = missingPath && [];
 				if (missingPath && canRepair) {
 					const links = context.prefixLinks;
@@ -832,6 +837,7 @@ function resolveLocalResource(
 					severity,
 					canRepair,
 					...(checkout && { checkout }),
+					...(sibling !== undefined && { sibling: true }),
 					...(heading
 						? { target, headings: context.prepared.get(target).headings }
 						: { key, asset, absolute, prefixMatches, nearby })
@@ -1007,18 +1013,37 @@ function resolveLocalResource(
 			const match = shortPage(context, page, pathname, file);
 			if (match) return pageLink(match);
 			const repaired = context.linkRepairs.has(JSON.stringify([source, 'link', url]));
-			if (!repaired && absolute && (context.urlPrefixes.size || context.prefixLinks)) {
-				const path = prefixPath(context, raw, pathname, file, asset);
-				if (path) {
-					const mapped = context.urlPrefixes.size && mappedPage(context, path);
+			let prefix;
+			if (
+				!repaired &&
+				absolute &&
+				(context.urlPrefixes.size || context.prefixLinks || context.siblings)
+			) {
+				prefix = prefixPath(context, raw, pathname, file, asset);
+				if (prefix) {
+					const mapped = context.urlPrefixes.size && mappedPage(context, prefix);
 					if (mapped) return pageLink(mapped);
-					if (context.prefixLinks) missingPath = path;
+					if (context.prefixLinks) missingPath = prefix;
 				}
 			}
 			const recovered =
 				!repaired &&
 				(missingLanding(context, raw, file, asset, absolute) ?? repositoryPage(context, resource));
 			if (recovered) return pageLink(recovered);
+			// A checkout may contain another manual at this exact path. Only
+			// consult it after local routes, files and explicit repairs.
+			if (
+				!repaired &&
+				context.siblings &&
+				!/[\\\p{Cc}\p{Bidi_Control}]/u.test(suffix) &&
+				(prefix ||
+					(!absolute &&
+						file.startsWith('../') &&
+						raw.startsWith('../') &&
+						referenceTail(raw.replace(/\/$/, ''))))
+			) {
+				sibling = context.siblings.lookup(resource, hash);
+			}
 		}
 
 		// Link to JavaScript examples as source. Never serve them as scripts.
@@ -1033,6 +1058,16 @@ function resolveLocalResource(
 				'site.repositoryPath'
 			);
 		}
+		// With a checkout, do not fall back to constructing an unchecked
+		// source URL when a sibling document is absent or protected.
+		if (
+			outside &&
+			((context.siblings &&
+				/\.(?:md|markdown)$/i.test(file) &&
+				path.posix.join(context.siblings.directory, file).includes('/')) ||
+				context.linkRepairs.has(JSON.stringify([source, 'link', url])))
+		)
+			return missing('link', 'link target not found', file);
 		if (example || outside) {
 			const repoFile = context.repositoryPath
 				? path.posix.join(context.repositoryPath, asset)
@@ -1315,6 +1350,7 @@ function resolvePages(
 		...indexPages(manifest.pages, draftPaths, documentsByRoute),
 		homepage: manifest.editions[0],
 		autoRepair: options.autoRepair,
+		siblings: options.siblings,
 		preview: options.preview,
 		draftPaths,
 		basePath: options.basePath || '',

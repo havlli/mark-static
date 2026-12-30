@@ -46,7 +46,7 @@ function suggestion(setting, from, to, occurrences, source, evidence, scope) {
 	return { id, setting, from, to, occurrences, source, evidence };
 }
 
-export function suggestUrlPrefixes(missing) {
+export function suggestUrlPrefixes(missing, conflicts) {
 	const groups = new Map();
 	for (const link of missing) {
 		const { source, url, file, prefixMatches, canRepair, severity } = link;
@@ -82,7 +82,7 @@ export function suggestUrlPrefixes(missing) {
 	const candidates = [...groups.values()].filter((group) => group.pages.size >= 2);
 	const suggestions = [];
 	for (const candidate of candidates) {
-		if (candidate.conflict) continue;
+		if (candidate.conflict || conflicts?.has(candidate.from)) continue;
 		const { from, to, pages, matches, scope } = candidate;
 		// Copies of a manual can share most paths. Prefer a substitution
 		// only when all its references come from that tree. Never decide

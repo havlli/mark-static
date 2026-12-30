@@ -86,7 +86,7 @@ function matchingSource(content, candidate, pages, automatic) {
 
 // A copied guide may be a subtree of a larger documentation site. Only try
 // these extra locations when comparing actual pages, never as defaults.
-const guideDirectories = ['doc', 'site/content', 'docs/guide', 'packages/guide'];
+const guideDirectories = ['doc', 'book', 'site/content', 'docs/guide', 'packages/guide'];
 
 // Use the renderer's publication rules without loading config or plugins
 // from either project. Drafts never count as evidence.
@@ -265,6 +265,8 @@ export function repositoryHint({ diagnostics, missing, images }) {
 	if (images.some(({ absolute }) => absolute)) reasons.add('site images');
 	if (missing.some(({ file }) => /^(?:examples?|demo)(?:\/|$)|^changelog\.md$/i.test(file)))
 		reasons.add('companion links');
+	if (missing.some(({ absolute, file }) => absolute && /\/[^/]+\.(?:mdx?|markdown)$/i.test(file)))
+		reasons.add('links to sibling documentation');
 	if (reasons.size)
 		return (
 			'If you copied this folder, you may be able to recover ' +

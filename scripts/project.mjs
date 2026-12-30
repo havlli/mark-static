@@ -140,7 +140,8 @@ export async function loadProject(values, directory) {
 	const autoRepair = detected && {
 		source: detected.source,
 		repositoryRoot: detected.repositoryRoot,
-		projectRoot: detected.projectRoot ?? (insideProject ? root : content)
+		projectRoot: detected.projectRoot,
+		imageBoundary: insideProject ? root : content
 	};
 	return {
 		root,
@@ -191,6 +192,7 @@ export async function copyApp(workspace) {
 		'static/.nojekyll',
 		'scripts/compile-docs.mjs',
 		'scripts/automatic-repairs.mjs',
+		'scripts/sibling-docs.mjs',
 		'scripts/link-suggestions.mjs',
 		'scripts/heading-repairs.mjs',
 		'scripts/historical-references.mjs',

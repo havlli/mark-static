@@ -322,7 +322,8 @@ function missingTarget(pages, target, hash, labels) {
 
 export function repairHeadings(content, { pages, fragments, missing }) {
 	const groups = new Map();
-	for (const { target, asset, source, hash, label } of [...fragments, ...missing]) {
+	for (const { target, asset, source, hash, label, sibling } of [...fragments, ...missing]) {
+		if (sibling) continue;
 		if (!target && (!/\.mdx?$/i.test(asset) || !absent(content, asset))) continue;
 		const file = target ?? asset;
 		if (file.includes('#')) continue;
