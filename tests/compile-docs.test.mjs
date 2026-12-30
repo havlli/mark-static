@@ -757,6 +757,7 @@ test('sibling discovery rejects unsafe paths, drafts, nested checkouts and compe
 		'/manual/sub/../public.md',
 		'/manual/.hidden.md',
 		'/manual/public.md#missing',
+		'/manual/home.md#hello',
 		'/manual/draft.md',
 		'/manual/other.md',
 		'../manual/missing.md',
@@ -768,6 +769,7 @@ test('sibling discovery rejects unsafe paths, drafts, nested checkouts and compe
 	const options = await fixture(t, {
 		'index.md': '# Start\n\n' + bad.map((url) => '[Target](' + url + ')').join(' '),
 		'../manual/public.md': '# Public',
+		'../manual/home.md': '---\nlayout: home\nhero:\n  name: Hello\n---\n',
 		'../manual/hidden.md': '---\ndraft: true\n---\n# Draft',
 		'../manual/bad.md': '---\ninvalid: [\n---\n# Invalid',
 		'../manual/.hidden.md': '# Hidden',

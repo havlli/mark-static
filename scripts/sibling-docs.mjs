@@ -92,15 +92,20 @@ export function siblingDocuments({ projectRoot, source, repositoryRoot }, watchF
 		}
 		if (!target) return;
 		if (repositoryRoot !== projectRoot) return null;
-		if (!documents.has(target)) {
+		// Cache validation and slugs, never all the bodies of a large
+		// reference manual. Only lex a page that needs a section check.
+		let doc = documents.get(target);
+		if (!doc || (hash && !doc.ids)) {
 			const bytes = readFileSync(path.join(projectRoot, target));
 			if (!isUtf8(bytes) || bytes.includes(0)) return null;
-			const { data, content } = parseMarkdown(bytes.toString());
+			const raw = bytes.toString();
+			const { data, content } = parseMarkdown(raw);
 			if (data.draft !== undefined && data.draft !== false) return null;
-			documents.set(target, { content });
+			// A hero synthesized from frontmatter has no heading in the file.
+			doc = { ids: hash ? sections(raw.endsWith(content) ? content : '') : undefined };
+			documents.set(target, doc);
 		}
-		const doc = documents.get(target);
-		if (hash && !(doc.ids ??= sections(doc.content)).has(hash)) return null;
+		if (hash && !doc.ids.has(hash)) return null;
 		return target;
 	}
 
