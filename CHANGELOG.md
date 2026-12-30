@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.4.15 - 2026-12-30
 
 - Recover unique filename case differences in Markdown and enabled static MDX links. Check the full path and destination heading consistently on case-sensitive and case-insensitive disks.
 - Use one canonical filename for local images and supported downloads across preview, production builds and standalone exports.
