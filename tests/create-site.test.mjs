@@ -987,6 +987,46 @@ test('nested MkDocs recovers declared snippets without a GitHub origin and respe
 	await run('check');
 });
 
+test('a VuePress manual reuses only referenced sibling examples and raster images in standalone exports', async (t) => {
+	const home = '# Start\n\n@[code](@snippets/try.sh)\n\n![Plot](../assets/plot.png)';
+	const { cwd, run, inspect } = await importFixture(t, {
+		'copy/index.md': home,
+		'upstream/book/index.md': home,
+		'upstream/.vuepress/config.js': 'throw new Error("never execute")',
+		'upstream/snippets/try.sh': 'echo example',
+		'upstream/snippets/other.sh': 'private',
+		'upstream/assets/plot.png': 'picture',
+		'upstream/assets/other.png': 'private'
+	});
+	const args = ['copy', '--repository', 'upstream'];
+	const initial = await inspect('copy');
+	assert.equal(initial.errors.length, 2);
+	await run('check', ...args);
+	await run('export', ...args, '--out-dir', 'portable');
+	const plan = await inspect(...args, '--write');
+	assert.deepEqual([...plan.errors, ...plan.warnings, ...plan.contentIssues], []);
+	assert.equal(plan.repositoryRecovery.images, 1);
+	assert.equal(plan.repositoryRecovery.examples, 1);
+	assert.equal(plan.config.siblingAssets, '../upstream/assets');
+	assert.deepEqual(plan.config.includeRoots, { '@snippets': '../upstream/snippets' });
+	await run('check');
+	const portable = path.join(cwd, 'portable');
+	const files = await fs.readdir(portable, { recursive: true });
+	assert.ok(!files.some((file) => /other\.(png|sh)|static\/.*try\.sh/.test(file)));
+	assert.equal(
+		await fs.readFile(path.join(portable, 'includes/assets/plot.png'), 'utf8'),
+		'picture'
+	);
+	await fs.rename(path.join(cwd, 'upstream'), path.join(cwd, 'removed'));
+	await runCli(['check'], { cwd: portable });
+	assert.equal(await fs.readFile(path.join(cwd, 'copy/index.md'), 'utf8'), home);
+	await fs.mkdir(path.join(cwd, 'copy/@snippets'));
+	await fs.writeFile(path.join(cwd, 'copy/@snippets/try.sh'), 'local');
+	const local = await inspect('copy', '--repository', 'removed');
+	assert.equal(local.config.includeRoots, undefined);
+	assert.deepEqual(local.errors, []);
+});
+
 test('a checkout recovers exact sibling manuals while retaining local articles and saved repairs', async (t) => {
 	const source = [
 		'# Manual',

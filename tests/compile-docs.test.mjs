@@ -663,6 +663,50 @@ test('checkout links only recover literal root project documents while local art
 	assert.match(next.html.get('/'), /href="\/manual\/content\/changelog#v1">Changes/);
 });
 
+test('VuePress sibling resources stay literal, inert and inside the designated folders', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Manual',
+			'@[code](@snippets/example.nu)',
+			'```md\n@[code](@snippets/unused.sh)\n```',
+			'![Local](../assets/local.png) ![Plot](../assets/plot.png?v=2#view)',
+			'![Vector](../assets/unsafe.svg) ![Linked](../assets/link.png)',
+			'![Hidden](../assets/private/../plot.png) ![Nested](../assets/sub/plot.png)',
+			'[Download](../assets/plot.png) ![Absolute](/assets/plot.png)',
+			'@[code](@snippets/../secret.sh)',
+			'@[code](@snippets/sub/hidden.sh)'
+		].join('\n\n'),
+		'assets/local.png': 'local',
+		'../assets/local.png': 'other',
+		'../assets/plot.png': 'chart',
+		'../assets/unsafe.svg': '<svg/>',
+		'../assets/sub/.git': 'gitdir: ../other',
+		'../assets/sub/plot.png': 'private',
+		'../snippets/example.nu': 'print "<script>literal</script>"',
+		'../snippets/unused.sh': 'private',
+		'../snippets/sub/.git': 'gitdir: ../other',
+		'../snippets/sub/hidden.sh': 'private',
+		'secret.sh': 'private'
+	});
+	const root = options.rootDir;
+	await fs.symlink(path.join(root, 'assets/plot.png'), path.join(root, 'assets/link.png'));
+	const compiled = await compileDocs({
+		...options,
+		config: { includeRoots: { '@snippets': '../snippets' }, siblingAssets: '../assets' }
+	});
+	assert.deepEqual([...compiled.companionFiles], [path.join(root, 'snippets/example.nu')]);
+	assert.equal(compiled.assets.get('assets/local.png'), path.join(root, 'docs/assets/local.png'));
+	assert.equal(compiled.assets.get('assets/plot.png'), path.join(root, 'assets/plot.png'));
+	assert.equal(compiled.assets.size, 2);
+	const html = compiled.html.get('/');
+	assert.match(html, /&lt;script&gt;literal/);
+	assert.doesNotMatch(html, /<script>|>private</);
+	assert.match(html, /unused\.sh/);
+	assert.match(html, /src="\/manual\/content\/assets\/plot\.png\?v=2#view"/);
+	assert.equal(compiled.errors.length, 7, compiled.errors.join('\n'));
+	assert.match(compiled.warnings.join(' '), /missing or unsafe include/);
+});
+
 test('automatic sibling links refresh when anchors, drafts and local pages change', async (t) => {
 	const options = await fixture(t, {
 		'index.md':

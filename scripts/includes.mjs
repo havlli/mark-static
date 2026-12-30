@@ -23,6 +23,7 @@ import {
 import { expandFigures, readSnippets, selectSnippet, snippetImage } from './pymdown-snippets.mjs';
 
 const snippet = /^\{\*\s+(\S+?)(?:\s+hl\[(\d+(?::\d+)?(?:,\s*\d+(?::\d+)?)*)\])?\s+\*\}$/;
+const vueSnippet = /^ {0,3}@\[code\]\((@snippets\/[^\s()]+)\)[ \t]*(?=\n|$)/;
 const book =
 	/^\{\{#(include|rustdoc_include|playground)\s+(?:"([^"]+)"|([^\s:"]+))(?::([\w:-]+))?(?:\s+([\w, -]+))?\s*\}\}$/;
 const hugo =
@@ -34,7 +35,7 @@ const exampleFile =
 const markdown = /\.(?:md|markdown)$/i;
 const term = /^\{\{%\s*glossary-term\s+(?:"([\w -]+)"|([\w-]+))\s*%\}\}(?=\s|$)/;
 const includeStart =
-	/\{\{(?:#(?:include|playground|rustdoc_include)|[<%]\s*(?:include|glossary-term))\s|\{\*\s/;
+	/\{\{(?:#(?:include|playground|rustdoc_include)|[<%]\s*(?:include|glossary-term))\s|\{\*\s|@\[code\]\(@snippets\//;
 const nextInclude = new RegExp('\\n {0,3}(?=' + includeStart.source + '|;*-+8<-+|#{1,6}:::)');
 
 export function resolveRepositoryIncludes(contentRoot, setting) {
@@ -207,9 +208,13 @@ export function fileIncludes(context, source, body) {
 				return unavailable();
 			}
 			if (spec.problem) return unavailable(spec.problem, false);
+			if (spec.vuepress && (!isPublicPath(file) || /[%?#\p{Cc}\p{Bidi_Control}]/u.test(file)))
+				return unavailable('unsupported include path');
 			const svg = spec.pymdown && /\.svg$/i.test(file);
 			const example =
-				codeFile.test(file) || (spec.pymdown && (exampleFile.test(file) || isLicense(file)));
+				codeFile.test(file) ||
+				(spec.vuepress && /\.nu$/i.test(file)) ||
+				(spec.pymdown && (exampleFile.test(file) || isLicense(file)));
 			if (/^(?:\/|\w+:)/.test(file) || /[\\\0]/.test(file))
 				return unavailable('unsupported include path');
 			if (stack.length > 12 || ++count > 256) return unavailable('include limit exceeded');
@@ -263,7 +268,7 @@ export function fileIncludes(context, source, body) {
 			files.set(identity, { absolute, prefix, relative, repositoryFile });
 			let input = inputs.get(absolute);
 			if (!input) {
-				const stat = publicEntry(dir, relative);
+				const stat = publicEntry(dir, relative, { stayInCheckout: prefix === '@snippets' });
 				if (
 					!stat?.isFile() ||
 					(repositoryFile &&
@@ -312,6 +317,18 @@ export function fileIncludes(context, source, body) {
 				if (index !== -1) return index + 1;
 			},
 			tokenizer(src) {
+				const vue = vueSnippet.exec(src);
+				if (
+					vue &&
+					(includeRoots.has('@snippets') ||
+						publicEntry(contentRoot, '@snippets')?.isDirectory() ||
+						!isPublicPath(vue[1]))
+				)
+					return expand(
+						{ file: vue[1], code: true, root: true, vuepress: true },
+						this.lexer,
+						vue[0]
+					);
 				if (/^ {0,3}(?:#{1,6}[ \t]*)?:::/.test(src)) {
 					const ref = readApiReference(src);
 					if (ref) {

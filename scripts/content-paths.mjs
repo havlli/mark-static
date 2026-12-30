@@ -55,12 +55,13 @@ export function absent(content, file) {
 }
 
 // Check every component before reading a link target, including intermediate directories.
-export function publicEntry(root, file) {
+export function publicEntry(root, file, { stayInCheckout = false } = {}) {
 	if (!root || !isPublicPath(file)) return;
 	let current = root;
 	let stat;
 	for (const segment of file.split('/')) {
 		if (stat && !stat.isDirectory()) return;
+		if (stayInCheckout && lstatSync(path.join(current, '.git'), { throwIfNoEntry: false })) return;
 		current = path.join(current, segment);
 		stat = lstatSync(current, { throwIfNoEntry: false });
 		if (!stat || stat.isSymbolicLink()) return;

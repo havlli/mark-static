@@ -158,6 +158,10 @@ export async function planImport(
 					'.'
 			);
 	}
+	if (config.siblingAssets) {
+		if (!compiled.siblingImages.size) delete config.siblingAssets;
+		else notes.add('Review referenced images from ' + config.siblingAssets + ' before publishing.');
+	}
 	if (!staticMdx && mdxFiles)
 		notes.add(
 			`Skipped ${count(mdxFiles, 'MDX file')}. Use --static-mdx to include MDX as static Markdown.`

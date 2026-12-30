@@ -241,11 +241,15 @@ async function copySite(targetDir, project, config) {
 		apiPackage,
 		repositoryFile,
 		repositoryImage,
+		siblingImage,
 		siteImage,
 		relative
 	} of external.values()) {
 		let dir;
-		if (siteImage) {
+		if (siblingImage) {
+			dir = '../../includes/assets';
+			config.siblingAssets = dir;
+		} else if (siteImage) {
 			dir = '.mark-static-images';
 			config.imageRoot = dir;
 		} else if (repositoryFile || repositoryImage) {
@@ -372,6 +376,8 @@ export async function eject(args) {
 	if (project.config.imageRoot !== undefined) {
 		inputs.push(resolveImageRoot(project.content, project.config.imageRoot));
 	}
+	if (project.config.siblingAssets !== undefined)
+		inputs.push(resolveImageRoot(project.content, project.config.siblingAssets));
 	if (pluginEntries(project.config.plugins).some((item) => item.local))
 		inputs.push(path.join(project.root, 'plugins'));
 	if (project.standalone) inputs.push(path.join(project.root, 'static'));
@@ -391,6 +397,7 @@ export async function eject(args) {
 	// Referenced images now live in static/content. Preserve the remote path
 	// for source links even though the Markdown directory has changed name.
 	delete config.imageRoot;
+	delete config.siblingAssets;
 	if (config.site.repositoryUrl)
 		config.site.repositoryPath ??= repositoryDirectory(project.content);
 	config.site.basePath = normalizeBase(values.base ?? config.site.basePath);

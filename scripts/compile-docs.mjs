@@ -13,6 +13,7 @@ import {
 	isPublicPath,
 	projectDocument,
 	publicEntry,
+	resolveDirectory,
 	resolveImageRoot,
 	imageSource
 } from './content-paths.mjs';
@@ -293,11 +294,35 @@ function prefixedImage(context, source, url, { raw, file, asset }) {
 	return match;
 }
 
+// A literal ../assets/ reference can leave a VuePress manual by one
+// directory. Never use that folder for absolute URLs, downloads or SVGs.
+function siblingImage(context, source, url, { raw, file }) {
+	const root = context.siblingAssets;
+	if (
+		!root ||
+		!file.startsWith('../assets/') ||
+		!/^(?:\.\.\/)+assets\//.test(raw) ||
+		!imageExtension.test(file) ||
+		/\.svg$/i.test(file) ||
+		context.linkRepairs.has(JSON.stringify([source, 'image', url]))
+	)
+		return;
+	const output = referenceTail(raw);
+	if (!output || '../' + output !== file || !absent(context.contentRoot, output)) return;
+	const relative = output.slice('assets/'.length);
+	const stat = publicEntry(root, relative, { stayInCheckout: true });
+	const absolute = path.join(root, relative);
+	if (!stat?.isFile()) return;
+	context.watchImage?.(absolute);
+	context.siblingImages.set(output, absolute);
+	return { output, file: absolute };
+}
+
 function resolveAsset(context, source, url, key, resource) {
 	const { contentRoot, staticRoot, imageRoot } = context;
 	const { asset, file, absolute } = resource;
 	if (isAsset(contentRoot, asset)) return { output: asset, file: path.join(contentRoot, asset) };
-	if (!absolute) return;
+	if (!absolute) return key === 'src' && siblingImage(context, source, url, resource);
 	if (isAsset(staticRoot, file)) return { static: true };
 	if (key !== 'src') return;
 
@@ -1131,7 +1156,7 @@ export async function collectContentFiles(
 ) {
 	const cache = createCache();
 	const assets = new Map();
-	const { repositoryImages, apiPackages, errors, repairs } = await compileDocs(
+	const { repositoryImages, siblingImages, apiPackages, errors, repairs } = await compileDocs(
 		{
 			rootDir,
 			contentDir,
@@ -1177,6 +1202,16 @@ export async function collectContentFiles(
 					siteImage: true
 				});
 			} else if (companions.has(file)) files.delete(output);
+		}
+	}
+	if (externalIncludes) {
+		for (const [output, absolute] of siblingImages) {
+			files.delete(output);
+			externalIncludes.set('sibling:' + output, {
+				absolute,
+				relative: output.slice('assets/'.length),
+				siblingImage: true
+			});
 		}
 	}
 	for (const [file, doc] of cache.documents) {
@@ -1356,6 +1391,8 @@ function resolvePages(
 		basePath: options.basePath || '',
 		contentRoot,
 		imageRoot: resolveImageRoot(contentRoot, options.config?.imageRoot),
+		siblingAssets: resolveDirectory(contentRoot, options.config?.siblingAssets, 'siblingAssets'),
+		siblingImages: new Map(),
 		staticRoot: options.staticRoot ?? path.join(options.rootDir, 'static'),
 		onMissing: options.onMissing,
 		prefixLinks: options.onMissing && !options.autoRepair && new Map(),
@@ -1719,6 +1756,7 @@ function resolvePages(
 		redirects,
 		assets: context.assets,
 		repositoryImages: context.repositoryImages,
+		siblingImages: context.siblingImages,
 		errors,
 		reviewErrors,
 		warnings,

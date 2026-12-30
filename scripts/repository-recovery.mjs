@@ -171,6 +171,21 @@ export async function matchRepository(content, checkout, workingDir, staticMdx =
 // directive. The import pass drops unused mounts before saving the config.
 function companionRoots(source, { config, projectRoot, frameworks }) {
 	if (!projectRoot || projectRoot === source) return;
+	// VuePress manuals can share a snippets alias and a sibling assets
+	// folder. Never evaluate handleImportPath or mount the checkout root.
+	if (frameworks.includes('VuePress') && path.dirname(source) === projectRoot) {
+		const snippets = directory(projectRoot, 'snippets');
+		if (
+			snippets &&
+			snippets !== source &&
+			!nestedCheckout(projectRoot, snippets) &&
+			!lstatSync(path.join(source, '@snippets'), { throwIfNoEntry: false })
+		)
+			(config.includeRoots ??= {})['@snippets'] = relativeDir(source, snippets);
+		const assets = directory(projectRoot, 'assets');
+		if (assets && assets !== source && !nestedCheckout(projectRoot, assets))
+			config.siblingAssets = relativeDir(source, assets);
+	}
 	for (const name of ['examples', 'listings', 'docs_src']) {
 		const dir = directory(projectRoot, name);
 		if (!dir) continue;
@@ -204,6 +219,8 @@ export function detectRepository(content, repository) {
 				throw new Error('Use a checkout from the same release of ' + name + ' as the Markdown.');
 		const documents = config.repositoryIncludes;
 		if (documents) documents.dir = relativeDir(content, path.resolve(source, documents.dir));
+		if (config.siblingAssets)
+			config.siblingAssets = relativeDir(content, path.resolve(source, config.siblingAssets));
 		for (const [key, dir] of Object.entries(config.includeRoots ?? {})) {
 			// A local snippet directory takes precedence over a companion.
 			if (isPublicPath(key) && lstatSync(path.join(content, key), { throwIfNoEntry: false }))
