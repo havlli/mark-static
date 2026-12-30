@@ -138,6 +138,69 @@ test('article neighbors follow sidebar order through groups and skip generated o
 	);
 });
 
+test('sidebar positions order published siblings, search and article links in each edition', async (t) => {
+	const options = await fixture(
+		t,
+		{
+			'docs/alpha.md': '# Getting started',
+			'docs/03.api.md': '---\nsidebar_position: 20\n---\n# API',
+			'docs/start.md': '---\nsidebar_position: 0\n---\n# Welcome',
+			'docs/guide/index.md': '---\nsidebar_position: "10.5"\n---\n# Guide',
+			'docs/guide/a.md': '---\nsidebar_position: 2\n---\n# Second',
+			'docs/guide/b.md': '---\nsidebar_position: 1.5\n---\n# First',
+			'docs/ref.md': '---\norder: 10\nsidebar_position: -5\n---\n# Reference',
+			'docs/hidden.md': '---\ndraft: true\nsidebar_position: -1\n---\n# Private',
+			'docs/de/start.md': '---\nsidebar_position: 50\n---\n# Anfang',
+			'docs/de/alpha.md': '---\nsidebar_position: -2\n---\n# Erste'
+		},
+		{ locales: ['en', 'de'] }
+	);
+	const compile = createDocsCompiler(options);
+	const { manifest, errors, warnings } = await compile();
+	assert.deepEqual([...errors, ...warnings], []);
+	assert.equal(manifest.firstPageRoute, '/content/start');
+	assert.equal(manifest.editions[1].firstPageRoute, '/content/de/alpha');
+	assert.deepEqual(
+		manifest.navigation.map((n) => n.title),
+		['Welcome', 'Reference', 'Guide', 'API', 'Getting started']
+	);
+	assert.equal(manifest.navigation[2].order, 10.5);
+	assert.deepEqual(
+		manifest.searchIndex.map((entry) => entry.title),
+		[
+			'Welcome',
+			'Reference',
+			'Guide',
+			'First',
+			'Second',
+			'API',
+			'Getting started',
+			'Erste',
+			'Anfang'
+		]
+	);
+	const reader = createReader(manifest);
+	assert.equal(reader(manifest.pages[4]).next.route, '/content/api');
+	assert.equal(reader(manifest.pages[6]).next, undefined);
+	const file = path.join(options.rootDir, 'docs/03.api.md');
+	await fs.writeFile(file, '---\nsidebar_position: -1\n---\n# API');
+	const changed = await compile([file]);
+	assert.equal(changed.manifest.firstPageRoute, '/content/api');
+	assert.equal(changed.stats.parsed, 1);
+	assert.deepEqual(changed.manifest, (await compileDocs(options)).manifest);
+});
+
+test('non-numeric sidebar metadata leaves ordinary ordering alone', async (t) => {
+	const files = {};
+	for (const [i, value] of ['false', 'null', '[]', '""', '"0x10"', '.inf', 'auto'].entries())
+		files['docs/page' + i + '.md'] = '---\nsidebar_position: ' + value + '\n---\n# Page ' + i;
+	const { manifest } = await compileDocs(await fixture(t, files));
+	assert.deepEqual(
+		manifest.pages.map((p) => p.order),
+		[1, 2, 3, 4, 5, 6, 7]
+	);
+});
+
 test('existing sites keep their slug rules until they opt into localized paths', async (t) => {
 	const options = await fixture(t, { 'docs/01.API 日本語.md': '# API' });
 	const original = await compileDocs(options);

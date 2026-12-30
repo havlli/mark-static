@@ -48,9 +48,9 @@ export function slugify(value, unicode = false) {
 	return slug || 'untitled';
 }
 
-function orderFromSegment(segment, fallback) {
+function orderFromSegment(segment) {
 	const match = segment.match(/^(\d+)(?=[\s._-]+)/);
-	return match ? Number(match[1]) : fallback;
+	return match ? Number(match[1]) : undefined;
 }
 
 function toPosixPath(value) {
@@ -126,6 +126,15 @@ function normalizeFrontmatter(data, sourcePath) {
 			throw new Error(`${sourcePath}: frontmatter "order" must be a number`);
 		}
 		frontmatter.order = order;
+	} else if (data.sidebar_position !== undefined) {
+		// Treat foreign metadata as a hint. In particular, don't turn null,
+		// booleans or empty strings into a position of zero.
+		const value = data.sidebar_position;
+		const position =
+			typeof value === 'string' && /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(value.trim())
+				? Number(value)
+				: value;
+		if (Number.isFinite(position)) frontmatter.sidebar_position = position;
 	}
 
 	if (data.draft !== undefined) {
@@ -235,7 +244,8 @@ async function readNodeDescriptor(context, absolutePath, segment, fallbackOrder,
 		title = context.inferTitle(toPosixPath(path.relative(context.contentRoot, contentPath)), title);
 		document = { ...document, fallbackTitle: title };
 	}
-	const order = frontmatter.order ?? orderFromSegment(sourceSegment, fallbackOrder);
+	const position =
+		frontmatter.order ?? frontmatter.sidebar_position ?? orderFromSegment(sourceSegment);
 	// Docusaurus uses "/" to identify the original homepage. It isn't a
 	// route segment. Keep a usable article URL alongside our own homepage.
 	const customSlug = frontmatter.slug === '/' ? undefined : frontmatter.slug;
@@ -254,7 +264,8 @@ async function readNodeDescriptor(context, absolutePath, segment, fallbackOrder,
 		frontmatter,
 		hasContent: Boolean(document),
 		isFile,
-		order,
+		order: position ?? fallbackOrder,
+		ordered: position !== undefined,
 		segment,
 		sourceSegment,
 		slug,
@@ -378,7 +389,13 @@ async function readChildDescriptors(context, absolutePath, landing) {
 			children.push(folder, { ...file, slug: alternative });
 		}
 	}
-	return children.sort((a, b) => a.order - b.order || collator.compare(a.title, b.title));
+	// Docusaurus positions may be sparse. Keep unnumbered siblings after
+	// positioned entries without changing the order in other directories.
+	const positioned = children.some((item) => item.frontmatter.sidebar_position !== undefined);
+	return children.sort((a, b) => {
+		if (positioned && a.ordered !== b.ordered) return a.ordered ? -1 : 1;
+		return a.order - b.order || collator.compare(a.title, b.title);
+	});
 }
 
 function findFirstPageRoute(node) {
@@ -393,10 +410,7 @@ function findFirstPageRoute(node) {
 }
 
 async function readNavigationNode(descriptor, context, parent) {
-	const ordered =
-		parent.ordered ||
-		descriptor.frontmatter.order !== undefined ||
-		/^\d+[ ._-]+/.test(descriptor.sourceSegment);
+	const ordered = parent.ordered || descriptor.ordered;
 	const nextSlugSegments = descriptor.home ? [] : [...parent.slugSegments, descriptor.slug];
 	const { prefix } = context.edition;
 	const slugPath = [prefix, ...nextSlugSegments].filter(Boolean).join('/');
