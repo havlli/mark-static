@@ -627,6 +627,9 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 		while (anchors.has(attribs.id));
 		anchors.add(attribs.id);
 	}
+	// Keep links in the same paragraph or list item together for import
+	// diagnostics, without retaining any DOM nodes in the renderer cache.
+	const blocks = new Map();
 	const resources = links.map((node) => {
 		const { attribs } = node;
 		const key = attribs.src ? 'src' : 'href';
@@ -635,7 +638,18 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 		const label = key === 'href' && !isExternalUrl(url) ? clean(innerText(node)) : undefined;
 		const shortcode = attribs['data-ms-ref'] === 'true';
 		delete attribs['data-ms-ref'];
-		return { key, url, attribs, label, shortcode, repositoryImage: repositoryImages.has(attribs) };
+		let parent = node.parent;
+		while (parent?.parent && !['p', 'li', 'td', 'th'].includes(parent.name)) parent = parent.parent;
+		if (!blocks.has(parent)) blocks.set(parent, blocks.size);
+		return {
+			key,
+			url,
+			attribs,
+			label,
+			shortcode,
+			block: blocks.get(parent),
+			repositoryImage: repositoryImages.has(attribs)
+		};
 	});
 	const { headings, headingGroups, sections } = indexSections(document);
 	return {

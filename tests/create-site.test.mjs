@@ -1341,6 +1341,50 @@ test('prefix substitution uses the referring tree and replays only the matching 
 	assert.equal(await fs.readFile(path.join(cwd, 'docs/latest/index.md'), 'utf8'), home);
 });
 
+test('prefix proposals never turn a command reference into a self-link or repeat a nearby article', async (t) => {
+	const home = '# Manual\n\n[A](/commands/a.md) [B](/commands/b.md) [C](/commands/c.md)';
+	const { cwd, inspect, run } = await importFixture(t, {
+		'docs/index.md': home,
+		'docs/a.md': '# A\n\n## Details',
+		'docs/b.md': '# B',
+		'docs/c.md': '# C'
+	});
+	const { planReview } = await import('../scripts/import.mjs');
+	const review = () => planReview({ root: cwd, content: path.join(cwd, 'docs') });
+	const prefix = (plan) => plan.repairSuggestions.find((item) => item.setting === 'urlPrefixes');
+	const original = prefix(await inspect());
+	assert.equal(original.from, '/commands/');
+	const option = (await review()).options.find((item) => item.setting === 'urlPrefixes');
+	await fs.writeFile(
+		path.join(cwd, 'selection.json'),
+		JSON.stringify({ version: 2, repairs: [], recovery: [option.id] })
+	);
+	const write = (file, source) => fs.writeFile(path.join(cwd, 'docs', file), source);
+	await write('a.md', '# A\n\n[Command](/commands/a.md)\n\n## Details');
+	assert.equal(prefix(await inspect()), undefined);
+	await write('a.md', '# A\n\n[Section](/commands/a.md#details)\n\n## Details');
+	assert.ok(prefix(await inspect()));
+	await write('index.md', home + ' and [tutorial](a.md)');
+	const conflict = await inspect();
+	assert.equal(prefix(conflict), undefined);
+	assert.equal(
+		conflict.unresolvedLinks.find(
+			(link) => link.source === 'index.md' && link.url === '/commands/a.md'
+		).suggestion,
+		undefined
+	);
+	assert.equal(
+		(await review()).options.some((item) => item.setting === 'urlPrefixes'),
+		false
+	);
+	await assert.rejects(run('import', '--accept-repair', original.id), /stale repair/);
+	await assert.rejects(run('import', '--review-file', 'selection.json'), /stale recovery/);
+	await write('index.md', home + '\n\n[Tutorial](a.md)');
+	assert.ok(prefix(await inspect()));
+	await write('index.md', home + ' [Section](a.md#details) [Query](a.md?lang=en)');
+	assert.ok(prefix(await inspect()));
+});
+
 test('a prefix cannot switch editions to recover a missing heading or a shared path', async (t) => {
 	const { inspect } = await importFixture(t, {
 		'docs/current/index.md': [

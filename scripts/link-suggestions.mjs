@@ -185,6 +185,13 @@ function headingChoice(links, page, related) {
 		};
 }
 
+// Compare the complete destination, including query and section. An existing
+// link in a different paragraph doesn't establish a conflict.
+export function repeatsDestination({ url, nearby }, route, fragment) {
+	const query = url.split('#', 1)[0].match(/\?.*$/)?.[0] ?? '';
+	return nearby?.has(route + query + (fragment ? '#' + encodeURI(fragment) : ''));
+}
+
 function pageChoice(links, names, pages) {
 	const { source, file, hash } = links[0];
 	const extension = path.posix.extname(file);
@@ -197,6 +204,7 @@ function pageChoice(links, names, pages) {
 	if (named === null || (named && title && title !== named)) return;
 	const page = named ?? title;
 	if (!page || sourceOf(page) === source) return;
+	if (links.some((item) => repeatsDestination(item, page.route, hash))) return;
 	if (!named && /\d/.test(name)) return;
 	// Never silently drop a fragment to make a moved page fit.
 	if (hash && !pages.get(sourceOf(page)).anchors.has(hash)) return;

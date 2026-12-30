@@ -746,9 +746,9 @@ function repairable(context, asset) {
 	);
 }
 
-function resolveResource(context, page, resource) {
+function resolveResource(context, page, resource, nearby) {
 	const { url, key } = resource;
-	const resolved = isExternalUrl(url) ? url : resolveLocalResource(context, page, resource);
+	const resolved = isExternalUrl(url) ? url : resolveLocalResource(context, page, resource, nearby);
 	// Prerendering parses even off-site URLs. Check the final destination
 	// here because a local-looking label can resolve to a remote reference.
 	if (typeof resolved !== 'string' || !isExternalUrl(resolved) || URL.canParse(resolved))
@@ -764,7 +764,8 @@ function resolveResource(context, page, resource) {
 function resolveLocalResource(
 	context,
 	page,
-	{ url, key, label, shortcode, repositoryImage: fromRepository }
+	{ url, key, label, shortcode, repositoryImage: fromRepository },
+	nearby
 ) {
 	const { basePath, sources, routes, contentRoot, staticRoot } = context;
 	const source = sourceOf(page);
@@ -833,7 +834,7 @@ function resolveLocalResource(
 					...(checkout && { checkout }),
 					...(heading
 						? { target, headings: context.prepared.get(target).headings }
-						: { key, asset, absolute, prefixMatches })
+						: { key, asset, absolute, prefixMatches, nearby })
 				});
 			}
 		}
@@ -1587,11 +1588,19 @@ function resolvePages(
 		}
 		const alts = imageAlts.get(source);
 		context.svgRemaining = 4 * 1024 * 1024;
+		const blocks = options.onMissing && new Map();
 		const urls = result.resources.map((resource, i) => {
 			const { url, key, attribs } = resource;
+			let nearby;
+			if (blocks && key === 'href') {
+				if (!blocks.has(resource.block)) blocks.set(resource.block, new Set());
+				nearby = blocks.get(resource.block);
+			}
 			if (key === 'src' && !attribs.alt?.trim() && !alts?.has(url))
 				report('warning', 'alt', `${source}: image is missing alt text: ${url}`, source);
-			const resolved = resolveResource(context, page, resource);
+			const resolved = resolveResource(context, page, resource, nearby);
+			if (nearby && typeof resolved === 'string' && resolved.startsWith(context.basePath + '/'))
+				nearby.add(resolved.slice(context.basePath.length));
 			if (!resolved?.reason) return resolved;
 			if (!unresolved.has(page.route)) unresolved.set(page.route, { source, issues: [] });
 			const { reason, severity, href, destination } = resolved;
@@ -1656,7 +1665,8 @@ function resolvePages(
 			const target = sourceOf(page);
 			for (const { hash, prefixMatches } of links) {
 				const fragment = hash ? resolveFragment(prepared.get(target), hash) : undefined;
-				if (!hash || fragment) prefixMatches.push({ from, to, target, fragment });
+				if (!hash || fragment)
+					prefixMatches.push({ from, to, target, route: page.route, fragment });
 			}
 		});
 	}

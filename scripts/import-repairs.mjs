@@ -1,6 +1,6 @@
 import { hash } from 'node:crypto';
 import { imageSource, resolveImageRoot } from './compile-docs.mjs';
-import { actions, similarHeading } from './link-suggestions.mjs';
+import { actions, repeatsDestination, similarHeading } from './link-suggestions.mjs';
 
 function groupTarget(kind, target) {
 	if (kind !== 'link' && kind !== 'image') return target;
@@ -48,9 +48,10 @@ function suggestion(setting, from, to, occurrences, source, evidence, scope) {
 
 export function suggestUrlPrefixes(missing) {
 	const groups = new Map();
-	for (const { source, url, file, prefixMatches, canRepair, severity } of missing) {
+	for (const link of missing) {
+		const { source, url, file, prefixMatches, canRepair, severity } = link;
 		if (!canRepair || !prefixMatches) continue;
-		for (const { from, to, target, fragment } of prefixMatches) {
+		for (const { from, to, target, route, fragment } of prefixMatches) {
 			const key = JSON.stringify([from, to]);
 			if (!groups.has(key))
 				groups.set(key, {
@@ -62,6 +63,13 @@ export function suggestUrlPrefixes(missing) {
 					local: true
 				});
 			const group = groups.get(key);
+			// A saved rule would also rewrite the conflicting link. Withhold
+			// the entire proposal, even when other pages establish the prefix.
+			if (
+				(source === target && !fragment && from !== '/' + file + '/') ||
+				repeatsDestination(link, route, fragment)
+			)
+				group.conflict = true;
 			const { pages, matches, scope } = group;
 			// A landing can benefit from an established rule, never establish it.
 			if (from !== '/' + file + '/') pages.add(target);
@@ -74,6 +82,7 @@ export function suggestUrlPrefixes(missing) {
 	const candidates = [...groups.values()].filter((group) => group.pages.size >= 2);
 	const suggestions = [];
 	for (const candidate of candidates) {
+		if (candidate.conflict) continue;
 		const { from, to, pages, matches, scope } = candidate;
 		// Copies of a manual can share most paths. Prefer a substitution
 		// only when all its references come from that tree. Never decide
