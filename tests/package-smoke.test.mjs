@@ -202,7 +202,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			const cwd = path.join(fixture, 'detached');
 			const upstream = path.join(cwd, 'upstream');
 			const home =
-				'# Manual\n\n[Project](../README.md) ![Chart](/chart.png)\n\n[Command](/commands/docs/explore.md#usage)\n\n{{#include ../examples/demo.js}}';
+				'# Manual\n\n[Project](../README.md) ![Chart](/chart.png)\n\n[Command](/commands/docs/explore.md#usage)\n\n{{#include ../examples/demo.js}}\n\n~~~python\n--8<-- "python/demo.py:run"\n~~~';
 			const files = {
 				'upstream/.git/config': '[remote "origin"]\nurl = git@github.com:acme/manual.git',
 				'upstream/README.md': '# Project',
@@ -214,6 +214,8 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 				'upstream/website/static/unused.png': 'unused',
 				'upstream/examples/demo.js': 'console.log("firstExample")',
 				'upstream/examples/private.js': 'private',
+				'upstream/docs/src/python/demo.py':
+					'privateStart\n# --8<-- [start:run]\nprint("initialCode")\n# --8<-- [end:run]',
 				'copy/index.md': home,
 				'copy/reference.md': '# Reference',
 				'copy/guide.md': '# Local edits'
@@ -236,6 +238,13 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 					assert.ok(start.includes(command), logs());
 					assert.doesNotMatch(start, /Separate manual body/);
 					assert.match(start, /firstExample/);
+					assert.match(start, /initialCode/);
+					assert.doesNotMatch(start, /privateStart|data-ms-snippet/);
+					await fs.writeFile(
+						path.join(upstream, 'docs/src/python/demo.py'),
+						'# --8<-- [start:run]\nprint("updatedCode")\n# --8<-- [end:run]'
+					);
+					await waitFor('/', 'updatedCode');
 					assert.doesNotMatch(start, /data-ms-unresolved/);
 					assert.match(logs(), /Using repository files from upstream\/docs/);
 					assert.equal(await (await request('/content/chart.png')).text(), 'chart');
@@ -263,11 +272,14 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			assert.ok(built.includes(command));
 			assert.doesNotMatch(built, /Separate manual body/);
 			assert.match(built, /secondExample/);
+			assert.match(built, /updatedCode/);
+			assert.doesNotMatch(built, /initialCode|data-ms-snippet|Include unavailable/);
 			assert.match(built, /src="\/manual\/content\/chart.png"/);
 			assert.ok(!built.includes(cwd));
 			assert.match(await read('content/guide.html'), /New paragraph/);
 			assert.equal(await read('content/chart.png'), 'updated');
 			const published = await fs.readdir(output, { recursive: true });
+			assert.ok(!published.some((file) => file.endsWith('.py')));
 			assert.ok(!published.some((file) => /unused\.png|private\.js|demo\.js|explore\./.test(file)));
 			assert.equal(await exists(config), false);
 			assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
@@ -1391,7 +1403,8 @@ async function exerciseReviewBuild(cli, fixture) {
 		lost.join(' ')
 	].join('\n\n');
 	const guide =
-		'---\nredirect_from: /old-guide\n---\n# Guide\n\n## Start\n\nSearchableMarker [Here](#old)\n\n## Installation {#first}\n\n{{ draw() }}';
+		'---\nredirect_from: /old-guide\n---\n# Guide\n\n## Start\n\nSearchableMarker [Here](#old)\n\n## Installation {#first}\n\n{{ draw() }}\n\n--8<-- "empty.py"\n\n<div>\n--8<-- "raw.py"\n</div>';
+	await fs.writeFile(path.join(docs, 'empty.py'), '');
 	await fs.writeFile(path.join(docs, 'index.md'), home);
 	await fs.writeFile(path.join(docs, 'guide.md'), guide);
 	await fs.writeFile(path.join(docs, 'draft.md'), '---\ndraft: true\n---\n# HIDDEN_DRAFT_MARKER');
@@ -1427,6 +1440,9 @@ async function exerciseReviewBuild(cli, fixture) {
 	assert.match(report, /lost-21\.md/);
 	assert.match(report, /href="\/book\/content\/guide#ms-unresolved-1"/);
 	assert.match(report, /Unexpanded template call draw/);
+	assert.match(report, /Empty or altered code snippet empty\.py/);
+	assert.match(report, /Unexpanded snippet directive raw\.py/);
+	assert.match(report, /Move the snippet to a Markdown block/);
 	assert.match(report, /&lt;script&gt;/);
 	const script = '<script type="module" src="./mark-static-review.js"></script>';
 	assert.ok(report.includes(script));

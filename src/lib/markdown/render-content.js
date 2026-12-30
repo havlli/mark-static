@@ -6,6 +6,7 @@ import { appendChild, findAll, innerText, nextElementSibling, prepend } from 'do
 import { render } from 'dom-serializer';
 import sanitizeHtml from 'sanitize-html';
 import GithubSlugger, { slug } from 'github-slugger';
+import { visibleSnippets } from '../../../scripts/pymdown-snippets.mjs';
 import { headingTitle, MarkdownTokenizer, parseMarkdown, splitHeading } from './metadata.js';
 import { docsBlock, escapeHtml, renderQuote } from './blocks.js';
 import { parseArticle } from './component-anchors.js';
@@ -53,7 +54,7 @@ const sanitizeRenderedMarkdown = (html) =>
 			strong: ['id'],
 			details: ['id', 'open'],
 			img: ['src', 'alt', 'title', 'width', 'height', 'loading', 'data-ms-image'],
-			pre: ['class'],
+			pre: ['class', 'data-ms-snippet'],
 			span: ['class', 'id', 'data-ms-api'],
 			div: ['id', 'data-ms-notice', 'data-ms-tabs', 'data-ms-panel', 'data-ms-default'],
 			td: ['align'],
@@ -255,7 +256,12 @@ function markImages(html, marker) {
 	return pieces.join('') + html.slice(offset);
 }
 
-function createParser(includeExtension, refs, api, literalTitles, escapedApis, images) {
+function createParser(
+	includeExtension,
+	refs,
+	api,
+	{ literalTitles, escapedApis, images, snippets, escapedSnippets }
+) {
 	const slugger = new GithubSlugger();
 	const explicit = new Set();
 	return new Marked(highlight, {
@@ -273,6 +279,21 @@ function createParser(includeExtension, refs, api, literalTitles, escapedApis, i
 			...(includeExtension ? [includeExtension] : [])
 		],
 		walkTokens(token) {
+			// Capture the original block before highlighting mutates its text.
+			// Keep multiple selections in a single fence attached to their block.
+			if (token.snippets) {
+				token.snippetId = globalThis.crypto.randomUUID();
+				snippets.set(token.snippetId, { expected: token.text, entries: token.snippets });
+			}
+			if (token.type === 'paragraph' && token.raw?.includes('8<-')) {
+				for (const line of token.raw.split('\n')) {
+					const match = /^\s*[;\\](-+8<-+.*)$/.exec(line);
+					if (match) {
+						const literal = match[1].trim();
+						escapedSnippets.set(literal, (escapedSnippets.get(literal) ?? 0) + 1);
+					}
+				}
+			}
 			countEscapedApis(token, escapedApis);
 			if (token.type === 'strong' && token.id) explicit.add(token.id);
 			if (token.type !== 'heading') return;
@@ -283,6 +304,12 @@ function createParser(includeExtension, refs, api, literalTitles, escapedApis, i
 			if (id) explicit.add(id);
 		},
 		renderer: {
+			code(token) {
+				if (!token.snippetId) return false;
+				return highlight.renderer
+					.code(token)
+					.replace('<pre>', '<pre data-ms-snippet="' + token.snippetId + '">');
+			},
 			image(token) {
 				return renderIpLiteral(this, token);
 			},
@@ -319,6 +346,24 @@ function createParser(includeExtension, refs, api, literalTitles, escapedApis, i
 			}
 		}
 	});
+}
+
+// Compare the text of the actual sanitized block. A matching example
+// elsewhere on the page must not hide a missing or altered snippet.
+function checkSnippets(elements, snippets) {
+	const failures = [];
+	const normalize = (text) => text.replace(/\r\n?/g, '\n').replace(/\n$/, '');
+	for (const node of elements) {
+		const id = node.attribs['data-ms-snippet'];
+		if (id === undefined) continue;
+		delete node.attribs['data-ms-snippet'];
+		const block = snippets.get(id);
+		if (block && node.name === 'pre' && node.children[0]?.name === 'code')
+			block.intact = normalize(innerText(node)) === normalize(block.expected);
+	}
+	for (const { entries, intact } of snippets.values())
+		for (const { target, empty } of entries) if (!intact || empty) failures.push(target);
+	return failures;
 }
 
 const spacing = new Set(['br', 'p', 'div', 'li', 'blockquote', 'th', 'td', 'tr', 'hr', 'summary']);
@@ -508,7 +553,8 @@ function headingAliases(elements, anchors, headings, allowAlias, literalTitles) 
 
 // Inspect the sanitized article before adding preview markers or aliases. Code
 // and images are content, but examples and attributes are not template calls.
-function inspectArticle(document, escapedApis) {
+function inspectArticle(document, escapedApis, escapedSnippets) {
+	const unexpandedSnippets = [];
 	const templateCalls = new Map();
 	const apiDirectives = [];
 	let imports = 0;
@@ -519,6 +565,8 @@ function inspectArticle(document, escapedApis) {
 			if (!visible && /[^\s\u200b]/.test(text)) visible = true;
 			// Raw HTML or unsupported heading syntax can bypass block expansion.
 			// Only inspect standalone lines, outside literal examples.
+			if (escapedSnippets && text.includes('8<-'))
+				visibleSnippets(node, escapedSnippets, unexpandedSnippets);
 			if (text.includes(':::')) {
 				const lines = text.split('\n');
 				for (const [i, line] of lines.entries()) {
@@ -552,7 +600,7 @@ function inspectArticle(document, escapedApis) {
 		for (const child of node.children) visit(child);
 	}
 	for (const child of document.children) visit(child);
-	return { visible, templateCalls, imports, apiDirectives };
+	return { visible, templateCalls, imports, apiDirectives, unexpandedSnippets };
 }
 
 // Check each generated replacement in isolation. Unrelated text elsewhere
@@ -595,7 +643,15 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 	const literalTitles = new Map();
 	const escapedApis = new Map();
 	const images = {};
-	const parser = createParser(extension, tokenizer.refs, api, literalTitles, escapedApis, images);
+	const snippets = new Map();
+	const escapedSnippets = new Map();
+	const parser = createParser(extension, tokenizer.refs, api, {
+		literalTitles,
+		escapedApis,
+		images,
+		snippets,
+		escapedSnippets
+	});
 	const html = await parser.parse(body, { tokenizer });
 	const document = parseArticle(html, sanitizeRenderedMarkdown);
 	const anchors = new Set();
@@ -604,6 +660,7 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 			attribs.id ||
 			attribs.name ||
 			attribs.src ||
+			attribs['data-ms-snippet'] !== undefined ||
 			attribs['data-ms-image'] !== undefined ||
 			attribs.href ||
 			attribs['data-ms-panel'] ||
@@ -654,7 +711,8 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 	const { headings, headingGroups, sections } = indexSections(document);
 	return {
 		anchors,
-		article: inspectArticle(document, escapedApis),
+		article: inspectArticle(document, escapedApis, escapedSnippets),
+		incompleteSnippets: checkSnippets(elements, snippets),
 		unavailable,
 		apiReferences,
 		fencedApis,

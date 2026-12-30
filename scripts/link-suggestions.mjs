@@ -16,6 +16,10 @@ export const actions = {
 	template:
 		'Generate the Markdown with resolved template URLs or replace these expressions with links.',
 	repository: 'Set site.repositoryUrl and site.repositoryPath to keep source links.',
+	'unexpanded-snippet':
+		'Move the snippet to a Markdown block or a source code fence. Put literal examples in a Markdown fence.',
+	'incomplete-snippet':
+		'Check that the selected lines contain code and that the surrounding HTML preserves the example.',
 	include:
 		'Check include paths and ranges. Restore examples or map trusted folders in includeRoots.',
 	'empty-article':

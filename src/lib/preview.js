@@ -2,6 +2,8 @@ export const reportFile = 'mark-static-review.html';
 
 export const labels = {
 	'empty-article': 'Empty article after rendering',
+	'unexpanded-snippet': 'Unexpanded snippet directive',
+	'incomplete-snippet': 'Empty or altered code snippet',
 	'unavailable-include': 'Unavailable include',
 	'api-reference': 'Unavailable API reference',
 	'api-limit': 'Python API limit exceeded',

@@ -1594,6 +1594,26 @@ function resolvePages(
 			'API directive inside an unclosed code fence',
 			'Check the closing fence before this directive.'
 		);
+		for (const target of result.article.unexpandedSnippets) {
+			record(source, 'unexpanded-snippet', target);
+			report(
+				'linkWarning',
+				'unexpanded-snippet',
+				source + ': unexpanded snippet directive: ' + target,
+				source,
+				target
+			);
+		}
+		for (const target of result.incompleteSnippets) {
+			record(source, 'incomplete-snippet', target);
+			report(
+				'linkWarning',
+				'incomplete-snippet',
+				source + ': empty or altered code snippet after rendering: ' + target,
+				source,
+				target
+			);
+		}
 		for (const [file, occurrences] of result.unavailable) {
 			record(source, 'unavailable-include', file, occurrences);
 			const prefix = file.split('/', 1)[0];

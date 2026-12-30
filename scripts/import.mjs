@@ -446,6 +446,8 @@ function printContentIssues(issues) {
 	const labels = {
 		'removed-link': 'removed link',
 		'page-fallback': 'page fallback',
+		'unexpanded-snippet': 'unexpanded snippet directive',
+		'incomplete-snippet': 'incomplete code snippet',
 		'unavailable-include': 'unavailable include',
 		'empty-article': 'empty article',
 		'api-reference': 'unavailable API reference',

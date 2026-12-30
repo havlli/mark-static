@@ -43,6 +43,29 @@ export function readSnippets(src) {
 	return { raw: src.slice(0, line.length + 1 + end.index + end[0].length), entries };
 }
 
+// Inspect only standalone markers that survived sanitization in visible prose.
+// This pass never opens files or expands directives.
+export function visibleSnippets(node, escapedSnippets, unexpandedSnippets) {
+	const text = node.data;
+	let end = 0;
+	for (const match of text.matchAll(/^[ \t]*-+8<-+/gm)) {
+		if (match.index < end || (!match.index && node.prev)) continue;
+		const group = readSnippets(text.slice(match.index));
+		if (!group?.entries?.length) continue;
+		end = match.index + group.raw.length;
+		if (end === text.length && node.next) continue;
+		const key = group.raw.trim();
+		const escaped = escapedSnippets.get(key);
+		if (escaped) {
+			escapedSnippets.set(key, escaped - 1);
+			continue;
+		}
+		for (const spec of group.entries)
+			if (spec)
+				unexpandedSnippets.push(spec.selector ? spec.file + ':' + spec.selector : spec.file);
+	}
+}
+
 export function selectSnippet(text, selector, requirePair = false) {
 	let lines = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
 	if (selector && /^[a-z][\w-]*$/i.test(selector)) {
@@ -100,11 +123,28 @@ export function snippetImage(raw, name, text) {
 	return { type: 'html', raw, block: true, text: `<img src="${href}" alt="${escapeHtml(alt)}">\n` };
 }
 
+// Some manuals hide a setup cell that only their own generator executes.
+// Consume just that complete wrapper before sanitization drops its style.
+function hiddenSetup(text) {
+	const lines = text.trim().split('\n', 6);
+	if (lines.length !== 5) return false;
+	const [open, start, body, end, close] = lines.map((line) => line.trim());
+	if (
+		!/^<div\s+(?:hidden|style\s*=\s*(["'])\s*display\s*:\s*none\s*;?\s*\1)\s*>$/i.test(open) ||
+		!/^<\/div>$/i.test(close) ||
+		/[<>]/.test(start) ||
+		/^(?:`{3,}|~{3,})/.exec(start)?.[0] !== end
+	)
+		return false;
+	return !!readSnippets(body)?.entries?.length;
+}
+
 // MkDocs manuals also embed SVG snippets in groups of HTML figures. Only
 // replace standalone text inside figure wrappers, never attributes, comments,
 // scripts, literal examples or an entire HTML block parsed as Markdown.
 export function expandFigures(token, expand) {
 	if (!token?.text.includes('8<-')) return;
+	if (hiddenSetup(token.text)) return { type: 'space', raw: token.raw };
 	const { children } = parseDocument(token.text, { withStartIndices: true, withEndIndices: true });
 	const nodes = filter((node) => node.type === 'text' && node.data.includes('8<-'), children);
 	let offset = 0;

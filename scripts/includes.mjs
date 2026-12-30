@@ -138,7 +138,9 @@ function expandFence(fence, expand) {
 			const lines = group.entries.map((spec) => {
 				if (!spec) return '';
 				const indent = spec.indent.slice(0, 32);
-				return indent + expand(spec).replaceAll('\n', '\n' + indent);
+				const { text, snippets } = expand(spec);
+				if (snippets) (fence.snippets ??= []).push(...snippets);
+				return indent + text.replaceAll('\n', '\n' + indent);
 			});
 			output.push(lines.join('\n'));
 		}
@@ -202,7 +204,7 @@ export function fileIncludes(context, source, body) {
 						source + ': ' + reason + ': ' + file + (selector ? ':' + selector : '')
 					);
 				const text = 'Include unavailable: ' + file;
-				return fenced ? text : { type: 'code', raw, text };
+				return { type: 'code', raw, text };
 			}
 			function missingRoot(dir) {
 				if (!missingRoots.has(dir)) missingRoots.set(dir, new Set());
@@ -314,9 +316,8 @@ export function fileIncludes(context, source, body) {
 			text = spec.pymdown ? selectSnippet(text, selector) : select(text, selector, rust);
 			if (text === undefined) return unavailable('invalid include range or anchor');
 			files.get(identity).included = true;
-			if (fenced) return text;
-			if (svg && !selector) return snippetImage(raw, name, text);
-			if (markdown.test(name) && !code && !rust) {
+			if (!fenced && svg && !selector) return snippetImage(raw, name, text);
+			if (!fenced && markdown.test(name) && !code && !rust) {
 				stack.push(identity);
 				const tokens = blocks(lexer, text + '\n');
 				stack.pop();
@@ -324,7 +325,14 @@ export function fileIncludes(context, source, body) {
 			}
 			const ext = path.posix.extname(name).slice(1).toLowerCase();
 			const lang = { py: 'python', rs: 'rust', js: 'javascript', ts: 'typescript' }[ext] || ext;
-			return { type: 'code', raw, text, lang: highlight ? lang + ' hl[' + highlight + ']' : lang };
+			const target = selector ? file + ':' + selector : file;
+			return {
+				type: 'code',
+				raw,
+				text,
+				snippets: [{ target, empty: !text.trim() }],
+				lang: highlight ? lang + ' hl[' + highlight + ']' : lang
+			};
 		}
 		return {
 			name: 'fileInclude',

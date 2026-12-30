@@ -5060,6 +5060,99 @@ test('repository snippets restrict filenames, drafts, cycles, traversal and syml
 	}
 });
 
+test('checks each sanitized snippet block independently, including mixed fences and empty selections', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Guide',
+			'<option>\n\n~~~python\n--8<-- "demo.py:example"\n~~~\n\n</option>',
+			'~~~python\n--8<-- "demo.py:example"\n~~~',
+			'~~~text\nbefore\n--8<-- "empty.txt"\n--8<-- "empty.txt"\nafter\n~~~',
+			'--8<-- "demo.py:blank"',
+			'<pre data-ms-snippet="fake"><code>ordinary</code></pre>'
+		].join('\n\n'),
+		'demo.py':
+			'# --8<-- [start:example]\r\nprint("<script>&")\r\n# --8<-- [end:example]\r\n# --8<-- [start:blank]\r\n  \r\n# --8<-- [end:blank]',
+		'empty.txt': ''
+	});
+	const compile = createDocsCompiler(options);
+	const result = await compile();
+	assert.deepEqual(result.errors, []);
+	assert.equal(result.warnings.length, 3);
+	assert.deepEqual(result.contentIssues, [
+		{ source: 'index.md', kind: 'incomplete-snippet', target: 'demo.py:example', occurrences: 1 },
+		{ source: 'index.md', kind: 'incomplete-snippet', target: 'empty.txt', occurrences: 2 },
+		{ source: 'index.md', kind: 'incomplete-snippet', target: 'demo.py:blank', occurrences: 1 }
+	]);
+	const html = result.html.get('/');
+	assert.doesNotMatch(html, /data-ms-snippet|<script>/);
+	assert.equal(innerText(parseDocument(html)).split('print("<script>&")').length, 2);
+	assert.deepEqual((await compile()).contentIssues, result.contentIssues);
+	const file = path.join(options.rootDir, 'docs/empty.txt');
+	await fs.writeFile(file, 'literal --8<-- "example.py"');
+	const changed = await compile([file]);
+	assert.deepEqual(
+		changed.contentIssues,
+		result.contentIssues.filter((item) => item.target !== 'empty.txt')
+	);
+});
+
+test('flags visible PyMdown helpers that bypass expansion without reading them or flagging literals', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Start',
+			'<div>\n--8<-- "python/secret.py:sample"\n</div>',
+			'<section>\n--8<--\npython/other.py\n; ignore.py\n--8<--\n</section>',
+			'~~~md\n--8<-- "example.py"\n~~~',
+			'<pre>--8&lt;-- "example.py"</pre>',
+			'<!-- --8<-- "example.py" -->',
+			'Inline --8<-- "example.py"',
+			';--8<-- "example.py"',
+			'\\--8<-- "example.py"'
+		].join('\n\n'),
+		'src/python/secret.py': 'private'
+	});
+	const result = await compileDocs({ ...options, autoRepair: {} });
+	assert.deepEqual(result.errors, []);
+	assert.deepEqual(result.contentIssues, [
+		{
+			source: 'index.md',
+			kind: 'unexpanded-snippet',
+			target: 'python/secret.py:sample',
+			occurrences: 1
+		},
+		{ source: 'index.md', kind: 'unexpanded-snippet', target: 'python/other.py', occurrences: 1 }
+	]);
+	assert.equal(result.companionFiles.size, 0);
+	assert.doesNotMatch(result.html.get('/'), /private/);
+});
+
+test('hidden setup snippets stay out of public articles, search and directory discovery', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Guide',
+			'<div style="display:none">\n```python exec="on"\n--8<-- "python/secret.py:setup"\n```\n</div>',
+			'<div style=\'display: none;\'>\n~~~python\n--8<-- "python/missing.py"\n~~~\n</div>',
+			'<div hidden>\n~~~js\n--8<-- "python/other.py"\n~~~\n</div>',
+			'Following paragraph',
+			'~~~python\n--8<-- "python/demo.py"\n~~~',
+			'<div style="display:none">\nVisible prose\n~~~python\n--8<-- "raw.py"\n~~~\n</div>'
+		].join('\n\n'),
+		'src/python/demo.py': 'print("public")',
+		'src/python/secret.py': 'private'
+	});
+	const result = await compileDocs({ ...options, autoRepair: {} });
+	assert.deepEqual(result.errors, []);
+	assert.deepEqual(result.contentIssues, [
+		{ source: 'index.md', kind: 'unexpanded-snippet', target: 'raw.py', occurrences: 1 }
+	]);
+	for (const text of [result.html.get('/'), result.manifest.pages[0].searchText]) {
+		assert.match(text, /Following paragraph/);
+		assert.match(text, /Visible prose/);
+		assert.match(text, /public/);
+		assert.doesNotMatch(text, /setup|private|secret|missing|other\.py|exec=/);
+	}
+});
+
 test('discovered roots follow valid sections, ambiguity, local overrides and cache changes', async (t) => {
 	const code = (line) => '# --8<-- [start:demo]\n' + line + '\n# --8<-- [end:demo]';
 	const options = await fixture(t, {
