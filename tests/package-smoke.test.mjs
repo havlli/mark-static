@@ -56,6 +56,7 @@ async function checkReadingStyles(output, html, base) {
 	assert.match(css, /color:var\(--ms-link-visited\)/);
 	assert.match(css, /aria-current[^{}]*\{color:var\(--ms-active-text\)/);
 	assert.match(css, /\.hljs-keyword/);
+	assert.match(css, /\.ms-copy-code/);
 	assert.doesNotMatch(html, /github(?:-dark)?\.min\.css/);
 	assert.doesNotMatch(css, /Instrument Serif|\.masthead/);
 }
@@ -1241,6 +1242,8 @@ async function exerciseManagedSite(cli, fixture) {
 	assert.match(guide, /rel="next" href="\/manual\/content\/reference"/);
 	assert.match(guide, /data-ms-notice="tip"/);
 	assert.match(guide, /data-ms-panel="pnpm"/);
+	assert.equal(guide.match(/<button type="button" class="ms-copy-code" hidden/g)?.length, 2);
+	assert.match(guide, /pnpm install\n<\/code><\/pre><button [^>]+aria-label="Copy code"/);
 	assert.match(guide, /data-ms-panel="Diagram"/);
 	assert.match(guide, /href="\/manual\/content\/reference#options"/);
 	assert.match(guide, /src="\/manual\/content\/guides\/diagram.png"/);

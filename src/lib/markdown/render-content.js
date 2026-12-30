@@ -10,6 +10,7 @@ import { visibleSnippets } from '../../../scripts/pymdown-snippets.mjs';
 import { headingTitle, MarkdownTokenizer, parseMarkdown, splitHeading } from './metadata.js';
 import { docsBlock, escapeHtml, renderQuote } from './blocks.js';
 import { parseArticle } from './component-anchors.js';
+import { addArticleControls } from './controls.js';
 import { apiDirective, apiMarkup, symbolicReference } from './api-links.js';
 
 export function isExternalUrl(url) {
@@ -725,7 +726,7 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 		sections,
 		aliases: headingAliases(elements, anchors, headings, allowAlias, literalTitles),
 		resources,
-		render(urls, fallbackAlts, apiUrls) {
+		render(urls, fallbackAlts, apiUrls, messages) {
 			renderApiLinks(apiUrls);
 			for (const [i, url] of urls.entries()) {
 				const { key, attribs, url: original } = resources[i];
@@ -741,6 +742,9 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 					attribs[key] = url;
 				}
 			}
+			// Reader controls belong only in the site, after indexing, validation
+			// and all rewrites of authored destinations have finished.
+			if (messages) addArticleControls(document, messages);
 			return render(document);
 		}
 	};

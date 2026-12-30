@@ -5,7 +5,9 @@ import { URL } from 'node:url';
 import { parseDocument } from 'htmlparser2';
 import { currentHeading } from '../src/lib/shared/outline.js';
 import { parseMarkdown } from '../src/lib/markdown/metadata.js';
-import { renderMarkdownContent } from '../src/lib/markdown/render-content.js';
+import { enhanceCopy } from '../src/lib/markdown/copy.js';
+import { messagesFor } from '../src/lib/messages.js';
+import { prepareMarkdown, renderMarkdownContent } from '../src/lib/markdown/render-content.js';
 
 const testPage = {
 	assetsBase: '/content/Guides/Intro'
@@ -572,4 +574,109 @@ test('the default light and dark themes keep small text readable on selected row
 			assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5);
 		}
 	}
+});
+
+test('copy buttons are separate from examples, search and authored markup', async () => {
+	const prepared = await prepareMarkdown(
+		[
+			'# Examples',
+			'',
+			'```js hl[2]',
+			'  const a = 1;',
+			'  if (a < 2) log(a);',
+			'```',
+			'',
+			'<pre>plain</pre>',
+			'<pre><code> </code></pre>',
+			'<button class="ms-copy-code">Fake</button>',
+			'<a href="#examples"><pre>linked</pre></a>'
+		].join('\n')
+	);
+	const html = prepared.render(['#examples'], null, [], messagesFor({ locale: 'de' }));
+	assert.equal(html.match(/<button /g)?.length, 2);
+	assert.match(html, /ms-highlight/);
+	assert.match(html, /<\/code><\/pre><button [^>]+aria-label="Code kopieren"/);
+	assert.match(html, /<pre>plain<\/pre><button /);
+	assert.doesNotMatch(JSON.stringify(prepared.sections), /Code kopieren|ms-copy-code/);
+	assert.deepEqual(
+		prepared.resources.map(({ url }) => url),
+		['#examples']
+	);
+});
+
+test('clipboard feedback waits for success, selects on failure and ignores stale writes', async () => {
+	const messages = messagesFor({ locale: 'en' });
+	const status = {};
+	const pending = Promise.withResolvers();
+	const writes = [];
+	const view = {
+		navigator: {
+			clipboard: {
+				writeText: (text) => {
+					writes.push(text);
+					return pending.promise;
+				}
+			}
+		},
+		setTimeout: () => 1,
+		clearTimeout() {}
+	};
+	let selected;
+	const ownerDocument = {
+		defaultView: view,
+		createRange: () => ({
+			selectNodeContents: (block) => {
+				selected = block;
+			}
+		}),
+		getSelection: () => ({ removeAllRanges() {}, addRange() {} })
+	};
+	const block = {
+		ownerDocument,
+		textContent: '  a < b\n\tline two  \n',
+		querySelector: () => null
+	};
+	const button = {
+		previousElementSibling: block,
+		hidden: true,
+		setAttribute(name) {
+			this[name] = true;
+		},
+		removeAttribute(name) {
+			delete this[name];
+		}
+	};
+	const article = {
+		ownerDocument,
+		querySelectorAll: () => [button],
+		addEventListener(event, fn) {
+			this[event] = fn;
+		},
+		removeEventListener(event, fn) {
+			assert.equal(this[event], fn);
+			delete this[event];
+		}
+	};
+	const destroy = enhanceCopy(article, status, messages);
+	assert.equal(button.hidden, false);
+	const event = { target: { closest: () => button } };
+	const first = article.click(event);
+	assert.deepEqual(writes, ['  a < b\n\tline two  ']);
+	assert.equal(status.textContent, '');
+	pending.resolve();
+	await first;
+	assert.equal(status.textContent, messages.codeCopied);
+	assert.ok(button['data-copied']);
+	delete view.navigator.clipboard;
+	await article.click(event);
+	assert.equal(selected, block);
+	assert.equal(status.textContent, messages.codeSelected);
+	assert.equal(button['data-copied'], undefined);
+	view.navigator.clipboard = { writeText: async () => {} };
+	const last = article.click(event);
+	destroy();
+	await last;
+	assert.equal(article.click, undefined);
+	assert.equal(button.hidden, true);
+	assert.equal(status.textContent, '');
 });

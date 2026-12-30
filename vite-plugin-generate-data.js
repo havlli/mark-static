@@ -134,6 +134,7 @@ export default function dataGenerator(options) {
 	const compile = createDocsCompiler({
 		...options,
 		...references?.hooks,
+		articleControls: true,
 		onDiagnostic: reviewBuild
 			? ({ severity, message, kind }) => {
 					if (severity === 'warning') warningKinds.set(message, kind);

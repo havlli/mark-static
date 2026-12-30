@@ -64,7 +64,8 @@
 	font-size: 0.9rem;
 }
 
-.page-content [data-ms-panel] > pre:nth-child(2):last-child {
+.page-content [data-ms-panel] > :is(pre, .ms-code-block):nth-child(2):last-child,
+.page-content [data-ms-panel] > .ms-code-block:nth-child(2):last-child > pre {
 	margin: 0;
 	border: 0;
 	border-radius: 0 0 var(--ms-radius-lg) var(--ms-radius-lg);
@@ -75,7 +76,7 @@
 		display: none;
 	}
 
-	.page-content [role='tabpanel'] > pre:nth-child(2):last-child {
+	.page-content [role='tabpanel'] > :is(pre, .ms-code-block):nth-child(2):last-child {
 		margin: -1rem;
 	}
 }

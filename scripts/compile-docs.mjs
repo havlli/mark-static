@@ -4,6 +4,7 @@ import path from 'node:path';
 import { URL } from 'node:url';
 import { slug } from 'github-slugger';
 import { isExternalUrl, prepareMarkdown } from '../src/lib/markdown/render-content.js';
+import { messagesFor } from '../src/lib/messages.js';
 import { websiteAsset } from '../src/lib/review-website.js';
 import { createContentManifest, isLandingFile, stripOrderPrefix } from './generate-content.mjs';
 import { planRedirects } from './redirects.mjs';
@@ -1446,7 +1447,10 @@ export async function compileDocs(options, cache = createCache()) {
 		? repair.resolveWithRepairs(options, contentRoot, resolve, titles)
 		: resolve(options);
 	const html = new Map();
-	for (const [route, { result, urls, alts, apiUrls }] of renderings) {
+	const controls = options.articleControls
+		? new Map(manifest.editions.map((edition) => [edition.prefix, messagesFor(edition)]))
+		: undefined;
+	for (const [route, { result, urls, alts, apiUrls, edition }] of renderings) {
 		if (
 			!result.urls ||
 			urls.some((url, i) => url !== result.urls[i]) ||
@@ -1464,7 +1468,7 @@ export async function compileDocs(options, cache = createCache()) {
 						result.guideSymbols
 					)
 				).render;
-			result.html = render(urls, alts, apiUrls);
+			result.html = render(urls, alts, apiUrls, controls?.get(edition));
 			result.render = undefined;
 			result.urls = urls;
 			result.apiUrls = apiUrls;
@@ -1906,7 +1910,7 @@ function resolvePages(
 			'unresolved API cross-reference',
 			'Publish a unique declaration in this edition or use an explicit Markdown link.'
 		);
-		renderings.set(page.route, { result, urls, alts, apiUrls });
+		renderings.set(page.route, { result, urls, alts, apiUrls, edition: page.edition });
 	}
 	for (const [dir, paths] of missingRoots) {
 		const count = paths.size;

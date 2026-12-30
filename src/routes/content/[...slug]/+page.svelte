@@ -8,6 +8,7 @@
 	import { siteName } from '#lib/site-config.js';
 	import '#lib/markdown/blocks.css';
 	import { enhanceTabs } from '#lib/markdown/tabs.js';
+	import { enhanceCopy } from '#lib/markdown/copy.js';
 	import ImageModal from './ImageModal.svelte';
 
 	const docs = getDocs();
@@ -16,12 +17,17 @@
 	let { data } = $props();
 
 	let article;
+	let copyStatus;
 	let tabs;
 	$effect(() => {
 		// The HTML can change without remounting this page (including live edits).
 		if (!data.content) return;
 		tabs = enhanceTabs(article, messages.tabs);
-		return tabs.destroy;
+		const stopCopy = enhanceCopy(article, copyStatus, messages);
+		return () => {
+			stopCopy();
+			tabs.destroy();
+		};
 	});
 	afterNavigate(() => tabs?.reveal());
 
@@ -111,6 +117,7 @@
 		<!-- eslint-disable-next-line svelte/no-at-html-tags -- Markdown HTML is sanitized in +page.server.js before rendering. -->
 		{@html data.content}
 	</section>
+	<div class="ms-copy-status" role="status" bind:this={copyStatus}></div>
 	{#if previous || next}
 		<ArticleNavigation {previous} {next} {messages} />
 	{/if}
