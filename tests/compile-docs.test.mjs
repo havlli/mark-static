@@ -5228,6 +5228,37 @@ test('a detached guide discovers only its own examples, and explicit roots take 
 	assert.match((await compileDocs(options)).html.get('/'), /Include unavailable/);
 });
 
+test('copied manuals prefer their own examples and respect exact paths in the original manual', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n--8<-- "python/start.py:1:1"\n\n--8<-- "examples/example.rs"',
+		'src/python/start.py': 'edited',
+		'../checkout/docs/guide/python/start.py': 'original',
+		'../checkout/docs/guide/examples/example.rs': 'fn main() {}',
+		'../checkout/docs/src/python/start.py': 'unrelated'
+	});
+	const projectRoot = path.join(options.rootDir, 'checkout');
+	const source = path.join(projectRoot, 'docs/guide');
+	const compile = createDocsCompiler({ ...options, autoRepair: { projectRoot, source } });
+	const first = await compile();
+	assert.deepEqual(first.repairs.includeRoots, {
+		python: 'src/python',
+		examples: '../checkout/docs/guide/examples'
+	});
+	assert.match(first.html.get('/'), /edited/);
+	assert.doesNotMatch(first.html.get('/'), /original|unrelated/);
+	const edited = path.join(options.rootDir, 'docs/src/python/start.py');
+	await fs.rm(edited);
+	const restored = await compile([edited]);
+	assert.equal(restored.repairs.includeRoots.python, '../checkout/docs/guide/python');
+	assert.match(restored.html.get('/'), /original/);
+	const original = path.join(source, 'python/start.py');
+	await fs.rm(original);
+	const incomplete = await compile([original]);
+	assert.equal(incomplete.repairs.includeRoots.python, undefined);
+	assert.doesNotMatch(incomplete.html.get('/'), /unrelated/);
+	assert.match(incomplete.html.get('/'), /Include unavailable/);
+});
+
 test('one discovered directory must satisfy all live PyMdown requests without crossing trust boundaries', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '# Guide\n\n--8<-- "python/demo.py:demo"\n\n--8<-- "rust/main.rs"',

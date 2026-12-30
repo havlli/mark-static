@@ -29,6 +29,7 @@ const languages = new Set([
 	'ts'
 ]);
 const shared = ['snippets', 'examples', 'listings', 'docs_src'];
+const docsPath = /(?:^|\/)(?:docs?|documentation|content)(?:\/|$)/;
 
 function candidates(root, source, prefix, localOnly) {
 	const dirs = new Set();
@@ -36,8 +37,7 @@ function candidates(root, source, prefix, localOnly) {
 		const name = relativeDir(root, dir);
 		if (dir !== root && !isPublicPath(name)) break;
 		const containers = [...shared];
-		if (localOnly || (dir !== root && /(?:^|\/)(?:docs?|documentation|content)(?:\/|$)/.test(name)))
-			containers.push('src');
+		if (localOnly || (dir !== root && docsPath.test(name))) containers.push('src');
 		if (shared.includes(prefix)) dirs.add(path.join(dir, prefix));
 		if (languages.has(prefix))
 			for (const container of containers) dirs.add(path.join(dir, container, prefix));
@@ -122,21 +122,39 @@ export function snippetRoots(content, project, prepared, configured, watch) {
 		}
 	}
 	const listings = new Map();
-	for (const [prefix, files] of groups) {
-		if (blocked.has(prefix) || !absent(content, prefix) || !absent(source, prefix)) continue;
+	function verified(boundary, dirs, files) {
 		const found = [];
-		for (const dir of candidates(root, source, prefix, !projectRoot)) {
-			const relative = relativeDir(root, dir);
+		for (const dir of dirs) {
+			const relative = relativeDir(boundary, dir);
 			if (!isPublicPath(relative) || dir === source || dir === content) continue;
 			try {
 				const setting = relativeDir(content, dir);
 				if (
 					isPublicPath(setting.replace(/^(?:\.\.\/)+/, '')) &&
-					matches(root, dir, files, listings, watch)
+					matches(boundary, dir, files, listings, watch)
 				)
 					found.push(setting);
 			} catch {
 				// Unreadable companion directories cannot establish a match.
+			}
+		}
+		return found;
+	}
+	for (const [prefix, files] of groups) {
+		if (blocked.has(prefix) || !absent(content, prefix)) continue;
+		// Respect edits to examples in a copied manual. Only consult the
+		// matching checkout if the copy provides no complete directory.
+		let found =
+			source === content
+				? []
+				: verified(content, candidates(content, content, prefix, true), files);
+		if (!found.length) {
+			if (absent(source, prefix)) {
+				found = verified(root, candidates(root, source, prefix, !projectRoot), files);
+			} else if (shared.includes(prefix) || docsPath.test(relativeDir(root, source))) {
+				// The original manual has an exact path. Never substitute an
+				// unrelated directory if this path is unsafe or incomplete.
+				found = verified(root, [path.join(source, prefix)], files);
 			}
 		}
 		if (found.length === 1) roots[prefix] = found[0];
