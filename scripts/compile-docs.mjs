@@ -784,15 +784,13 @@ function resolveLocalResource(
 		const severity = level === 'linkWarning' ? 'warning' : 'error';
 		const heading = kind === 'heading';
 		const type = kind === 'repository' ? 'link' : kind;
+		const rootFragment = (heading || kind === 'link') && !!hash && !file && rootReference(raw);
 		if (
-			(context.onMissing || context.linkRepairs.size) &&
+			(context.onMissing || context.linkRepairs.size || rootFragment) &&
 			(heading || !isDraftPath(context, asset.replace(/\.mdx?$/i, '')))
 		) {
 			const canRepair =
-				heading ||
-				kind === 'repository' ||
-				(kind === 'link' && !file && !!hash && rootReference(raw)) ||
-				repairable(context, asset);
+				heading || kind === 'repository' || rootFragment || repairable(context, asset);
 			const to = canRepair
 				? context.linkRepairs.get(JSON.stringify([source, type, url]))
 				: undefined;
@@ -806,6 +804,14 @@ function resolveLocalResource(
 				if (!context.preview) throw new Error(message);
 				context.report('error', kind, message, source, target, hash);
 				return { reason: 'Invalid repair destination', severity: 'error', href: null };
+			}
+			// A generated overview can replace the original homepage, including
+			// an empty index. Check the original article only after the actual
+			// destination, configured aliases and individual repairs have failed.
+			const home = context.declaredHome;
+			if (rootFragment && !page.edition && context.homepage.overview && home) {
+				const id = resolveFragment(context.prepared.get(sourceOf(home)), hash);
+				if (id) return basePath + home.route + suffix.split('#')[0] + '#' + encodeURIComponent(id);
 			}
 			const checkout = kind === 'link' && canRepair && checkoutLink(context, resource);
 			if (checkout || canInfer(context, resource, heading)) {
@@ -914,23 +920,6 @@ function resolveLocalResource(
 				target = routes.get(path.posix.resolve(path.posix.dirname(page.route), pathname));
 			const local = directoryRelative(source, pathname, file);
 			if (local) target ??= cleanPage(context, local, local, false);
-		}
-		// A generated overview can replace the original homepage, including
-		// an empty index. Only recover explicit root fragments whose targets
-		// really exist. Bare home links still open the overview.
-		if (
-			hash &&
-			!file &&
-			!page.edition &&
-			context.homepage.overview &&
-			context.declaredHome &&
-			(!target || target.route === '/') &&
-			rootReference(raw) &&
-			!context.linkRepairs.has(JSON.stringify([source, 'link', url]))
-		) {
-			const home = context.declaredHome;
-			const id = resolveFragment(context.prepared.get(sourceOf(home)), hash);
-			if (id) return basePath + home.route + suffix.split('#')[0] + '#' + encodeURIComponent(id);
 		}
 		if (target) return pageLink(target);
 		if (

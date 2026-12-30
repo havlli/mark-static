@@ -1251,6 +1251,13 @@ test('keeps real homepages, explicit repairs and non-root fragments out of root 
 	await fs.writeFile(index, '---\ntitle: Manual\n---\n<Home />');
 	const empty = await compileDocs(options);
 	assert.equal(empty.html.get('/content/api/page').match(/intro#topic/g).length, 2);
+	for (const overrides of [
+		{ fragmentAliases: { 'index.md#topic': 'alternative.md#topic' } },
+		{ linkRepairs: config.linkRepairs.map((entry) => ({ ...entry, kind: 'heading' })) }
+	]) {
+		const explicit = await compileDocs({ ...options, config: overrides });
+		assert.equal(explicit.html.get('/content/api/page').match(/alternative#topic/g).length, 2);
+	}
 	await fs.writeFile(
 		path.join(options.rootDir, 'docs/api/page.md'),
 		'# API\n\n[Hidden](/.hidden/../#topic) [Encoded](/%2e/#topic) [List](/content#topic) [Here](#topic)'
