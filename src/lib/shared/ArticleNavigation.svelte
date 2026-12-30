@@ -18,7 +18,7 @@
 			</svg>
 			{label}
 		</span>
-		<bdi>{page.title}</bdi>
+		<bdi>{page.breadcrumb.at(-1)?.title || page.title}</bdi>
 	</a>
 {/snippet}
 

@@ -65,6 +65,7 @@ const requiredPackageFiles = [
 	'scripts/redirects.mjs',
 	'scripts/url-prefixes.mjs',
 	'scripts/editions.mjs',
+	'scripts/summary.mjs',
 	'scripts/plugins.mjs',
 	'scripts/project.mjs',
 	'scripts/detect-import.mjs',

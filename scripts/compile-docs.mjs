@@ -1607,6 +1607,7 @@ function resolvePages(
 		const source = sourceOf(page);
 		const {
 			markdownTitle,
+			duplicateChapters,
 			htmlTitle,
 			fallbackTitle,
 			redirectFrom,
@@ -1618,6 +1619,14 @@ function resolvePages(
 			setupScripts
 		} = documentsByRoute.get(page.route);
 		const untitled = !page.frontmatter.title && !markdownTitle && !htmlTitle && !fallbackTitle;
+		for (const file of duplicateChapters ?? [])
+			report(
+				'warning',
+				'duplicate-chapter',
+				source + ': duplicate chapter: ' + file + '. Using its first position.',
+				source,
+				file
+			);
 		const result = prepared.get(source);
 		// The article inspection is cached with the sanitized DOM's metadata.
 		// Recheck generated overviews and link destinations on every compilation.

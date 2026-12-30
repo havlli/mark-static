@@ -11,6 +11,7 @@ import { prepareMarkdown } from '../src/lib/markdown/render-content.js';
 import { planHomepage } from '../src/lib/markdown/homepage.js';
 import { createSearchEntry, searchBody } from '../src/lib/search.js';
 import { planEditions } from './editions.mjs';
+import { bookNavigation } from './summary.mjs';
 import { assetDirectory } from './content-paths.mjs';
 import { resolvePythonPackages } from './python-api.mjs';
 import { fileIncludes, resolveIncludeRoots, resolveRepositoryIncludes } from './includes.mjs';
@@ -521,10 +522,12 @@ async function readNavigationNode(descriptor, context, parent) {
 					context.keys.get(page.translationKey)
 			);
 		context.keys?.set(page.translationKey, sourceContentPath);
-		await runPlugins(context, 'validatePage', page, sourceContentPath);
 		context.candidates.push({
+			node,
 			page,
+			document,
 			source: sourceContentPath,
+			sections: prepared.sections,
 			fallbackTitle: document.fallbackTitle,
 			subtitle: document.subtitle,
 			// Check the sanitized output. Framework setup scripts and components
@@ -532,8 +535,6 @@ async function readNavigationNode(descriptor, context, parent) {
 			visible: prepared.sections.length > 0 || prepared.resources.length > 0,
 			ordered
 		});
-		context.pages.push(page);
-		context.searchIndex.push(createSearchEntry(page, prepared.sections));
 		context.documentsByRoute?.set(route, document);
 	}
 
@@ -630,10 +631,31 @@ export async function createContentManifest(options = {}) {
 		}
 
 		if (context.candidates.length) {
+			// A book is scoped to the current language and version. Keep its
+			// summary article available at its original URL for links and checks.
+			const summaryFile = toPosixPath(path.relative(contentRoot, path.join(root, 'SUMMARY.md')));
+			const summary = context.candidates.find(
+				({ source, page }) => source === summaryFile && !page.draft
+			);
+			const book = summary && bookNavigation(navigation, context.candidates, summary);
+			if (book) {
+				edition.summaryRoute = book.summaryRoute;
+				context.documentsByRoute?.set(book.summaryRoute, {
+					...summary.document,
+					duplicateChapters: book.duplicates,
+					fallbackTitle: summary.page.title
+				});
+			}
+			const candidates = book?.candidates ?? context.candidates;
+			for (const { page, source, sections } of candidates) {
+				await runPlugins(context, 'validatePage', page, source);
+				context.pages.push(page);
+				context.searchIndex.push(createSearchEntry(page, sections));
+			}
 			editions.push({
 				...edition,
-				navigation,
-				...planHomepage(context.candidates, edition, config)
+				navigation: book?.navigation ?? navigation,
+				...planHomepage(candidates, edition, config)
 			});
 		} else if (!edition.prefix) {
 			const hint =

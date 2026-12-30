@@ -41,7 +41,12 @@ export function createReader({ editions, pages, searchIndex }, docsLabel, loadSe
 		group.pageByRoute.set(page.route, page);
 		// The generator emits pages in sidebar order, including folder landings
 		// before their children. A placeholder index may serve an overview.
-		if (page.draft || page.route === group.edition.overview?.route) continue;
+		if (
+			page.draft ||
+			page.route === group.edition.overview?.route ||
+			page.route === group.edition.summaryRoute
+		)
+			continue;
 		const previous = group.lastArticle;
 		if (previous) neighbors.get(previous.route).next = page;
 		neighbors.set(page.route, { previous });

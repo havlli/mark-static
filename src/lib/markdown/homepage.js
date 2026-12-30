@@ -79,7 +79,12 @@ export function planHomepage(candidates, edition, config) {
 		);
 	if (root?.visible) return { firstPageRoute: preferred?.page.route ?? root.page.route };
 
-	const articles = candidates.filter((item) => item !== root && item.visible);
+	const articles = candidates.filter(
+		(item) =>
+			item !== root &&
+			item.visible &&
+			(item === preferred || item.page.route !== edition.summaryRoute)
+	);
 	// A numeric prefix or explicit order on the first item is an author's
 	// choice. Otherwise break equal scores with the existing navigation order.
 	const first = articles[0];

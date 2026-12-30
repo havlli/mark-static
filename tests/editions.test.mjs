@@ -201,6 +201,191 @@ test('non-numeric sidebar metadata leaves ordinary ordering alone', async (t) =>
 	);
 });
 
+test('a book summary changes navigation, breadcrumbs and search without changing URLs', async (t) => {
+	const options = await fixture(
+		t,
+		{
+			'docs/SUMMARY.md': [
+				'# Contents',
+				'[Preface](./welcome.md)',
+				'[Setup](setup.md)',
+				'',
+				'# Using the CLI',
+				'- [Commands](cli/index.md)',
+				'  - [**First** run](./A%20task.md)',
+				'  - [Options][flags]',
+				'',
+				'---',
+				'',
+				'[Final steps](deploy.md)',
+				'',
+				'[flags]: cli/options.md'
+			].join('\n'),
+			'docs/A task.md':
+				'---\nslug: run\n---\n# Running locally\n\n[Options](cli/options.md) ![UI](ui.png)',
+			'docs/ui.png': 'image',
+			'docs/cli/index.md': '# Command line',
+			'docs/cli/extra.md': '# Extra',
+			'docs/cli/options.md': '# Options',
+			'docs/deploy.md': '# Deployment',
+			'docs/welcome.md': '# Preface',
+			'docs/setup.md': '# Getting started'
+		},
+		{}
+	);
+	const { manifest, html, assets, errors, warnings } = await compileDocs(options);
+	assert.deepEqual([...errors, ...warnings], []);
+	const routes = [
+		'welcome',
+		'setup',
+		'cli',
+		'run',
+		'cli/options',
+		'deploy',
+		'cli/extra',
+		'summary'
+	];
+	assert.deepEqual(
+		manifest.pages.map((p) => p.slugPath),
+		routes
+	);
+	assert.deepEqual(
+		manifest.searchIndex.map((p) => p.route),
+		manifest.pages.map((p) => p.route)
+	);
+	assert.deepEqual(
+		manifest.navigation.map((n) => n.title),
+		['Preface', 'Setup', 'Using the CLI', 'Final steps', 'Extra', 'Contents']
+	);
+	const part = manifest.navigation[2];
+	assert.equal(part.firstPageRoute, '/content/cli');
+	assert.deepEqual(
+		part.children[0].children.map((n) => n.title),
+		['First run', 'Options']
+	);
+	const page = manifest.pages[3];
+	assert.equal(page.title, 'Running locally');
+	assert.equal(page.translationKey, 'run');
+	assert.equal(page.contentFile, '/content/A%20task.md');
+	assert.deepEqual(
+		page.breadcrumb.map((b) => b.route),
+		[null, '/content/cli', '/content/run']
+	);
+	assert.deepEqual(manifest.searchIndex[3].breadcrumb, ['Using the CLI', 'Commands', 'First run']);
+	assert.equal(manifest.firstPageRoute, '/content/welcome');
+	assert.equal(manifest.editions[0].overview.links[0].route, '/content/welcome');
+	assert.ok(manifest.editions[0].overview.links.every((l) => l.route !== '/content/summary'));
+	assert.match(html.get('/content/run'), /href="\/guide\/content\/cli\/options"/);
+	assert.deepEqual([...assets.keys()], ['ui.png']);
+	const read = createReader(manifest);
+	for (const [i, article] of manifest.pages.slice(0, -1).entries()) {
+		assert.equal(read(article).previous, manifest.pages[i - 1]);
+		assert.equal(read(article).next, manifest.pages.slice(0, -1)[i + 1]);
+	}
+	assert.equal(read(manifest.pages.at(-1)).previous, undefined);
+});
+
+test('summaries stay inside their edition and update on edits and removal', async (t) => {
+	const options = await fixture(
+		t,
+		{
+			'docs/index.md': '# Home',
+			'docs/a.md': '# A',
+			'docs/b.md': '# B',
+			'docs/de/index.md': '# Start',
+			'docs/de/SUMMARY.md': '- [Zwei](b.md)\n- [Eins](a.md)',
+			'docs/de/a.md': '# A',
+			'docs/de/b.md': '# B',
+			'docs/v1/SUMMARY.md': '- [Old](z.md)\n- [Earlier](a.md)',
+			'docs/v1/a.md': '# Earlier',
+			'docs/v1/z.md': '# Old'
+		},
+		{ locales: ['en', 'de'], versions: ['current', 'v1'] }
+	);
+	const compile = createDocsCompiler(options);
+	const file = path.join(options.rootDir, 'docs/SUMMARY.md');
+	const initial = await compile();
+	assert.deepEqual(initial.warnings, []);
+	assert.equal(initial.manifest.editions[2].firstPageRoute, '/content/v1/z');
+	assert.deepEqual(
+		initial.manifest.editions[1].navigation.map((n) => n.title),
+		['Start', 'Zwei', 'Eins', 'SUMMARY']
+	);
+	const change = async (value) => {
+		await fs.writeFile(file, value);
+		const next = await compile([file]);
+		assert.deepEqual(next.manifest, (await compileDocs(options)).manifest);
+		assert.equal(next.stats.parsed, 1);
+		return next;
+	};
+	const added = await change('# Summary\n\n- [B](b.md)\n- [A](a.md)\n- [German](de/a.md)');
+	assert.deepEqual(
+		added.manifest.navigation.map((n) => n.route),
+		['/', '/content/b', '/content/a', '/content/summary']
+	);
+	const changed = await change('- [A](a.md)\n  - [B](b.md)');
+	assert.equal(changed.manifest.navigation[1].children[0].route, '/content/b');
+	assert.equal(changed.manifest.pages[2].breadcrumb[0].title, 'A');
+	const plain = await change(
+		'# Notes\n\nRead [B](b.md) for more.\n\n~~~md\n- [B](b.md)\n~~~\n\n> [B](b.md)'
+	);
+	assert.equal(plain.manifest.editions[0].summaryRoute, undefined);
+	await fs.unlink(file);
+	assert.deepEqual((await compile([file])).manifest, initial.manifest);
+});
+
+test('summary duplicates warn once, missing links remain reviewable and drafts stay private', async (t) => {
+	const options = await fixture(t, {
+		'docs/SUMMARY.md': [
+			'- [Read](chapter.md)',
+			'- [Other](./chapter.md)',
+			'- [Same](chapter.md)',
+			'- [Website](https://example.org)',
+			'- [Missing](missing.md)',
+			'  - [Child](child.md)',
+			'- [Draft](draft.md)'
+		].join('\n'),
+		'docs/chapter.md': '# The chapter',
+		'docs/child.md': '# Child',
+		'docs/draft.md': '---\ndraft: true\n---\n# Private title'
+	});
+	const diagnostics = [];
+	const { manifest, warnings, errors, reviewErrors } = await compileDocs({
+		...options,
+		preview: true,
+		onDiagnostic: (event) => diagnostics.push(event)
+	});
+	assert.deepEqual(
+		manifest.navigation.map((n) => n.title),
+		['Read', 'Child', 'SUMMARY']
+	);
+	assert.doesNotMatch(JSON.stringify(manifest.navigation), /Private|Draft|Missing|Website|Same/);
+	assert.equal(warnings.filter((w) => w.includes('duplicate chapter')).length, 1);
+	assert.equal(diagnostics.find((d) => d.kind === 'duplicate-chapter').source, 'SUMMARY.md');
+	assert.ok(errors.some((e) => e.includes('missing.md')));
+	assert.deepEqual(reviewErrors, []);
+});
+
+test('explicit order and homepage choices override summary defaults', async (t) => {
+	const options = await fixture(
+		t,
+		{
+			'docs/SUMMARY.md': '- [Start](z.md)\n- [Then](a.md)\n- [Last](end.mdx)',
+			'docs/a.md': '---\norder: 0\n---\n# A',
+			'docs/z.md': '# Z',
+			'docs/end.mdx': '---\nsidebar_position: -5\n---\n# End'
+		},
+		{ staticMdx: true, homepage: { startPage: 'end.mdx' } }
+	);
+	const { manifest, errors } = await compileDocs(options);
+	assert.deepEqual(errors, []);
+	assert.equal(manifest.firstPageRoute, '/content/end');
+	assert.deepEqual(
+		manifest.navigation.map((n) => n.title),
+		['Then', 'Start', 'Last', 'SUMMARY']
+	);
+});
+
 test('existing sites keep their slug rules until they opt into localized paths', async (t) => {
 	const options = await fixture(t, { 'docs/01.API 日本語.md': '# API' });
 	const original = await compileDocs(options);

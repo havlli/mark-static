@@ -208,6 +208,7 @@ export async function copyApp(workspace) {
 		'scripts/redirects.mjs',
 		'scripts/url-prefixes.mjs',
 		'scripts/editions.mjs',
+		'scripts/summary.mjs',
 		'scripts/plugins.mjs',
 		'scripts/generate-content.mjs',
 		'vite.config.js',
