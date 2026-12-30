@@ -9,7 +9,8 @@
 			"af2aeb6d0623becc0ba0",
 			"138699f4f123c9406619",
 			"35e278473665efa9081b",
-			"ac0a5fb8a306a0415cc2"
+			"ac0a5fb8a306a0415cc2",
+			"64bf864ac1d2cd212656"
 		],
 		"scripts/generate-content.mjs": [
 			"5b431ca131ac4cb7acf1",
@@ -26,7 +27,8 @@
 			"6d7f8f708e8b2bfc97fa",
 			"45b747ee04ac4db4d223",
 			"6da92659c873711b681c",
-			"b5af9b28ffad46ea3088"
+			"b5af9b28ffad46ea3088",
+			"5f44bf577c3b1377ee82"
 		],
 		"src/lib/messages.js": ["068b8392014b6894dbea"],
 		"src/lib/shared/BaseAnchor.svelte": ["c6e303bc50d19586b84a", "f87f72b8507ed32009a7"],
@@ -103,13 +105,17 @@
 		"vite.config.js": ["0524f6a285f43b70908a", "4eb37a7ca1bc92f82e32", "2fa177cfb2eff8c5e571"]
 	},
 	"optionalFiles": {
-		"scripts/automatic-repairs.mjs": ["aa7eb8c349cf81ea52b7"],
+		"scripts/automatic-repairs.mjs": ["aa7eb8c349cf81ea52b7", "e6f2ac80c5689a5de26d"],
 		"scripts/url-prefixes.mjs": ["318d7672bd96835830c2"],
 		"scripts/plugins.mjs": ["0d56b85b20f281aac57e"],
 		"src/routes/+page.server.js": ["55a7bf3d179ef411b7d7"],
 		"src/lib/shared/ThemeSlot.svelte": ["defd4562ec58aeb0411f"],
-		"scripts/includes.mjs": ["edbd347109da4044737d"],
-		"scripts/content-paths.mjs": ["3dc40fb3b771e41d0b55", "70b857d9b87d5f21447b"],
+		"scripts/includes.mjs": ["edbd347109da4044737d", "1465ffa073bc80148faa"],
+		"scripts/content-paths.mjs": [
+			"3dc40fb3b771e41d0b55",
+			"70b857d9b87d5f21447b",
+			"0d5d55c79c0fb6f9ca88"
+		],
 		"src/lib/server/article.js": ["d76e70a942b289c97032"],
 		"src/lib/shared/DocsHome.svelte": ["cff3ef3b1164b869caf8"],
 		"src/lib/shared/PreviewIssues.svelte": ["975594b6e69d81363d8e"],
@@ -125,7 +131,8 @@
 		"scripts/link-suggestions.mjs": [
 			"46a300e07b50bf872b72",
 			"e9c3efd23b9329a336c9",
-			"59bff4e226daad2816fc"
+			"59bff4e226daad2816fc",
+			"c709a4c3831cf479514f"
 		],
 		"src/lib/review-selection.js": [
 			"725184edca21349e637e",
@@ -134,7 +141,8 @@
 			"7686bf5cf4f475495eb4",
 			"467725d3cbb04e5b282d"
 		],
-		"src/lib/review-website.js": ["144a5548322188fc399d", "9a5c8f204e0374dbbcd9"]
+		"src/lib/review-website.js": ["144a5548322188fc399d", "9a5c8f204e0374dbbcd9"],
+		"scripts/heading-repairs.mjs": ["e1974c63b44f687ea2b6"]
 	},
 	"dependencies": {
 		"dom-serializer": "^3.1.1",
