@@ -1362,8 +1362,10 @@ export async function compileDocs(options, cache = createCache()) {
 	const draftPaths = new Set();
 	const titles = new Map();
 	const repair = options.autoRepair && (await import('./automatic-repairs.mjs'));
+	const navigationReport = { warnings: [] };
 	const manifest = await createContentManifest({
 		...options,
+		navigationReport,
 		inferTitle:
 			repair &&
 			((source, title) => {
@@ -1380,7 +1382,7 @@ export async function compileDocs(options, cache = createCache()) {
 	});
 	cache.rendered = prepared;
 	const contentRoot = path.resolve(options.rootDir, options.contentDir);
-	const project = options.snippetProject || options.autoRepair;
+	const project = options.importProject || options.autoRepair;
 	if (project && !options.snippetsResolved) {
 		const configured = options.config?.includeRoots ?? {};
 		const { roots, conflicts, changed } = snippetRoots(
@@ -1404,6 +1406,7 @@ export async function compileDocs(options, cache = createCache()) {
 	const filename = indexFilenames(contentRoot, cache.directories);
 	const resolve = (settings) =>
 		resolvePages(settings, {
+			navigationReport,
 			manifest,
 			filename,
 			contentRoot,
@@ -1449,12 +1452,20 @@ export async function compileDocs(options, cache = createCache()) {
 	}
 	if (options.snippetRoots && compiled.repairs)
 		compiled.repairs.includeRoots = options.snippetRoots;
-	return { ...compiled, html, snippetRoots: options.snippetRoots };
+	if (navigationReport.settings && compiled.repairs)
+		compiled.repairs.navigation = navigationReport.settings;
+	return {
+		...compiled,
+		html,
+		snippetRoots: options.snippetRoots,
+		importedNavigation: navigationReport.settings
+	};
 }
 
 function resolvePages(
 	options,
 	{
+		navigationReport,
 		manifest,
 		filename,
 		contentRoot,
@@ -1505,6 +1516,8 @@ function resolvePages(
 			hash
 		});
 	}
+	for (const { source, message } of navigationReport.warnings)
+		report('warning', 'navigation', source + ': ' + message, source);
 	const context = {
 		...indexPages(manifest.pages, draftPaths, documentsByRoute),
 		filename,
@@ -1952,6 +1965,7 @@ export function repairReport(repairs) {
 		const count = Object.keys(repairs[key] ?? {}).length;
 		if (count) parts.push(count + ' ' + label + (count === 1 ? '' : 's'));
 	}
+	if (repairs.navigation) parts.push('navigation from ' + repairs.navigation.source);
 	if (repairs.imageRoot) parts.push('imageRoot ' + repairs.imageRoot);
 	if (repairs.includeRoots)
 		parts.push('includeRoots ' + Object.values(repairs.includeRoots).join(', '));

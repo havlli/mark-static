@@ -537,3 +537,262 @@ test('malformed plugin declarations and hook errors identify their source', asyn
 		/index.md: .+bad.mjs transformMarkdown: Expected a Markdown string/
 	);
 });
+
+test('MkDocs preserves a nested menu across folders, search, breadcrumbs and saved navigation', async (t) => {
+	const options = await fixture(
+		t,
+		{
+			'mkdocs.yml': [
+				'site_name: Manual',
+				'plugins: [private-plugin]',
+				'markdown_extensions:',
+				'  - fence: !!python/name:custom.format',
+				'nav:',
+				'  - Home: index.md',
+				'  - Learn:',
+				'    - Launch: ./notes/Start.md',
+				'    - "Step 2: Setup": setup.md',
+				'  - "": [finish.md]',
+				'  - External: https://example.org/other.md'
+			].join('\n'),
+			'docs/index.md': '# Introduction',
+			'docs/notes/start.md':
+				'---\nslug: quick\nsidebar_label: Old label\n---\n# First steps\n\n[Next](../setup.md)',
+			'docs/setup.md': '---\nsidebar_position: -5\n---\n# Setup',
+			'docs/finish.md': '# Finish',
+			'docs/extra.md': '# Appendix'
+		},
+		{}
+	);
+	const result = await compileDocs({ ...options, autoRepair: {} });
+	const { manifest, html, importedNavigation } = result;
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	assert.equal(importedNavigation.source, 'mkdocs.yml');
+	assert.equal(importedNavigation.items[1].children[0].file, 'notes/start.md');
+	assert.doesNotMatch(
+		JSON.stringify(importedNavigation),
+		/private-plugin|custom\.format|example\.org/
+	);
+	assert.deepEqual(
+		manifest.navigation.map((n) => n.title),
+		['Home', 'Learn', 'Finish', 'Appendix']
+	);
+	assert.deepEqual(
+		manifest.pages.map((p) => p.title),
+		['Introduction', 'First steps', 'Setup', 'Finish', 'Appendix']
+	);
+	assert.deepEqual(manifest.searchIndex[1].breadcrumb, ['Learn', 'Launch']);
+	assert.deepEqual(manifest.searchIndex[2].breadcrumb, ['Learn', 'Step 2: Setup']);
+	assert.equal(manifest.navigation[1].firstPageRoute, '/content/notes/quick');
+	assert.equal(createReader(manifest)(manifest.pages[2]).previous.route, '/content/notes/quick');
+	assert.match(html.get('/content/notes/quick'), /href="\/guide\/content\/setup"/);
+	await fs.unlink(path.join(options.rootDir, 'mkdocs.yml'));
+	const saved = await compileDocs({ ...options, config: { navigation: importedNavigation } });
+	assert.deepEqual(saved.manifest, manifest);
+});
+
+test('Zensical projects scope menus to the selected subtree and link section indexes', async (t) => {
+	const options = await fixture(
+		t,
+		{
+			'zensical.toml': [
+				'[project]',
+				'docs_dir = "docs/source"',
+				'nav = [ "index.md", { Manual = [ "book/start.md", { Topics = [',
+				' "book/part/index.md", "book/later.md", "book/early.md",',
+				'] } ] }, "other/early.md" ]',
+				'[project.theme]',
+				'features = ["navigation.indexes"]'
+			].join('\n'),
+			'docs/source/book/part/index.md': '# Topic overview',
+			'docs/source/book/start.md': '# Start',
+			'docs/source/book/later.md': '# Last',
+			'docs/source/book/early.md': '---\norder: 0\n---\n# Earlier',
+			'docs/source/other/early.md': '# Other project'
+		},
+		{ homepage: { startPage: 'later.md' } }
+	);
+	const result = await compileDocs({
+		...options,
+		contentDir: 'docs/source/book',
+		autoRepair: { projectRoot: options.rootDir }
+	});
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	const { navigation, pages, firstPageRoute } = result.manifest;
+	assert.deepEqual(
+		pages.map((p) => p.route),
+		['/content/start', '/content/part', '/content/early', '/content/later']
+	);
+	assert.deepEqual(
+		pages[2].breadcrumb.map((b) => b.title),
+		['Manual', 'Topics', 'Earlier']
+	);
+	assert.equal(navigation[0].children[1].route, '/content/part');
+	assert.equal(firstPageRoute, '/content/later');
+	assert.doesNotMatch(JSON.stringify(result.importedNavigation), /other\/|docs\/source/);
+});
+
+test('Docusaurus resolves IDs and category pages separately from slugs and labels', async (t) => {
+	const options = await fixture(
+		t,
+		{
+			'sidebars.json': JSON.stringify({
+				unrelated: ['other'],
+				docs: [
+					'start',
+					{
+						type: 'category',
+						label: 'Tools',
+						link: { type: 'doc', id: 'cli/home' },
+						items: [
+							{ type: 'doc', id: 'cli/add', label: 'Add something' },
+							'cli/rm',
+							{ type: 'link', href: 'https://example.org' }
+						]
+					},
+					{ More: ['last'] }
+				]
+			}),
+			'docs/01-start.md': '# Front',
+			'docs/cli/intro.md': '---\nid: home\n---\n# CLI',
+			'docs/cli/new.mdx': '---\nid: add\nslug: add-package\n---\n# Add',
+			'docs/cli/rm.md': '---\nsidebar_label: Delete\n---\n# Remove',
+			'docs/last.md': '# Final',
+			'docs/extra.md': '# Appendix'
+		},
+		{ staticMdx: true }
+	);
+	const result = await compileDocs({ ...options, autoRepair: {} });
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	const { navigation, pages, searchIndex } = result.manifest;
+	assert.deepEqual(
+		pages.map((p) => p.title),
+		['Front', 'CLI', 'Add', 'Remove', 'Final', 'Appendix']
+	);
+	assert.deepEqual(
+		navigation.map((n) => n.title),
+		['Front', 'Tools', 'More', 'Appendix']
+	);
+	assert.equal(navigation[1].route, '/content/cli/intro');
+	assert.deepEqual(
+		navigation[1].children.map((n) => n.title),
+		['Add something', 'Delete']
+	);
+	assert.deepEqual(searchIndex[2].breadcrumb, ['Tools', 'Add something']);
+	assert.equal(pages[2].route, '/content/cli/add-package');
+	assert.equal(createReader(result.manifest)(pages[1]).next, pages[2]);
+});
+
+test('Docusaurus keeps version numbers and declines conflicting IDs or multiple matching menus', async (t) => {
+	const options = await fixture(
+		t,
+		{
+			'docs/01.Notes/03 - Start.md': '# Opening',
+			'docs/01.Notes/3.2-release.md': '# Release',
+			'docs/one.md': '---\nid: conflict\n---\n# First',
+			'docs/two.md': '---\nid: conflict\n---\n# Second',
+			'sidebars.js': 'throw new Error("never execute")'
+		},
+		{}
+	);
+	const sidebar = path.join(options.rootDir, 'sidebars.json');
+	const compile = () => compileDocs({ ...options, autoRepair: {} });
+	const original = await compile();
+	const guide = ['Notes/3.2-release', 'Notes/Start', 'conflict'];
+	await fs.writeFile(sidebar, JSON.stringify({ guide }));
+	const result = await compile();
+	assert.deepEqual(result.importedNavigation.items, [
+		{ file: '01.Notes/3.2-release.md' },
+		{ file: '01.Notes/03 - Start.md' }
+	]);
+	assert.match(result.warnings.join(' '), /Missing or ambiguous chapter: conflict/);
+	await fs.writeFile(sidebar, JSON.stringify({ guide, another: ['Notes/Start'] }));
+	const ambiguous = await compile();
+	assert.equal(ambiguous.importedNavigation, undefined);
+	assert.deepEqual(ambiguous.manifest, original.manifest);
+	assert.match(ambiguous.warnings.join(' '), /Multiple navigation lists/);
+});
+
+test('menu edits, additions, deletion and SUMMARY precedence work without re-rendering articles', async (t) => {
+	const options = await fixture(t, { 'docs/a.md': '# A', 'docs/b.md': '# B' }, {});
+	const menu = path.join(options.rootDir, 'mkdocs.yaml');
+	const summary = path.join(options.rootDir, 'docs/SUMMARY.md');
+	const watched = new Set();
+	const compile = createDocsCompiler({
+		...options,
+		autoRepair: {},
+		watchImage: (f) => watched.add(f)
+	});
+	const titles = ({ manifest }) => manifest.navigation.map((n) => n.title);
+	assert.deepEqual(titles(await compile()), ['A', 'B']);
+	assert.ok(watched.has(menu));
+	await fs.writeFile(menu, 'nav: [b.md, a.md]');
+	const added = await compile([menu]);
+	assert.deepEqual(titles(added), ['B', 'A']);
+	assert.equal(added.stats.rendered, 0);
+	await fs.writeFile(menu, 'nav: [{Begin: b.md}, a.md]');
+	assert.deepEqual(titles(await compile([menu])), ['Begin', 'A']);
+	await fs.writeFile(summary, '- [Book](a.md)\n- [Second](b.md)');
+	const book = await compile([summary]);
+	assert.deepEqual(titles(book), ['Book', 'Second', 'SUMMARY']);
+	assert.equal(book.importedNavigation, undefined);
+	await fs.unlink(summary);
+	assert.deepEqual(titles(await compile([summary])), ['Begin', 'A']);
+	await fs.unlink(menu);
+	assert.deepEqual(titles(await compile([menu])), ['A', 'B']);
+});
+
+test('invalid, ambiguous and unsafe navigation falls back without reading outside the site', async (t) => {
+	const options = await fixture(
+		t,
+		{
+			'mkdocs.yml': 'nav: [b.md, a.md]',
+			'docs/.git/config': '',
+			'docs/a.md': '# A',
+			'docs/b.md': '# B',
+			'docs/secret.md': '---\ndraft: true\n---\n# Private',
+			'docs/sidebars.js': 'throw new Error("never execute")'
+		},
+		{}
+	);
+	const run = () => compileDocs({ ...options, autoRepair: {} });
+	assert.equal((await run()).importedNavigation, undefined);
+	const file = path.join(options.rootDir, 'docs/mkdocs.yml');
+	await fs.symlink('../mkdocs.yml', file);
+	assert.equal((await run()).importedNavigation, undefined);
+	await fs.unlink(file);
+	for (const input of [
+		'nav: [not-closed',
+		'nav: &loop [*loop]',
+		'nav: [!!python/name:ignored b.md]'
+	]) {
+		await fs.writeFile(file, input);
+		const result = await run();
+		assert.equal(result.importedNavigation, undefined);
+		assert.match(result.warnings.join(' '), /Cannot read navigation/);
+	}
+	await fs.writeFile(
+		file,
+		'nav: [b.md, b.md, secret.md, gone.md, ../escape.md, /outside.md, https://example.org/a.md]'
+	);
+	const result = await run();
+	assert.deepEqual(
+		result.manifest.pages.map((p) => p.title),
+		['B', 'A']
+	);
+	assert.doesNotMatch(JSON.stringify(result.importedNavigation), /secret|escape|outside|https/);
+	assert.match(result.warnings.join(' '), /Duplicate chapter: b.md/);
+	assert.match(result.warnings.join(' '), /Missing or ambiguous chapter: gone.md/);
+	await fs.writeFile(path.join(options.rootDir, 'docs/sidebars.json'), '{"docs":["a","b"]}');
+	const conflict = await run();
+	assert.equal(conflict.importedNavigation, undefined);
+	assert.match(conflict.warnings.join(' '), /Multiple navigation lists/);
+	assert.deepEqual(
+		conflict.manifest.pages.map((p) => p.title),
+		['A', 'B']
+	);
+	await assert.rejects(
+		compileDocs({ ...options, config: { navigation: { items: [{ file: '../outside.md' }] } } }),
+		/Expected a Markdown file/
+	);
+});

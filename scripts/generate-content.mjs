@@ -11,7 +11,8 @@ import { prepareMarkdown } from '../src/lib/markdown/render-content.js';
 import { planHomepage } from '../src/lib/markdown/homepage.js';
 import { createSearchEntry, searchBody } from '../src/lib/search.js';
 import { planEditions } from './editions.mjs';
-import { bookNavigation } from './summary.mjs';
+import { bookNavigation, orderChapters } from './summary.mjs';
+import { discoverNavigation, savedNavigation } from './navigation-config.mjs';
 import { assetDirectory } from './content-paths.mjs';
 import { resolvePythonPackages } from './python-api.mjs';
 import { fileIncludes, resolveIncludeRoots, resolveRepositoryIncludes } from './includes.mjs';
@@ -197,6 +198,7 @@ async function readDocument(context, file) {
 		body,
 		includes,
 		frontmatter: normalizeFrontmatter(data, source),
+		docId: typeof data.id === 'string' ? data.id.trim() : undefined,
 		subtitle: [data.hero?.tagline, data.titleTemplate].find(
 			(text) => typeof text === 'string' && text.trim() && !text.includes(':title')
 		),
@@ -556,6 +558,26 @@ async function readNavigationNode(descriptor, context, parent) {
 	return node.route || node.children.length > 0 ? node : null;
 }
 
+async function projectNavigation(navigation, context, config, options) {
+	const project = options.importProject ?? options.autoRepair;
+	if (context.edition.prefix || (!project && config.navigation === undefined)) return;
+	const warn = (source, message) => options.navigationReport?.warnings.push({ source, message });
+	const settings =
+		config.navigation !== undefined
+			? savedNavigation(config.navigation)
+			: await discoverNavigation(context, project, options.watchImage, warn);
+	if (!settings) return;
+	const ordered = orderChapters(navigation, context, settings.items, {
+		onMissing: (file) => warn(settings.source, 'Missing or ambiguous chapter: ' + file)
+	});
+	if (!ordered) return;
+	for (const file of ordered.duplicates)
+		warn(settings.source, 'Duplicate chapter: ' + file + '. Using its first position.');
+	if (options.navigationReport && config.navigation === undefined)
+		options.navigationReport.settings = settings;
+	return ordered;
+}
+
 export async function createContentManifest(options = {}) {
 	const projectRoot = path.resolve(options.rootDir || defaultProjectRoot);
 	const contentRoot = path.resolve(projectRoot, options.contentDir || DEFAULT_CONTENT_DIR);
@@ -581,6 +603,7 @@ export async function createContentManifest(options = {}) {
 		options.excludeDir
 	);
 	const context = {
+		rootDir: projectRoot,
 		contentRoot,
 		excluded,
 		includeRoots: resolveIncludeRoots(contentRoot, config.includeRoots),
@@ -650,7 +673,8 @@ export async function createContentManifest(options = {}) {
 					fallbackTitle: summary.page.title
 				});
 			}
-			const candidates = book?.candidates ?? context.candidates;
+			const ordered = book ?? (await projectNavigation(navigation, context, config, options));
+			const candidates = ordered?.candidates ?? context.candidates;
 			for (const { page, source, sections } of candidates) {
 				await runPlugins(context, 'validatePage', page, source);
 				context.pages.push(page);
@@ -658,7 +682,7 @@ export async function createContentManifest(options = {}) {
 			}
 			editions.push({
 				...edition,
-				navigation: book?.navigation ?? navigation,
+				navigation: ordered?.navigation ?? navigation,
 				...planHomepage(candidates, edition, config)
 			});
 		} else if (!edition.prefix) {

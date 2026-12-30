@@ -181,6 +181,7 @@ export async function runSite(command, args) {
 	if (command === 'generate') {
 		const { writeContentManifest } = await import('./generate-content.mjs');
 		const { outputFile } = await writeContentManifest({
+			autoRepair,
 			rootDir: root,
 			contentDir: content,
 			config,

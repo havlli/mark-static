@@ -116,7 +116,7 @@ export async function planImport(
 	const hosted = new Set();
 	const options = {
 		siblings: siblingDocuments(detected),
-		snippetProject: detected,
+		importProject: detected,
 		rootDir: root,
 		contentDir: content,
 		config,
@@ -351,6 +351,14 @@ export async function planImport(
 			'Review Python signatures and docstrings before publishing. Static references follow unambiguous chains of named and wildcard imports across detected local packages. Use inherited_members: true for local bases or --generated-docs for external and runtime-generated APIs.'
 		);
 	const { manifest, errors, warnings } = compiled;
+	if (compiled.importedNavigation) {
+		config.navigation = compiled.importedNavigation;
+		notes.add(
+			'Preserved chapter order from ' +
+				config.navigation.source +
+				'. Reimport to refresh the saved navigation.'
+		);
+	}
 	if (compiled.repositoryImages.size)
 		notes.add(
 			'Review images referenced by repository documents before publishing: ' +

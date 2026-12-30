@@ -119,12 +119,14 @@ function frameworksAt(root, pkg, frameworks) {
 			'@docusaurus/core',
 			'docusaurus.config.js',
 			'docusaurus.config.ts',
-			'docusaurus.config.mjs'
+			'docusaurus.config.mjs',
+			'sidebars.json'
 		],
 		['Starlight', '@astrojs/starlight'],
 		['Rspress', 'rspress', 'rspress.config.ts', 'rspress.config.js'],
 		['Docsify', 'docsify', '_sidebar.md'],
-		['MkDocs', null, 'mkdocs.yml', 'mkdocs.yaml']
+		['MkDocs', null, 'mkdocs.yml', 'mkdocs.yaml'],
+		['Zensical', null, 'zensical.toml']
 	];
 	for (const [label, dependency, ...files] of markers) {
 		if (
