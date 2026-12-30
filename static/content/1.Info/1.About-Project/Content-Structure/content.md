@@ -210,6 +210,26 @@ Folder and file names can contain spaces, punctuation, dots, and mixed case. Aut
 
 If `slots.md` and `$$slots.md` share a folder, their URLs end in `slots` and `dollar-dollar-slots`. This rule applies only when filenames differ by dollar signs after removing numeric prefixes and the new URL is available. For other collisions, set a distinct `slug` in frontmatter.
 
+## Preserve an existing chapter order
+
+For Docusaurus pages, keep the existing `sidebar_position` and `sidebar_label` fields. Positions can be decimals, so a page with position `1.5` comes between `1` and `2`. A position on a folder landing page orders that folder. The label appears in the sidebar, breadcrumbs and article links. The browser tab and search results keep the page title.
+
+For a book, place `SUMMARY.md` at the root of the Markdown folder for each language and version. Link to the actual Markdown files, even when they have custom slugs.
+
+```md
+# Summary
+
+[Welcome](README.md)
+
+- [Installation](setup.md)
+  - [Verify the installation](guides/check.md)
+- [Deployment](deploy.md)
+```
+
+Opening **Installation** now shows **Verify the installation** as the next article. Nesting that link under Installation keeps the page at `/content/guides/check`. The summary controls labels, nesting and order for the listed chapters. An explicit `order` still overrides the position within a group.
+
+An unlisted homepage stays first. Other unlisted articles stay available after the listed chapters. The summary itself remains at the end of the sidebar and keeps its URL. **Previous** and **Next** skip it. If a chapter appears twice, the first link sets its position and `check` reports the duplicate. Use a review build to read the book while you fix missing links.
+
 ## Frontmatter
 
 Frontmatter is optional. Use it when derived names are not enough:
@@ -232,6 +252,8 @@ Supported fields:
 - `title`: navigation and page title.
 - `description`: metadata and search text.
 - `order`: explicit sibling sort order.
+- `sidebar_position`: numeric position when `order` is absent.
+- `sidebar_label`: short name for navigation.
 - `slug`: route segment override.
 - `tags`: search metadata.
 - `draft`: exclude the page unless `INCLUDE_DRAFTS=true`.

@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- Preserve Docusaurus sidebar positions and labels, including fractional positions and folder landing pages.
+- Follow chapter order, labels and nesting from each edition’s `SUMMARY.md` in the sidebar, breadcrumbs, search and article navigation. Existing page URLs stay intact.
+- Recognize original 0.4.17 standalone templates during migration.
+
 ## 0.4.17 - 2026-12-30
 
 - Copy code from individual examples and code groups. If clipboard access is unavailable, the button selects the example for manual copying.

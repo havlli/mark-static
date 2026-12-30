@@ -987,6 +987,26 @@ When `guide.md` sits beside a `guide/` folder with published pages, it becomes t
 
 If sibling filenames differ only by dollar signs after removing numeric prefixes, mark-static spells out each `$` when needed to distinguish their URLs. For example, `slots.md` and `$$slots.md` get `/content/slots` and `/content/dollar-dollar-slots`. Explicit slugs and existing sibling URLs take priority. Other collisions still produce an error.
 
+### Keeping an existing chapter order
+
+For Docusaurus pages, mark-static reads numeric `sidebar_position` values, including decimals. Positioned pages and numbered filenames come before unnumbered siblings in that folder. A folder landing page can position the whole folder. Use `sidebar_label` for a shorter name in the sidebar, breadcrumbs and article links. The original article title stays in the browser tab and search results.
+
+For a book, keep `SUMMARY.md` at the root of the Markdown folder. Each language and version can have its own summary.
+
+```md
+# Summary
+
+[Welcome](README.md)
+
+- [Install](setup.md)
+  - [Check the installation](guides/check.md)
+- [Deploy](deploy.md)
+```
+
+The sidebar, breadcrumbs, search order and **Previous** and **Next** links follow the chapter list. Use relative Markdown file paths. Standalone chapter links, nested lists and part headings work across directories. A chapter keeps its original URL, asset paths and translation key. A summary label takes precedence over `sidebar_label`. The list sets the order for its chapters ahead of filenames and `sidebar_position`. Explicit `order` values still apply within a group.
+
+An unlisted homepage stays first. Other unlisted articles follow the chapters. The summary remains available at its original URL and at the end of the sidebar, outside the reading sequence. The first occurrence of a repeated chapter wins and `check` reports a warning. Missing links use the regular link checks. A summary with no matching chapters leaves the folder navigation unchanged.
+
 ## Frontmatter
 
 Frontmatter is optional. When present, it overrides file or folder derived metadata:
@@ -1011,6 +1031,8 @@ Supported fields:
 - `title`: navigation and page title.
 - `description`: page metadata and search text.
 - `order`: sort order within sibling files and folders.
+- `sidebar_position`: numeric position when `order` is absent.
+- `sidebar_label`: optional short navigation label.
 - `slug`: URL segment override.
 - `translationKey` matches equivalent pages across languages and versions.
 - `tags`: search metadata.
