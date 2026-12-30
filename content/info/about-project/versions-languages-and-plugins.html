@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="color-scheme" content="light dark" />
+		<script>
+			// Resolve the theme before any stylesheet or page content can paint.
+			(() => {
+				let theme;
+				try {
+					theme = localStorage.getItem('theme');
+				} catch {
+					// Storage may be disabled. Follow the device preference instead.
+				}
+				const dark =
+					theme === 'dark' ||
+					(theme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+				document.documentElement.classList.toggle('dark', dark);
+			})();
+		</script>
+		<style>
+			:where(html) {
+				color-scheme: light;
+				background-color: #fcfbf7;
+			}
+			:where(html.dark) {
+				color-scheme: dark;
+				background-color: #161716;
+			}
+		</style>
+		<link rel="icon" href="/mark-static/favicon.png" />
+		<link rel="stylesheet" href="/mark-static/mark-static-icons/css/all.min.css" />
+		<meta name="viewport" content="width=device-width" />
+		<link href="/mark-static/_app/immutable/entry/start.DCGbR1Wg.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/entry/payload.DSmR2FwN.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/chunks/R788qrqa.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/chunks/DRbfl8YL.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/chunks/RQ1gU8O4.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/chunks/lxu2nf_G.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/chunks/Yq26QVJK.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/entry/app.BBvT4doa.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/nodes/0.DU_BzxWE.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/chunks/DNhmWsH6.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/chunks/BlTes_Kl.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/chunks/DWGV0ase.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/chunks/CwIomdvf.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/chunks/BpkrqzzL.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/chunks/5-UCKwS0.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/chunks/DVJe-cP3.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/chunks/C_hsgPc-.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/chunks/DY0iOW6h.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/nodes/2.B6l1ff3z.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/chunks/BGK2P8qj.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/nodes/3.zsx8SG2G.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/chunks/DQxWeiyN.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/chunks/Bh1KRLKH.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/nodes/7.Dm9xG4xX.js" rel="modulepreload">
+		<link href="/mark-static/_app/immutable/chunks/Cl247gHT.js" rel="modulepreload">
+		<!--12qhfyh--><!--[-1--><!--]--> <!--[-1--><!--]--><!----><!--gl12fh--><!--[-1--><link id="highlight-light" rel="stylesheet" href="/mark-static/css/github.min.css"/><!--]--><!----><!--1ygeh89--><link rel="stylesheet" href="/mark-static/_app/immutable/assets/home.BaDysidr.css"/> <script>
+		// Start decoding both embedded faces before the first layout.
+		Promise.allSettled([
+			document.fonts.load('635 1em Geist'),
+			document.fonts.load('italic 1em "Instrument Serif"')
+		]);
+		if (/Mac|iPhone|iPad/.test(navigator.platform)) {
+			document.documentElement.classList.add('apple-keys');
+		}
+	</script><!----><!--1f23nh8--><!--[0--><meta name="description" content="Publish multiple documentation versions, translate the reader interface and extend the Markdown build."/><!--]--><!----><title>Versions, Languages and Plugins | mark-static</title>
+		<link href="/mark-static/_app/immutable/assets/Sidebar.6bQlGSHM.css" rel="stylesheet">
+		<link href="/mark-static/_app/immutable/assets/0.B0NGnXXA.css" rel="stylesheet">
+		<link href="/mark-static/_app/immutable/assets/_layout.DgeMrr2u.css" rel="stylesheet">
+		<link href="/mark-static/_app/immutable/assets/_page.nag6ks_I.css" rel="stylesheet">
+	</head>
+	<body
+		data-sveltekit-preload-data="hover"
+		data-theme="wintry"
+		data-ms-theme="default"
+		data-ms-background="aurora"
+	>
+		<div style="display: contents"><!--[--><!--[--><!--[0--><!--[--><!----> <!--[-1--><!--]--> <!--[-1--><!--]--> <div class="contents"><!--[0--><!--[--><header class="masthead reading svelte-1ygeh89"><nav aria-label="Main" class="svelte-1ygeh89"><a href="/mark-static/" class="wordmark svelte-1ygeh89"><svg width="35" height="35" viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#ed501f"></rect><path d="M6.5 25V11H10L14.5 17 19 11H22V25H18V17L14.5 22 10.5 17V25Z" fill="white"></path><path d="M25 11h3.5v9h3L26.75 25 22 20h3z" fill="white"></path></svg><!---->mark-static</a> <a class="release svelte-1ygeh89" href="https://www.npmjs.com/package/mark-static">v0.4.15</a> <div class="links svelte-1ygeh89"><a class="docs svelte-1ygeh89" aria-current="true" href="/mark-static/content/info/about-project/overview">Documentation</a> <button type="button" class="search svelte-1ygeh89" aria-label="Search documentation" aria-controls="site-search-dialog" aria-expanded="false" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"></circle><path d="m16 16 5 5" stroke-linecap="round"></path></svg> <span class="svelte-1ygeh89">Search docs</span><kbd aria-hidden="true" class="svelte-1ygeh89">K</kbd></button> <a class="icon svelte-1ygeh89" aria-label="GitHub repository" rel="external" href="https://github.com/havlli/mark-static"><i class="fa-brands fa-github" aria-hidden="true"></i></a> <button type="button" class="lightswitch-track svelte-tb1x4x" aria-label="Switch to dark mode" aria-pressed="false"><span class="lightswitch-thumb svelte-tb1x4x"><svg class="lightswitch-icon svelte-tb1x4x" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path class="moon svelte-tb1x4x" d="M223.5 32C100 32 0 132.3 0 256S100 480 223.5 480c60.6 0 115.5-24.2 155.8-63.4c5-4.9 6.3-12.5 3.1-18.7s-10.1-9.7-17-8.5c-9.8 1.7-19.8 2.6-30.1 2.6c-96.9 0-175.5-78.8-175.5-176c0-65.8 36-123.1 89.3-153.3c6.1-3.5 9.2-10.5 7.7-17.3s-7.3-11.9-14.3-12.5c-6.3-.5-12.6-.8-19-.8z"></path><path class="sun svelte-tb1x4x" d="M361.5 1.2c5 2.1 8.6 6.6 9.6 11.9L391 121l107.9 19.8c5.3 1 9.8 4.6 11.9 9.6s1.5 10.7-1.6 15.2L446.9 256l62.3 90.3c3.1 4.5 3.7 10.2 1.6 15.2s-6.6 8.6-11.9 9.6L391 391 371.1 498.9c-1 5.3-4.6 9.8-9.6 11.9s-10.7 1.5-15.2-1.6L256 446.9l-90.3 62.3c-4.5 3.1-10.2 3.7-15.2 1.6s-8.6-6.6-9.6-11.9L121 391 13.1 371.1c-5.3-1-9.8-4.6-11.9-9.6s-1.5-10.7 1.6-15.2L65.1 256 2.8 165.7c-3.1-4.5-3.7-10.2-1.6-15.2s6.6-8.6 11.9-9.6L121 121 140.9 13.1c1-5.3 4.6-9.8 9.6-11.9s10.7-1.5 15.2 1.6L256 65.1 346.3 2.8c4.5-3.1 10.2-3.7 15.2-1.6zM352 256c0 53-43 96-96 96s-96-43-96-96s43-96 96-96s96 43 96 96zm32 0c0-70.7-57.3-128-128-128s-128 57.3-128 128s57.3 128 128 128s128-57.3 128-128z"></path></svg></span></button><!----> <button type="button" class="icon menu svelte-1ygeh89" aria-label="Open navigation" aria-expanded="false" aria-controls="mobile-navigation" aria-haspopup="dialog"><i class="fa-solid fa-bars" aria-hidden="true"></i></button></div></nav></header><!--]--><!--]--><!----> <div class="flex-auto w-full h-full pt-[74px] flex overflow-hidden"><!--[--><!--[0--><!--[--><!--$s1--><a href="#ms-main-s1" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-md focus:bg-primary-500 focus:px-4 focus:py-2 focus:text-white">Skip to content</a> <aside class="docs-navigation shrink-0 h-full hidden lg:block"><!--[0--><!--[--><nav class="library svelte-91t1fq" aria-label="Documentation"><div class="sections svelte-91t1fq"><!--[--><a href="/mark-static/content/info/about-project/overview" aria-current="true" class="svelte-91t1fq">Info</a><a href="/mark-static/content/markdown/text/headings" class="svelte-91t1fq">Markdown</a><a href="/mark-static/content/other/sveltekit/getting-started" class="svelte-91t1fq">Other</a><!--]--></div> <div class="chapters svelte-91t1fq"><!--[--><!--[-1--><h2 class="svelte-91t1fq">About Project</h2><!--]--> <!--[0--><!--[--><!--[0--><a href="/mark-static/content/info/about-project/overview" class="svelte-91t1fq">Overview</a><!--]--> <!--[-1--><!--]--><!--[0--><a href="/mark-static/content/info/about-project/create-a-site" class="svelte-91t1fq">Create a Site</a><!--]--> <!--[-1--><!--]--><!--[0--><a href="/mark-static/content/info/about-project/content-structure" class="svelte-91t1fq">Content Structure</a><!--]--> <!--[-1--><!--]--><!--[0--><a href="/mark-static/content/info/about-project/markdown-extensions" class="svelte-91t1fq">Markdown extensions</a><!--]--> <!--[-1--><!--]--><!--[0--><a href="/mark-static/content/info/about-project/configuration-and-theming" class="svelte-91t1fq">Configuration and Theming</a><!--]--> <!--[-1--><!--]--><!--[0--><a href="/mark-static/content/info/about-project/publishing" class="svelte-91t1fq">Publishing</a><!--]--> <!--[-1--><!--]--><!--[0--><a href="/mark-static/content/info/about-project/versions-languages-and-plugins" aria-current="page" class="svelte-91t1fq">Versions, Languages and Plugins</a><!--]--> <!--[-1--><!--]--><!--]--><!--]--><!--[-1--><h2 class="svelte-91t1fq">Dependencies</h2><!--]--> <!--[0--><!--[--><!--[0--><a href="/mark-static/content/info/dependencies/domutils" class="svelte-91t1fq">DOMUtils</a><!--]--> <!--[-1--><!--]--><!--[0--><a href="/mark-static/content/info/dependencies/font-awesome" class="svelte-91t1fq">Font Awesome</a><!--]--> <!--[-1--><!--]--><!--[0--><a href="/mark-static/content/info/dependencies/htmlparser2" class="svelte-91t1fq">HTMLParser2</a><!--]--> <!--[-1--><!--]--><!--[0--><a href="/mark-static/content/info/dependencies/marked" class="svelte-91t1fq">Marked</a><!--]--> <!--[-1--><!--]--><!--]--><!--]--><!--[-1--><h2 class="svelte-91t1fq">Dev Dependencies</h2><!--]--> <!--[0--><!--[--><!--[0--><a href="/mark-static/content/info/dev-dependencies/sveltekit" class="svelte-91t1fq">SvelteKit</a><!--]--> <!--[-1--><!--]--><!--[0--><a href="/mark-static/content/info/dev-dependencies/svelte-static-adapter" class="svelte-91t1fq">Svelte Static Adapter</a><!--]--> <!--[-1--><!--]--><!--[0--><a href="/mark-static/content/info/dev-dependencies/skeleton-ui" class="svelte-91t1fq">Skeleton UI</a><!--]--> <!--[-1--><!--]--><!--[0--><a href="/mark-static/content/info/dev-dependencies/tailwindcss" class="svelte-91t1fq">Tailwind CSS</a><!--]--> <!--[-1--><!--]--><!--[0--><a href="/mark-static/content/info/dev-dependencies/eslint" class="svelte-91t1fq">ESLint</a><!--]--> <!--[-1--><!--]--><!--]--><!--]--><!--]--><!----></div></nav><!--]--><!--]--><!----></aside> <main id="ms-main-s1" tabindex="-1" class="docs-scroll overflow-y-auto p-5 sm:p-10 flex-auto w-full min-w-0 scroll-pt-16 xl:scroll-pt-8 motion-safe:scroll-smooth"><!--[--><!--[0--><!--[--><!--[-1--><article class="docs-article flex w-full flex-col gap-6 items-start xl:flex-row xl:gap-10"><section class="docs-body w-full max-w-[56rem] min-w-0 mx-auto space-y-4 mb-10"><!--[--><!--[-1--><!--[--><!--[-1--><!--]--><!----> <div><nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-2 text-sm opacity-75"><!--[--><!--[-1--><!--]--> <!--[-1--><span>Info</span><!--]--><!--[0--><span>/</span><!--]--> <!--[-1--><span>About Project</span><!--]--><!--[0--><span>/</span><!--]--> <!--[-1--><span>Versions, Languages and Plugins</span><!--]--><!--]--></nav> <!--[-1--><!--]--> <section class="page-content"><!----><h1 id="versions-languages-and-plugins">Versions, Languages and Plugins</h1>
+<h2 id="versions-and-languages">Versions and languages</h2>
+<p>Keep your current pages where they are. Add either or both arrays to <code>markstatic.config.js</code>. The first entry in each array is the default.</p>
+<pre><code class="hljs language-js"><span class="hljs-keyword">export</span> <span class="hljs-keyword">default</span> {
+	<span class="hljs-attr">versions</span>: [<span class="hljs-string">&apos;current&apos;</span>, { <span class="hljs-attr">id</span>: <span class="hljs-string">&apos;v1&apos;</span>, <span class="hljs-attr">label</span>: <span class="hljs-string">&apos;1.x&apos;</span> }],
+	<span class="hljs-attr">locales</span>: [
+		{ <span class="hljs-attr">id</span>: <span class="hljs-string">&apos;en&apos;</span>, <span class="hljs-attr">label</span>: <span class="hljs-string">&apos;English&apos;</span> },
+		{ <span class="hljs-attr">id</span>: <span class="hljs-string">&apos;de&apos;</span>, <span class="hljs-attr">label</span>: <span class="hljs-string">&apos;Deutsch&apos;</span>, <span class="hljs-attr">messages</span>: { <span class="hljs-attr">documentation</span>: <span class="hljs-string">&apos;Handbuch&apos;</span> } }
+	]
+};
+</code></pre><p>Save an earlier release of your Markdown and its assets under <code>docs/v1/</code>. Add translations inside each version. Standalone projects use <code>static/content/</code> in place of <code>docs/</code>.</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>URL</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>docs/index.md</code></td>
+<td><code>/</code></td>
+</tr>
+<tr>
+<td><code>docs/install.md</code></td>
+<td><code>/content/install</code></td>
+</tr>
+<tr>
+<td><code>docs/de/installation.md</code></td>
+<td><code>/content/de/installation</code></td>
+</tr>
+<tr>
+<td><code>docs/v1/index.md</code></td>
+<td><code>/content/v1</code></td>
+</tr>
+<tr>
+<td><code>docs/v1/de/installation.md</code></td>
+<td><code>/content/v1/de/installation</code></td>
+</tr>
+</tbody></table>
+<p>Each version and language has its own navigation and search. Use ordinary relative links so a copied page still finds its neighbors. The switchers match pages by their slug path within each tree. To connect <code>installation.md</code> to <code>install.md</code>, add this frontmatter to the German page.</p>
+<pre><code class="hljs language-md">---
+<span class="hljs-section">translationKey: install
+---</span>
+
+<span class="hljs-section"># Installation</span>
+</code></pre><p>Keys must be unique within a tree. For a nested page use a key like <code>guides/install</code>. A missing match opens the first page in the destination. Switching versions keeps the current language when available and otherwise uses that version&apos;s first available language. Missing translation folders and trees with only drafts stay out of the menus. Only matching translations in the current version receive <code>hreflang</code> links.</p>
+<p>A string entry uses the same value for its ID and label. Use <code>dir</code> to select a different folder, for example <code>{ id: &apos;en&apos;, dir: &apos;english&apos; }</code>. The first folder defaults to <code>.</code> and later folders default to their IDs. Keep folder names to one segment. Each version needs a directory for its default language. IDs and folder names start with a letter or digit and may also contain dots, underscores and hyphens. Locale IDs must be valid language tags such as <code>cs</code> or <code>de-AT</code>.</p>
+<p>Filenames that would lose all their letters and digits under ASCII slug rules now keep Unicode characters. Mixed-script names keep their previous ASCII URLs unless you enable <code>locales</code>. To preserve an existing mixed-script URL when adding languages, set an explicit <code>slug</code> in frontmatter.</p>
+<p>The interface includes English, German and Czech. The default language uses <code>site.docsLabel</code> if set. Other languages fall back to English. Override individual strings with <code>messages</code>. The page sets <code>lang</code> and infers text direction from the locale. Set <code>direction</code> to <code>rtl</code> or <code>ltr</code> to override it. Without <code>locales</code>, the site uses <code>site.language</code> or English.</p>
+<h2 id="build-plugins">Build plugins</h2>
+<p>A plugin is a trusted Node module with a default export. Add a local module under <code>plugins/</code> beside your config, or install a plugin package in the project and use its package name. Specify the module as a string or pass JSON-compatible options.</p>
+<pre><code class="hljs language-js"><span class="hljs-keyword">export</span> <span class="hljs-keyword">default</span> {
+	<span class="hljs-attr">plugins</span>: [{ <span class="hljs-attr">use</span>: <span class="hljs-string">&apos;./plugins/product.mjs&apos;</span>, <span class="hljs-attr">options</span>: { <span class="hljs-attr">name</span>: <span class="hljs-string">&apos;Acme&apos;</span> } }]
+};
+</code></pre><p>For example, save this as <code>plugins/product.mjs</code> to substitute a product name and require a heading on each published page.</p>
+<pre><code class="hljs language-js"><span class="hljs-keyword">export</span> <span class="hljs-keyword">default</span> {
+	<span class="hljs-title function_">transformMarkdown</span>(<span class="hljs-params">source, { options }</span>) {
+		<span class="hljs-keyword">return</span> source.<span class="hljs-title function_">replaceAll</span>(<span class="hljs-string">&apos;{{product}}&apos;</span>, <span class="hljs-function">() =&gt;</span> options.<span class="hljs-property">name</span>);
+	},
+	<span class="hljs-title function_">validatePage</span>(<span class="hljs-params">page</span>) {
+		<span class="hljs-keyword">if</span> (!page.<span class="hljs-property">headings</span>.<span class="hljs-title function_">some</span>(<span class="hljs-function">(<span class="hljs-params">heading</span>) =&gt;</span> heading.<span class="hljs-property">depth</span> === <span class="hljs-number">1</span>)) <span class="hljs-keyword">return</span> <span class="hljs-string">&apos;Add an H1 heading.&apos;</span>;
+	}
+};
+</code></pre><p>Both hooks are optional and can be async. Implement at least one. Each receives a second argument with <code>file</code> relative to the content root, <code>version</code>, <code>locale</code> and <code>options</code>.</p>
+<ul>
+<li><code>transformMarkdown</code> returns the complete Markdown source, including frontmatter. Transforms run in config order before draft filtering, search indexing, link checks and HTML sanitization. They can run concurrently on different files. The preview caches transformed documents between edits.</li>
+<li><code>validatePage</code> receives a copy of the page metadata, including the route, headings, tags and frontmatter. Return nothing for success or a message or array of messages to stop generation. Validation runs only for pages included in the output.</li>
+</ul>
+<p>Plugins run during preview, checks, generation, builds and export with the same permissions as the CLI. Use <code>--no-config</code> for unfamiliar projects. Restart the preview after editing plugins or config. Keep secrets out of options. The client bundle excludes plugin modules and options, but transformed content is public and the exported project includes the config.</p>
+<p>For portable local plugins, keep helpers under <code>plugins/</code> and use relative imports or Node built-ins. Export copies JavaScript and JSON files in that folder, skipping hidden files, symlinks and <code>node_modules</code>. For installed plugins, export uses pnpm to lock the exact installed versions from the registry. Use published packages with a Node-resolvable main entry and their own dependencies.</p>
+<h2 id="interface-strings">Interface strings</h2>
+<p>Override only the strings you need. Keep any placeholders such as <code>{count}</code>, <code>{query}</code>, <code>{title}</code> and <code>{name}</code>. These are the English defaults.</p>
+<pre><code class="hljs language-js"><span class="hljs-keyword">const</span> messages = {
+	<span class="hljs-attr">version</span>: <span class="hljs-string">&apos;Version&apos;</span>,
+	<span class="hljs-attr">language</span>: <span class="hljs-string">&apos;Language&apos;</span>,
+	<span class="hljs-attr">documentation</span>: <span class="hljs-string">&apos;Documentation&apos;</span>,
+	<span class="hljs-attr">navigation</span>: <span class="hljs-string">&apos;Navigation&apos;</span>,
+	<span class="hljs-attr">openMenu</span>: <span class="hljs-string">&apos;Open navigation&apos;</span>,
+	<span class="hljs-attr">closeMenu</span>: <span class="hljs-string">&apos;Close navigation&apos;</span>,
+	<span class="hljs-attr">sections</span>: <span class="hljs-string">&apos;Content sections&apos;</span>,
+	<span class="hljs-attr">pages</span>: <span class="hljs-string">&apos;{title} pages&apos;</span>,
+	<span class="hljs-attr">repository</span>: <span class="hljs-string">&apos;Open {name} repository&apos;</span>,
+	<span class="hljs-attr">openSearch</span>: <span class="hljs-string">&apos;Open search&apos;</span>,
+	<span class="hljs-attr">closeSearch</span>: <span class="hljs-string">&apos;Close search&apos;</span>,
+	<span class="hljs-attr">search</span>: <span class="hljs-string">&apos;Search documentation&apos;</span>,
+	<span class="hljs-attr">loadingSearch</span>: <span class="hljs-string">&apos;Loading search&#8230;&apos;</span>,
+	<span class="hljs-attr">searchUnavailable</span>: <span class="hljs-string">&apos;Search could not load. Reopen search to try again.&apos;</span>,
+	<span class="hljs-attr">placeholder</span>: <span class="hljs-string">&apos;Search&#8230;&apos;</span>,
+	<span class="hljs-attr">results</span>: <span class="hljs-string">&apos;Search results&apos;</span>,
+	<span class="hljs-attr">available</span>: <span class="hljs-string">&apos;Available pages: {count}&apos;</span>,
+	<span class="hljs-attr">found</span>: <span class="hljs-string">&apos;Results for {query}: {count}&apos;</span>,
+	<span class="hljs-attr">closest</span>: <span class="hljs-string">&apos;Closest matches for {query} ({count})&apos;</span>,
+	<span class="hljs-attr">empty</span>: <span class="hljs-string">&apos;No results found for&apos;</span>,
+	<span class="hljs-attr">close</span>: <span class="hljs-string">&apos;Close&apos;</span>,
+	<span class="hljs-attr">navigate</span>: <span class="hljs-string">&apos;Navigate&apos;</span>,
+	<span class="hljs-attr">select</span>: <span class="hljs-string">&apos;Select&apos;</span>,
+	<span class="hljs-attr">light</span>: <span class="hljs-string">&apos;Switch to light mode&apos;</span>,
+	<span class="hljs-attr">dark</span>: <span class="hljs-string">&apos;Switch to dark mode&apos;</span>,
+	<span class="hljs-attr">skip</span>: <span class="hljs-string">&apos;Skip to content&apos;</span>,
+	<span class="hljs-attr">onThisPage</span>: <span class="hljs-string">&apos;On this page&apos;</span>,
+	<span class="hljs-attr">tabs</span>: <span class="hljs-string">&apos;Example tabs&apos;</span>,
+	<span class="hljs-attr">breadcrumb</span>: <span class="hljs-string">&apos;Breadcrumb&apos;</span>,
+	<span class="hljs-attr">openImage</span>: <span class="hljs-string">&apos;Open image preview&apos;</span>,
+	<span class="hljs-attr">image</span>: <span class="hljs-string">&apos;Image preview&apos;</span>,
+	<span class="hljs-attr">closeImage</span>: <span class="hljs-string">&apos;Close image preview&apos;</span>,
+	<span class="hljs-attr">notFound</span>: <span class="hljs-string">&apos;Not found&apos;</span>,
+	<span class="hljs-attr">error</span>: <span class="hljs-string">&apos;This page is unavailable.&apos;</span>,
+	<span class="hljs-attr">viewSource</span>: <span class="hljs-string">&apos;View on GitHub&apos;</span>,
+	<span class="hljs-attr">homeTitle</span>: <span class="hljs-string">&apos;Convert Your Markdown Files to Static Site&apos;</span>,
+	<span class="hljs-attr">homeDescription</span>: <span class="hljs-string">&apos;Dynamic Markdown to static site generator with SvelteKit.&apos;</span>
+};
+</code></pre><p>Run <code>npx mark-static check</code> and <code>npx mark-static build</code> to check every version and language together. In a standalone project run <code>pnpm generate</code>, <code>pnpm docs:check</code> and <code>pnpm build</code>.</p>
+<!----></section></div><!--]--><!--]--><!--]--><!----></section> <!--[0--><!----><!--$s2--><aside class="article-outline svelte-nxkehh"><p class="svelte-nxkehh">On this page</p> <button type="button" aria-expanded="false" aria-controls="ms-outline-s2" class="svelte-nxkehh">On this page <span class="svelte-nxkehh">Versions, Languages and Plugins</span> <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" class="svelte-nxkehh"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path></svg></button> <nav id="ms-outline-s2" aria-label="On this page" class="svelte-nxkehh"><div class="links svelte-nxkehh"><!--[--><a href="#versions-languages-and-plugins" aria-current="location" class="svelte-nxkehh" style="--indent: 0;">Versions, Languages and Plugins</a><a href="#versions-and-languages" class="svelte-nxkehh" style="--indent: 0;">Versions and languages</a><a href="#build-plugins" class="svelte-nxkehh" style="--indent: 0;">Build plugins</a><a href="#interface-strings" class="svelte-nxkehh" style="--indent: 0;">Interface strings</a><!--]--></div></nav></aside><!----><!--]--></article><!--]--><!--]--><!--]--><!--]--><!----></main><!--]--><!--]--><!--]--><!----></div></div><!--]--><!--]--><!--]--><!----> <!--[-1--><!--]--><!--]-->
+			
+			<script>
+				{
+					__sveltekit_1hb5dwe = {
+						base: "/mark-static",
+						version: "1798659950390",
+						assets: "/mark-static"
+					};
+
+					const element = document.currentScript.parentElement;
+
+					import("/mark-static/_app/immutable/entry/start.DCGbR1Wg.js").then(async (kit) => {
+						kit.init(__sveltekit_1hb5dwe);
+						const app = await import("/mark-static/_app/immutable/entry/app.BBvT4doa.js");
+						kit.start(app, element, {
+							node_ids: [0, 2, 3, 7],
+							data: [null,null,null,{type:"data",data:{page:{edition:"",translationKey:"info/about-project/versions-languages-and-plugins",id:"info/about-project/versions-languages-and-plugins",title:"Versions, Languages and Plugins",description:"Publish multiple documentation versions, translate the reader interface and extend the Markdown build.",tags:[],draft:false,route:"/content/info/about-project/versions-languages-and-plugins",slugPath:"info/about-project/versions-languages-and-plugins",sourcePath:"1.Info/1.About-Project/Versions-Languages-and-Plugins",assetsBase:"/content/1.Info/1.About-Project/Versions-Languages-and-Plugins",contentFile:"/content/1.Info/1.About-Project/Versions-Languages-and-Plugins/content.md",order:6,breadcrumb:[{title:"Info",slug:"info",route:null},{title:"About Project",slug:"about-project",route:null},{title:"Versions, Languages and Plugins",slug:"versions-languages-and-plugins",route:"/content/info/about-project/versions-languages-and-plugins"}],headings:[{depth:1,id:"versions-languages-and-plugins",title:"Versions, Languages and Plugins"},{depth:2,id:"versions-and-languages",title:"Versions and languages"},{depth:2,id:"build-plugins",title:"Build plugins"},{depth:2,id:"interface-strings",title:"Interface strings"}],frontmatter:{title:"Versions, Languages and Plugins",description:"Publish multiple documentation versions, translate the reader interface and extend the Markdown build.",order:6}},content:"\u003Ch1 id=\"versions-languages-and-plugins\">Versions, Languages and Plugins\u003C/h1>\n\u003Ch2 id=\"versions-and-languages\">Versions and languages\u003C/h2>\n\u003Cp>Keep your current pages where they are. Add either or both arrays to \u003Ccode>markstatic.config.js\u003C/code>. The first entry in each array is the default.\u003C/p>\n\u003Cpre>\u003Ccode class=\"hljs language-js\">\u003Cspan class=\"hljs-keyword\">export\u003C/span> \u003Cspan class=\"hljs-keyword\">default\u003C/span> {\n\t\u003Cspan class=\"hljs-attr\">versions\u003C/span>: [\u003Cspan class=\"hljs-string\">&apos;current&apos;\u003C/span>, { \u003Cspan class=\"hljs-attr\">id\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;v1&apos;\u003C/span>, \u003Cspan class=\"hljs-attr\">label\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;1.x&apos;\u003C/span> }],\n\t\u003Cspan class=\"hljs-attr\">locales\u003C/span>: [\n\t\t{ \u003Cspan class=\"hljs-attr\">id\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;en&apos;\u003C/span>, \u003Cspan class=\"hljs-attr\">label\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;English&apos;\u003C/span> },\n\t\t{ \u003Cspan class=\"hljs-attr\">id\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;de&apos;\u003C/span>, \u003Cspan class=\"hljs-attr\">label\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Deutsch&apos;\u003C/span>, \u003Cspan class=\"hljs-attr\">messages\u003C/span>: { \u003Cspan class=\"hljs-attr\">documentation\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Handbuch&apos;\u003C/span> } }\n\t]\n};\n\u003C/code>\u003C/pre>\u003Cp>Save an earlier release of your Markdown and its assets under \u003Ccode>docs/v1/\u003C/code>. Add translations inside each version. Standalone projects use \u003Ccode>static/content/\u003C/code> in place of \u003Ccode>docs/\u003C/code>.\u003C/p>\n\u003Ctable>\n\u003Cthead>\n\u003Ctr>\n\u003Cth>File\u003C/th>\n\u003Cth>URL\u003C/th>\n\u003C/tr>\n\u003C/thead>\n\u003Ctbody>\u003Ctr>\n\u003Ctd>\u003Ccode>docs/index.md\u003C/code>\u003C/td>\n\u003Ctd>\u003Ccode>/\u003C/code>\u003C/td>\n\u003C/tr>\n\u003Ctr>\n\u003Ctd>\u003Ccode>docs/install.md\u003C/code>\u003C/td>\n\u003Ctd>\u003Ccode>/content/install\u003C/code>\u003C/td>\n\u003C/tr>\n\u003Ctr>\n\u003Ctd>\u003Ccode>docs/de/installation.md\u003C/code>\u003C/td>\n\u003Ctd>\u003Ccode>/content/de/installation\u003C/code>\u003C/td>\n\u003C/tr>\n\u003Ctr>\n\u003Ctd>\u003Ccode>docs/v1/index.md\u003C/code>\u003C/td>\n\u003Ctd>\u003Ccode>/content/v1\u003C/code>\u003C/td>\n\u003C/tr>\n\u003Ctr>\n\u003Ctd>\u003Ccode>docs/v1/de/installation.md\u003C/code>\u003C/td>\n\u003Ctd>\u003Ccode>/content/v1/de/installation\u003C/code>\u003C/td>\n\u003C/tr>\n\u003C/tbody>\u003C/table>\n\u003Cp>Each version and language has its own navigation and search. Use ordinary relative links so a copied page still finds its neighbors. The switchers match pages by their slug path within each tree. To connect \u003Ccode>installation.md\u003C/code> to \u003Ccode>install.md\u003C/code>, add this frontmatter to the German page.\u003C/p>\n\u003Cpre>\u003Ccode class=\"hljs language-md\">---\n\u003Cspan class=\"hljs-section\">translationKey: install\n---\u003C/span>\n\n\u003Cspan class=\"hljs-section\"># Installation\u003C/span>\n\u003C/code>\u003C/pre>\u003Cp>Keys must be unique within a tree. For a nested page use a key like \u003Ccode>guides/install\u003C/code>. A missing match opens the first page in the destination. Switching versions keeps the current language when available and otherwise uses that version&apos;s first available language. Missing translation folders and trees with only drafts stay out of the menus. Only matching translations in the current version receive \u003Ccode>hreflang\u003C/code> links.\u003C/p>\n\u003Cp>A string entry uses the same value for its ID and label. Use \u003Ccode>dir\u003C/code> to select a different folder, for example \u003Ccode>{ id: &apos;en&apos;, dir: &apos;english&apos; }\u003C/code>. The first folder defaults to \u003Ccode>.\u003C/code> and later folders default to their IDs. Keep folder names to one segment. Each version needs a directory for its default language. IDs and folder names start with a letter or digit and may also contain dots, underscores and hyphens. Locale IDs must be valid language tags such as \u003Ccode>cs\u003C/code> or \u003Ccode>de-AT\u003C/code>.\u003C/p>\n\u003Cp>Filenames that would lose all their letters and digits under ASCII slug rules now keep Unicode characters. Mixed-script names keep their previous ASCII URLs unless you enable \u003Ccode>locales\u003C/code>. To preserve an existing mixed-script URL when adding languages, set an explicit \u003Ccode>slug\u003C/code> in frontmatter.\u003C/p>\n\u003Cp>The interface includes English, German and Czech. The default language uses \u003Ccode>site.docsLabel\u003C/code> if set. Other languages fall back to English. Override individual strings with \u003Ccode>messages\u003C/code>. The page sets \u003Ccode>lang\u003C/code> and infers text direction from the locale. Set \u003Ccode>direction\u003C/code> to \u003Ccode>rtl\u003C/code> or \u003Ccode>ltr\u003C/code> to override it. Without \u003Ccode>locales\u003C/code>, the site uses \u003Ccode>site.language\u003C/code> or English.\u003C/p>\n\u003Ch2 id=\"build-plugins\">Build plugins\u003C/h2>\n\u003Cp>A plugin is a trusted Node module with a default export. Add a local module under \u003Ccode>plugins/\u003C/code> beside your config, or install a plugin package in the project and use its package name. Specify the module as a string or pass JSON-compatible options.\u003C/p>\n\u003Cpre>\u003Ccode class=\"hljs language-js\">\u003Cspan class=\"hljs-keyword\">export\u003C/span> \u003Cspan class=\"hljs-keyword\">default\u003C/span> {\n\t\u003Cspan class=\"hljs-attr\">plugins\u003C/span>: [{ \u003Cspan class=\"hljs-attr\">use\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;./plugins/product.mjs&apos;\u003C/span>, \u003Cspan class=\"hljs-attr\">options\u003C/span>: { \u003Cspan class=\"hljs-attr\">name\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Acme&apos;\u003C/span> } }]\n};\n\u003C/code>\u003C/pre>\u003Cp>For example, save this as \u003Ccode>plugins/product.mjs\u003C/code> to substitute a product name and require a heading on each published page.\u003C/p>\n\u003Cpre>\u003Ccode class=\"hljs language-js\">\u003Cspan class=\"hljs-keyword\">export\u003C/span> \u003Cspan class=\"hljs-keyword\">default\u003C/span> {\n\t\u003Cspan class=\"hljs-title function_\">transformMarkdown\u003C/span>(\u003Cspan class=\"hljs-params\">source, { options }\u003C/span>) {\n\t\t\u003Cspan class=\"hljs-keyword\">return\u003C/span> source.\u003Cspan class=\"hljs-title function_\">replaceAll\u003C/span>(\u003Cspan class=\"hljs-string\">&apos;{{product}}&apos;\u003C/span>, \u003Cspan class=\"hljs-function\">() =&gt;\u003C/span> options.\u003Cspan class=\"hljs-property\">name\u003C/span>);\n\t},\n\t\u003Cspan class=\"hljs-title function_\">validatePage\u003C/span>(\u003Cspan class=\"hljs-params\">page\u003C/span>) {\n\t\t\u003Cspan class=\"hljs-keyword\">if\u003C/span> (!page.\u003Cspan class=\"hljs-property\">headings\u003C/span>.\u003Cspan class=\"hljs-title function_\">some\u003C/span>(\u003Cspan class=\"hljs-function\">(\u003Cspan class=\"hljs-params\">heading\u003C/span>) =&gt;\u003C/span> heading.\u003Cspan class=\"hljs-property\">depth\u003C/span> === \u003Cspan class=\"hljs-number\">1\u003C/span>)) \u003Cspan class=\"hljs-keyword\">return\u003C/span> \u003Cspan class=\"hljs-string\">&apos;Add an H1 heading.&apos;\u003C/span>;\n\t}\n};\n\u003C/code>\u003C/pre>\u003Cp>Both hooks are optional and can be async. Implement at least one. Each receives a second argument with \u003Ccode>file\u003C/code> relative to the content root, \u003Ccode>version\u003C/code>, \u003Ccode>locale\u003C/code> and \u003Ccode>options\u003C/code>.\u003C/p>\n\u003Cul>\n\u003Cli>\u003Ccode>transformMarkdown\u003C/code> returns the complete Markdown source, including frontmatter. Transforms run in config order before draft filtering, search indexing, link checks and HTML sanitization. They can run concurrently on different files. The preview caches transformed documents between edits.\u003C/li>\n\u003Cli>\u003Ccode>validatePage\u003C/code> receives a copy of the page metadata, including the route, headings, tags and frontmatter. Return nothing for success or a message or array of messages to stop generation. Validation runs only for pages included in the output.\u003C/li>\n\u003C/ul>\n\u003Cp>Plugins run during preview, checks, generation, builds and export with the same permissions as the CLI. Use \u003Ccode>--no-config\u003C/code> for unfamiliar projects. Restart the preview after editing plugins or config. Keep secrets out of options. The client bundle excludes plugin modules and options, but transformed content is public and the exported project includes the config.\u003C/p>\n\u003Cp>For portable local plugins, keep helpers under \u003Ccode>plugins/\u003C/code> and use relative imports or Node built-ins. Export copies JavaScript and JSON files in that folder, skipping hidden files, symlinks and \u003Ccode>node_modules\u003C/code>. For installed plugins, export uses pnpm to lock the exact installed versions from the registry. Use published packages with a Node-resolvable main entry and their own dependencies.\u003C/p>\n\u003Ch2 id=\"interface-strings\">Interface strings\u003C/h2>\n\u003Cp>Override only the strings you need. Keep any placeholders such as \u003Ccode>{count}\u003C/code>, \u003Ccode>{query}\u003C/code>, \u003Ccode>{title}\u003C/code> and \u003Ccode>{name}\u003C/code>. These are the English defaults.\u003C/p>\n\u003Cpre>\u003Ccode class=\"hljs language-js\">\u003Cspan class=\"hljs-keyword\">const\u003C/span> messages = {\n\t\u003Cspan class=\"hljs-attr\">version\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Version&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">language\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Language&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">documentation\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Documentation&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">navigation\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Navigation&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">openMenu\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Open navigation&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">closeMenu\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Close navigation&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">sections\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Content sections&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">pages\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;{title} pages&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">repository\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Open {name} repository&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">openSearch\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Open search&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">closeSearch\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Close search&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">search\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Search documentation&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">loadingSearch\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Loading search&#8230;&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">searchUnavailable\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Search could not load. Reopen search to try again.&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">placeholder\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Search&#8230;&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">results\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Search results&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">available\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Available pages: {count}&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">found\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Results for {query}: {count}&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">closest\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Closest matches for {query} ({count})&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">empty\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;No results found for&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">close\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Close&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">navigate\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Navigate&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">select\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Select&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">light\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Switch to light mode&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">dark\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Switch to dark mode&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">skip\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Skip to content&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">onThisPage\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;On this page&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">tabs\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Example tabs&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">breadcrumb\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Breadcrumb&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">openImage\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Open image preview&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">image\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Image preview&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">closeImage\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Close image preview&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">notFound\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Not found&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">error\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;This page is unavailable.&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">viewSource\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;View on GitHub&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">homeTitle\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Convert Your Markdown Files to Static Site&apos;\u003C/span>,\n\t\u003Cspan class=\"hljs-attr\">homeDescription\u003C/span>: \u003Cspan class=\"hljs-string\">&apos;Dynamic Markdown to static site generator with SvelteKit.&apos;\u003C/span>\n};\n\u003C/code>\u003C/pre>\u003Cp>Run \u003Ccode>npx mark-static check\u003C/code> and \u003Ccode>npx mark-static build\u003C/code> to check every version and language together. In a standalone project run \u003Ccode>pnpm generate\u003C/code>, \u003Ccode>pnpm docs:check\u003C/code> and \u003Ccode>pnpm build\u003C/code>.\u003C/p>\n"},uses:{params:["slug"]}}],
+							form: null,
+							error: null
+						});
+					});
+				}
+			</script>
+		</div>
+	</body>
+</html>

@@ -1,0 +1,1 @@
+import{O as e,ct as t,lt as n,s as r}from"../chunks/lxu2nf_G.js";import"../chunks/C_hsgPc-.js";import{r as i}from"../chunks/RQ1gU8O4.js";import{s as a}from"../chunks/Yq26QVJK.js";import"../chunks/CwIomdvf.js";import{n as o}from"../chunks/DNhmWsH6.js";function s(s,c){n(c,!1),e(()=>{i(a(o===`/`?`/`:o.slice(1)))}),r(),t()}export{s as component};
