@@ -236,17 +236,10 @@ Content presets:
 - `basic`: a small guide and reference tree.
 - `api`: a compact API reference starter.
 
-Theme presets:
+Choose a [theme and background](../Configuration-and-Theming/content.md#theme-presets) for your site.
 
-- `default`: default documentation theme.
-- `forest`: green accent preset.
-- `mono`: neutral monochrome preset.
-
-Background options:
-
-- `aurora`: soft radial background.
-- `grid`: subtle documentation grid.
-- `none`: no decorative background.
+- `default` uses warm light and dark surfaces with orange accents. Choose `forest` for green accents or `mono` for neutral ones.
+- The plain background (`none`) is the default. Choose `aurora` for a soft gradient or `grid` for a subtle grid.
 
 Deployment targets:
 

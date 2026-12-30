@@ -5,7 +5,9 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 - Highlight the current heading as you read, including nested sections and fragment links. Open the same outline on smaller screens and follow the device's reduced motion preference.
-- Bring the public documentation into the homepage's light and dark themes. Generated sites keep their own branding.
+- Give generated sites the demo's reading layout, locally bundled Geist font, higher-contrast links and code highlighting. Sites keep their own name, repository links and theme overrides.
+- Highlight the current chapter in the sidebar and show keyboard-accessible section tabs for small groups of folders.
+- Use a plain background by default. Existing `aurora` and `grid` settings still apply.
 - Recognize the original 0.4.15 layouts during standalone migration.
 
 ## 0.4.15 - 2026-12-30

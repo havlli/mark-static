@@ -147,7 +147,7 @@ export default {
 	theme: {
 		skeleton: 'wintry',
 		preset: 'default',
-		background: 'aurora'
+		background: 'none'
 	},
 	homepage: {
 		title: 'Acme Docs Documentation',
@@ -176,17 +176,11 @@ The scaffold sets this automatically from the selected deployment target.
 
 ## Theme Presets
 
-The scaffold supports these high-level theme choices:
+The default theme pairs a warm light or dark background with orange accents. Select `forest` for green accents or `mono` for neutral ones. All three use a local copy of Geist and dark code blocks. The background defaults to `none`. Use `aurora` for a soft gradient or `grid` for a subtle grid.
 
-- `default`
-- `forest`
-- `mono`
+The sidebar highlights the current page. When the top level contains only two or three folders without landing pages, each folder gets a tab. Use the arrow keys to switch tabs or Home and End to jump to the first or last one. Other sites show the full tree.
 
-Background choices:
-
-- `aurora`
-- `grid`
-- `none`
+The outline highlights the section you are reading. On smaller screens, open the menu above the article to jump to a heading. The indicator respects your device's reduced motion setting.
 
 Try `npx mark-static dev --theme forest --background grid` to override the configured choices for one run. Set `theme.skeleton` to an installed Skeleton palette such as `wintry` or `pine`.
 
@@ -194,23 +188,25 @@ Try `npx mark-static dev --theme forest --background grid` to override the confi
 
 For managed sites, put your CSS in `theme/custom.css`. In a standalone scaffold, use `src/custom-theme.css` to override tokens from `src/theme.css`. Migrated sites keep the original custom CSS and load `theme/custom.css` last.
 
-Common tokens:
+Set these CSS variables on `body`. Use `.dark body` for dark mode.
 
-- `--ms-page-bg`
-- `--ms-text`
-- `--ms-surface`
-- `--ms-border`
-- `--ms-accent`
-- `--ms-focus-ring`
-- `--ms-header-bg`
-- `--ms-sidebar-bg`
+- `--ms-font`, `--ms-font-heading` and `--ms-font-mono` control body text, headings and code.
+- `--ms-page-bg`, `--ms-text`, `--ms-text-muted`, `--ms-surface` and `--ms-border` set the reading colors.
+- `--ms-header-bg` and `--ms-sidebar-bg` set navigation backgrounds.
+- `--ms-accent` sets the default color for links, selected items and the focus ring. Override them separately with `--ms-link`, `--ms-link-visited`, `--ms-active-text` and `--ms-focus-ring`.
 
-Example override:
+For example, change article links while keeping the sidebar and outline in the site's accent color.
 
 ```css
 body {
-	--ms-accent: oklch(58% 0.18 250deg);
-	--ms-page-bg: oklch(99% 0.01 250deg);
+	--ms-link: #2456a6;
+	--ms-link-visited: #6c459c;
+	--ms-active-text: var(--ms-accent);
+}
+
+.dark body {
+	--ms-link: #95bdff;
+	--ms-link-visited: #d3afff;
 }
 ```
 

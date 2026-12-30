@@ -10,13 +10,9 @@ Skeleton UI is a Svelte and Tailwind CSS toolkit used in this project for theme 
 
 ## Usage in This Project
 
-In this project, Skeleton UI is used to:
+The Wintry palette supplies the base colors. The reading theme adds the Geist font, article styles and light and dark surfaces. You can [customize these colors and fonts](../../1.About-Project/Configuration-and-Theming/content.md#custom-theme-overrides) with CSS variables.
 
-- **Theme Styling**: The Wintry theme provides the base color palette and typography tokens.
-- **UI Utilities**: Header controls, buttons, cards, and content surfaces use Skeleton-style utilities where useful.
-- **Compatibility Layer**: A small local CSS layer keeps the original template’s header controls visually stable after the Skeleton 4 upgrade.
-
-### Installation
+## Installation
 
 To install Skeleton UI, use the following command:
 
