@@ -475,6 +475,42 @@ async function importFixture(t, files) {
 	return { cwd, run, inspect };
 }
 
+test('a detached guide saves only its own chapters and works without the upstream checkout', async (t) => {
+	const dir = 'docs/source/guide';
+	const { cwd, run, inspect } = await importFixture(t, {
+		'upstream/.git/config': '',
+		'upstream/zensical.toml': [
+			'[project]',
+			'docs_dir = "docs/source"',
+			'nav = ["other/index.md", { Guide = [{ Begin = "guide/z.md" }, "guide/a.md"] }]'
+		].join('\n'),
+		['upstream/' + dir + '/a.md']: '# A',
+		['upstream/' + dir + '/z.md']: '# Z',
+		'copy/a.md': '# A',
+		'copy/z.md': '# Z'
+	});
+	const args = ['copy', '--repository', 'upstream', '--repository-path', dir];
+	const local = 'upstream/' + dir;
+	async function order(...args) {
+		await run('generate', ...args);
+		const module = await fs.readFile(path.join(cwd, 'src/lib/generated/content.js'), 'utf8');
+		const { pages } = await import('data:text/javascript,' + encodeURIComponent(module));
+		return pages.map((p) => p.breadcrumb.map((b) => b.title).join('/'));
+	}
+	assert.deepEqual(await order(local, '--no-config'), ['A', 'Z']);
+	assert.deepEqual(await order(local), ['Guide/Begin', 'Guide/A']);
+	assert.equal((await inspect('copy')).config.navigation, undefined);
+	const saved = await inspect(...args, '--write');
+	assert.deepEqual([...saved.errors, ...saved.warnings], []);
+	assert.deepEqual(saved.config.navigation, {
+		source: 'zensical.toml',
+		items: [{ title: 'Guide', children: [{ file: 'z.md', title: 'Begin' }, { file: 'a.md' }] }]
+	});
+	await fs.rename(path.join(cwd, 'upstream'), path.join(cwd, 'gone'));
+	assert.match((await run('check')).stdout, /Checked 2/);
+	assert.deepEqual(await order(), ['Guide/Begin', 'Guide/A']);
+});
+
 test('import and check recover source filename case without saving a repair or editing Markdown', async (t) => {
 	const source = '# Remotes\n\n[Scripts](./scripts.md#setup)';
 	const { cwd, run, inspect } = await importFixture(t, {

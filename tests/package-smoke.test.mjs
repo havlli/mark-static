@@ -151,6 +151,68 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		nodeModulesLinkType
 	);
 	const cli = path.join(packageDir, 'scripts/create-site.mjs');
+	await t.test(
+		'preserves project menus through live edits, import and standalone export',
+		async () => {
+			const cwd = path.join(fixture, 'project menu');
+			const docs = path.join(cwd, 'docs');
+			await fs.mkdir(docs, { recursive: true });
+			const menu = path.join(cwd, 'mkdocs.yml');
+			const contents =
+				'site_name: Manual\nextra: {token: PRIVATE_VALUE}\nnav: [index.md, {Install: setup.md}, api.md]\n';
+			for (const [file, title] of [
+				['index', 'Home'],
+				['setup', 'Setup'],
+				['api', 'API']
+			])
+				await fs.writeFile(path.join(docs, file + '.md'), '# ' + title);
+			const next = (file) => 'rel="next" href="/content/' + file + '"';
+			await withServer(cli, cwd, ['preview', 'docs'], async (request, waitFor) => {
+				assert.ok((await (await request('/')).text()).includes(next('api')));
+				await fs.writeFile(menu, contents);
+				const updated = await waitFor('/', next('setup'));
+				assert.match(updated, /<bdi\b[^>]*>Install<\/bdi>/);
+				await fs.writeFile(menu, 'nav: [index.md, api.md, setup.md]');
+				await waitFor('/', next('api'));
+				await fs.writeFile(menu, contents);
+				await waitFor('/', next('setup'));
+				await fs.unlink(menu);
+				await waitFor('/', next('api'));
+			});
+			await fs.writeFile(menu, contents);
+			await runNode([cli, 'eject', 'exported', '--from', 'docs'], { cwd });
+			const exported = path.join(cwd, 'exported');
+			assert.doesNotMatch(
+				await fs.readFile(path.join(exported, 'markstatic.config.js'), 'utf8'),
+				/PRIVATE_VALUE/
+			);
+			assert.equal(await exists(path.join(exported, 'static/content/SUMMARY.md')), false);
+			const { stdout } = await runNode([cli, 'import', 'docs', '--write', '--json'], { cwd });
+			const settings = JSON.parse(stdout).config.navigation;
+			assert.deepEqual(
+				settings.items.map((i) => i.file),
+				['index.md', 'setup.md', 'api.md']
+			);
+			assert.doesNotMatch(stdout, /PRIVATE_VALUE/);
+			assert.equal(await fs.readFile(menu, 'utf8'), contents);
+			await fs.unlink(menu);
+			await fs.symlink(
+				path.join(projectRoot, 'node_modules'),
+				path.join(exported, 'node_modules'),
+				nodeModulesLinkType
+			);
+			await runNode(['scripts/check-generated.mjs'], { cwd: exported });
+			const generated = await fs.readFile(
+				path.join(exported, 'src/lib/generated/content.js'),
+				'utf8'
+			);
+			assert.ok(generated.includes('"title": "Install"'));
+			await runNode([cli, 'build', '--strict', '--base', '/manual'], { cwd });
+			const built = await fs.readFile(path.join(cwd, 'build/index.html'), 'utf8');
+			assert.ok(built.includes('rel="next" href="/manual/content/setup"'));
+			assert.ok(built.includes('<bdi>Install</bdi>'));
+		}
+	);
 	await t.test('keeps book and sidebar labels in deployed article navigation', async () => {
 		const cwd = path.join(fixture, 'chapter-order');
 		const docs = path.join(cwd, 'docs');
