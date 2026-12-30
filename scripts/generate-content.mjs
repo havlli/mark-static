@@ -138,6 +138,9 @@ function normalizeFrontmatter(data, sourcePath) {
 		if (Number.isFinite(position)) frontmatter.sidebar_position = position;
 	}
 
+	if (typeof data.sidebar_label === 'string' && data.sidebar_label.trim())
+		frontmatter.sidebar_label = data.sidebar_label.trim();
+
 	if (data.draft !== undefined) {
 		if (typeof data.draft !== 'boolean') {
 			throw new Error(`${sourcePath}: frontmatter "draft" must be true or false`);
@@ -425,15 +428,16 @@ async function readNavigationNode(descriptor, context, parent) {
 		: null;
 	const route = !slugPath ? '/' : `/content/${slugPath}`;
 	const isPageIncluded = descriptor.hasContent;
+	const title = descriptor.frontmatter.sidebar_label || descriptor.title;
 	const breadcrumb = [
 		...parent.breadcrumb,
-		{ title: descriptor.title, slug: descriptor.slug, route: isPageIncluded ? route : null }
+		{ title, slug: descriptor.slug, route: isPageIncluded ? route : null }
 	];
 
 	const children = [];
 	const node = {
 		id: slugPath || '/',
-		title: descriptor.title,
+		title,
 		slug: descriptor.slug,
 		slugPath,
 		sourcePath,

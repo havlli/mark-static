@@ -151,6 +151,34 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		nodeModulesLinkType
 	);
 	const cli = path.join(packageDir, 'scripts/create-site.mjs');
+	await t.test('keeps book and sidebar labels in deployed article navigation', async () => {
+		const cwd = path.join(fixture, 'chapter-order');
+		const docs = path.join(cwd, 'docs');
+		await fs.mkdir(docs, { recursive: true });
+		const files = {
+			'SUMMARY.md': '# Contents\n\n- [Start](intro.md)\n  - [Install](setup.md)',
+			'intro.md': '# Introduction',
+			'setup.md': '---\nslug: install-cli\n---\n# Installing the CLI',
+			'api.md': '---\nsidebar_position: 5\n---\n# API',
+			'deploy.md': '---\nsidebar_position: 1.5\nsidebar_label: Ship\n---\n# Deployment'
+		};
+		for (const [file, text] of Object.entries(files))
+			await fs.writeFile(path.join(docs, file), text);
+		await runNode([cli, 'build', 'docs', '--strict', '--base', '/book'], { cwd });
+		const read = (file) => fs.readFile(path.join(cwd, 'build/content', file + '.html'), 'utf8');
+		const install = await read('install-cli');
+		assert.match(install, /rel="prev" href="\/book\/content\/intro"/);
+		assert.match(install, /rel="next" href="\/book\/content\/deploy"/);
+		assert.match(install, /<bdi>Ship<\/bdi>/);
+		const deploy = await read('deploy');
+		assert.match(deploy, /<title>Deployment \|/);
+		assert.match(deploy, /rel="prev" href="\/book\/content\/install-cli"/);
+		assert.match(deploy, /<bdi>Install<\/bdi>/);
+		assert.doesNotMatch(await read('api'), /rel="next"/);
+		assert.doesNotMatch(await read('summary'), /rel="(?:next|prev)"/);
+		for (const [file, text] of Object.entries(files))
+			assert.equal(await fs.readFile(path.join(docs, file), 'utf8'), text);
+	});
 	await t.test('renders the selected chapter and section on a grouped deep link', async () => {
 		const cwd = path.join(fixture, 'grouped');
 		for (const section of ['guides', 'reference']) {
