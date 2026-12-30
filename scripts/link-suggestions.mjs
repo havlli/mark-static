@@ -203,8 +203,20 @@ function pageChoice(links, names, pages) {
 	const named = names.get(name);
 	if (named === null || (named && title && title !== named)) return;
 	const page = named ?? title;
-	if (!page || sourceOf(page) === source) return;
-	if (links.some((item) => repeatsDestination(item, page.route, hash))) return;
+	if (!page) return;
+	if (sourceOf(page) === source && !hash)
+		return {
+			action:
+				'The matching page is this article. Check for a separate manual or supply the intended section.'
+		};
+	if (sourceOf(page) === source) return;
+	if (links.some((item) => repeatsDestination(item, page.route, hash)))
+		return {
+			action:
+				'A nearby link already goes to ' +
+				sourceOf(page) +
+				'. Check whether this link belongs to a separate manual.'
+		};
 	if (!named && /\d/.test(name)) return;
 	// Never silently drop a fragment to make a moved page fit.
 	if (hash && !pages.get(sourceOf(page)).anchors.has(hash)) return;
@@ -335,7 +347,8 @@ export function individualLinks(content, compiled, anchors, website) {
 			link.action =
 				'Check the destination in the sibling documentation. Confirm the repository URL, page and section before linking.';
 		const choice = !link.action && suggest(items, context);
-		if (choice) {
+		if (choice?.action) link.action = choice.action;
+		else if (choice) {
 			// Bind replay to the reviewed destination and its scope. Neither the
 			// deployment base nor the order of unrelated articles affects an ID.
 			const scope = [
