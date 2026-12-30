@@ -14,7 +14,8 @@
 			"91fedb01850cf0b9a577",
 			"9a37f02a1bb03352bc73",
 			"641bd06156738fa43688",
-			"357580edf8cdb0166cbc"
+			"357580edf8cdb0166cbc",
+			"681b7386c4e8445dad62"
 		],
 		"scripts/generate-content.mjs": [
 			"5b431ca131ac4cb7acf1",
@@ -22,7 +23,8 @@
 			"8493fc00ae95b5735186",
 			"50f01943b846c782afa3",
 			"8499f840cedd9723f5ce",
-			"c5f0a0573acbb12afc63"
+			"c5f0a0573acbb12afc63",
+			"fde7bc5a1dea0921ec9a"
 		],
 		"src/app.css": [
 			"8f493f682471246a58d6",
@@ -195,7 +197,9 @@
 		"src/lib/markdown/blocks.css": ["de75963482916bef3d22", "efe7e0ae72fdd517993d"],
 		"src/lib/shared/ArticleOutline.svelte": ["54b56d638251eda3330d"],
 		"src/lib/markdown/homepage.js": ["77b93cb228b9d9126464"],
-		"src/lib/shared/ArticleNavigation.svelte": ["4d53ed4ab5d4f0983b65"]
+		"src/lib/shared/ArticleNavigation.svelte": ["4d53ed4ab5d4f0983b65"],
+		"scripts/detect-import.mjs": ["ccdb0555269f97421a54"],
+		"scripts/summary.mjs": ["231ef5f0aee5e8314428"]
 	},
 	"dependencies": {
 		"dom-serializer": "^3.1.1",
