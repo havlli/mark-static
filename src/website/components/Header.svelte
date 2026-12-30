@@ -2,70 +2,90 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import DarkModeToggle from '#lib/shared/ui/DarkModeToggle.svelte';
-	import { isSearchOpen } from '#lib/shared/ui/ui-store.js';
+	import { isDrawerOpen, isSearchOpen } from '#lib/shared/ui/ui-store.js';
 	import Mark from '../Mark.svelte';
+	import { version } from '../../../package.json';
+	import fonts from '../fonts/home.css?url';
+	import '../site.css';
 
-	let { site, firstPageRoute, children, openSearch, openMenu, messages } = $props();
-	const landing = $derived(page.route.id === '/' && page.data.home);
+	let { site, firstPageRoute, openSearch, openMenu, messages } = $props();
+	const landing = $derived(page.route.id === '/');
 	function shortcut(event) {
-		if (landing && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+		if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
 			event.preventDefault();
 			openSearch();
 		}
 	}
 </script>
 
+<svelte:head>
+	<link rel="stylesheet" href={fonts} />
+	<script>
+		// Start decoding both embedded faces before the first layout.
+		Promise.allSettled([
+			document.fonts.load('635 1em Geist'),
+			document.fonts.load('italic 1em "Instrument Serif"')
+		]);
+		if (/Mac|iPhone|iPad/.test(navigator.platform)) {
+			document.documentElement.classList.add('apple-keys');
+		}
+	</script>
+</svelte:head>
+
 <svelte:window onkeydown={shortcut} />
-{#if landing}
-	<header class="masthead">
-		<nav aria-label="Main">
-			<a href={resolve('/')} class="wordmark"><Mark />{site.name}</a>
-			<a class="release" href="https://www.npmjs.com/package/mark-static">v{landing.version}</a>
-			<div class="links">
-				<a class="docs" href={resolve(firstPageRoute.slice(1))}>Documentation</a>
-				<button
-					type="button"
-					class="search"
-					aria-label="Search documentation"
-					aria-controls="site-search-dialog"
-					aria-expanded={$isSearchOpen}
-					aria-haspopup="dialog"
-					aria-keyshortcuts="Control+K Meta+K"
-					onclick={openSearch}
+<header class={['masthead', { reading: !landing }]}>
+	<nav aria-label="Main">
+		<a href={resolve('/')} class="wordmark"><Mark />{site.name}</a>
+		<a class="release" href="https://www.npmjs.com/package/mark-static">v{version}</a>
+		<div class="links">
+			<a
+				class="docs"
+				aria-current={page.data.page ? 'true' : undefined}
+				href={resolve(firstPageRoute.slice(1))}
+			>
+				Documentation
+			</a>
+			<button
+				type="button"
+				class="search"
+				aria-label="Search documentation"
+				aria-controls="site-search-dialog"
+				aria-expanded={$isSearchOpen}
+				aria-haspopup="dialog"
+				aria-keyshortcuts="Control+K Meta+K"
+				onclick={openSearch}
+			>
+				<svg
+					width="17"
+					height="17"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+					aria-hidden="true"
 				>
-					<svg
-						width="17"
-						height="17"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						aria-hidden="true"
-					>
-						<circle cx="10.5" cy="10.5" r="7.5" /><path d="m16 16 5 5" stroke-linecap="round" />
-					</svg>
-					<span>Search docs</span><kbd aria-hidden="true">K</kbd>
-				</button>
-				<a class="icon" aria-label="GitHub repository" rel="external" href={site.repositoryUrl}>
-					<i class="fa-brands fa-github" aria-hidden="true"></i>
-				</a>
-				<DarkModeToggle />
-				<button
-					type="button"
-					class="icon menu"
-					onclick={openMenu}
-					aria-label={messages.openMenu}
-					aria-controls="mobile-navigation"
-					aria-haspopup="dialog"
-				>
-					<i class="fa-solid fa-bars" aria-hidden="true"></i>
-				</button>
-			</div>
-		</nav>
-	</header>
-{:else}
-	{@render children()}
-{/if}
+					<circle cx="10.5" cy="10.5" r="7.5" /><path d="m16 16 5 5" stroke-linecap="round" />
+				</svg>
+				<span>Search docs</span><kbd aria-hidden="true">K</kbd>
+			</button>
+			<a class="icon" aria-label="GitHub repository" rel="external" href={site.repositoryUrl}>
+				<i class="fa-brands fa-github" aria-hidden="true"></i>
+			</a>
+			<DarkModeToggle />
+			<button
+				type="button"
+				class="icon menu"
+				onclick={openMenu}
+				aria-label={messages.openMenu}
+				aria-expanded={$isDrawerOpen}
+				aria-controls="mobile-navigation"
+				aria-haspopup="dialog"
+			>
+				<i class="fa-solid fa-bars" aria-hidden="true"></i>
+			</button>
+		</div>
+	</nav>
+</header>
 
 <style>
 	.masthead {
@@ -90,6 +110,12 @@
 		width: min(1184px, 91%);
 		height: 100%;
 		margin: auto;
+	}
+	.reading nav {
+		width: calc(100% - 2 * var(--docs-gutter));
+	}
+	.docs[aria-current] {
+		color: var(--accent);
 	}
 	.wordmark {
 		gap: 9px;
@@ -155,6 +181,17 @@
 	}
 	.masthead :is(a, button):hover {
 		color: var(--accent);
+	}
+	@media (800px < width < 64rem) {
+		.reading .links {
+			gap: 16px;
+		}
+	}
+	@media (width < 64rem) {
+		.reading .menu {
+			display: flex;
+			font-size: 18px;
+		}
 	}
 	@media (max-width: 800px) {
 		.links {

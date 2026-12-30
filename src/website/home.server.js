@@ -8,7 +8,6 @@ import { recoveryExample } from './recovery.server.js';
 // example is sent to the browser. The public site's own search stays separate.
 export async function load() {
 	const rootDir = path.resolve('src/website/example');
-	const { version } = JSON.parse(await readFile('package.json', 'utf8'));
 	const { manifest, html, errors, warnings } = await compileDocs({
 		rootDir,
 		contentDir: 'docs',
@@ -43,7 +42,6 @@ export async function load() {
 	return {
 		files,
 		searchIndex: manifest.searchIndex,
-		version,
 		recovery: await recoveryExample(rootDir)
 	};
 }

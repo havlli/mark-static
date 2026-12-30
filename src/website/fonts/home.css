@@ -1,4 +1,4 @@
-/* Keep these small, self-hosted faces in one homepage-only request. */
+/* Keep these small, self-hosted faces in one request shared by the homepage and documentation. */
 @font-face {
 	font-family: 'Geist';
 	font-weight: 100 900;

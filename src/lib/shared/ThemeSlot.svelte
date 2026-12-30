@@ -3,7 +3,7 @@
 	import { site } from '#lib/site-config.js';
 
 	const overrides = import.meta.glob(
-		['/src/lib/theme/components/*.svelte', '/src/website/components/Header.svelte'],
+		['/src/lib/theme/components/*.svelte', '/src/website/components/*.svelte'],
 		{
 			eager: true,
 			import: 'default'

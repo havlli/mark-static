@@ -6,7 +6,6 @@
 	import Recovery from './Recovery.svelte';
 	import Command from './Command.svelte';
 	import Mark from './Mark.svelte';
-	import fonts from './fonts/home.css?url';
 
 	let { data, firstPageRoute } = $props();
 	const steps = [
@@ -32,17 +31,6 @@
 </script>
 
 <svelte:head>
-	<link rel="stylesheet" href={fonts} />
-	<script>
-		// Start decoding both embedded faces before the first layout.
-		Promise.allSettled([
-			document.fonts.load('635 1em Geist'),
-			document.fonts.load('italic 1em "Instrument Serif"')
-		]);
-		if (/Mac|iPhone|iPad/.test(navigator.platform)) {
-			document.documentElement.classList.add('apple-keys');
-		}
-	</script>
 	<title>{site.name} — {homepage.title}</title>
 	<meta name="description" content={homepage.description} />
 	<meta property="og:title" content={site.name + ' — ' + homepage.title} />
@@ -159,28 +147,6 @@
 </main>
 
 <style>
-	.landing,
-	:global(.masthead) {
-		--paper: #fcfbf7;
-		--panel: #fff;
-		--ink: #1d1e1c;
-		--subtle: #5e605c;
-		--accent: #bf3b0d;
-		--heading: #e74e1c;
-		--rule: #e1e0da;
-		--mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
-		--ms-focus-ring: #ef652c;
-	}
-	:global(.dark) .landing,
-	:global(.dark .masthead) {
-		--paper: #161716;
-		--panel: #242524;
-		--ink: #faf9f2;
-		--subtle: #c0c0b9;
-		--accent: #ff9164;
-		--heading: #ff804d;
-		--rule: #3b3d3a;
-	}
 	.landing {
 		width: 100%;
 		height: 100%;
