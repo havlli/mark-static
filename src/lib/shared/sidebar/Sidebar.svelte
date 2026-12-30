@@ -13,10 +13,11 @@
 		navigation.length >= 2 && navigation.length <= 3 && navigation.every((node) => !node.route)
 	);
 	const uid = $props.id();
+	// Imported sections can group pages from different URL paths.
 	let selected = $derived(
 		Math.max(
 			0,
-			navigation.findIndex((node) => page.data.page?.slugPath.startsWith(node.slugPath + '/'))
+			navigation.findIndex((node) => node.slug === page.data.page?.breadcrumb[0]?.slug)
 		)
 	);
 

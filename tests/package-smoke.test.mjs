@@ -31,6 +31,15 @@ async function exists(filePath) {
 	}
 }
 
+function checkSelectedSection(page, href) {
+	assert.equal(page.match(/role="tab"/g)?.length, 2);
+	const selected = page.match(/role="tab"[^>]+aria-selected="true"[^>]+aria-controls="([^"]+)"/);
+	assert.ok(selected);
+	const panel = page.split('id="' + selected[1] + '"')[1].split('</nav>')[0];
+	assert.doesNotMatch(panel.split('>')[0], /hidden/);
+	assert.ok(panel.includes('href="' + href + '" aria-current="page"'));
+}
+
 async function checkReadingStyles(output, html, base) {
 	const links = [...html.matchAll(/<link href="([^"]+\.css)" rel="stylesheet"/g)];
 	const styles = await Promise.all(
@@ -158,8 +167,11 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			const docs = path.join(cwd, 'docs');
 			await fs.mkdir(docs, { recursive: true });
 			const menu = path.join(cwd, 'mkdocs.yml');
-			const contents =
-				'site_name: Manual\nextra: {token: PRIVATE_VALUE}\nnav: [index.md, {Install: setup.md}, api.md]\n';
+			const contents = [
+				'site_name: Manual',
+				'extra: {token: PRIVATE_VALUE}',
+				'nav: [{Welcome: [index.md]}, {Tools: [{Install: setup.md}, api.md]}]'
+			].join('\n');
 			for (const [file, title] of [
 				['index', 'Home'],
 				['setup', 'Setup'],
@@ -190,7 +202,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			const { stdout } = await runNode([cli, 'import', 'docs', '--write', '--json'], { cwd });
 			const settings = JSON.parse(stdout).config.navigation;
 			assert.deepEqual(
-				settings.items.map((i) => i.file),
+				settings.items.flatMap((group) => group.children.map((i) => i.file)),
 				['index.md', 'setup.md', 'api.md']
 			);
 			assert.doesNotMatch(stdout, /PRIVATE_VALUE/);
@@ -211,6 +223,8 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			const built = await fs.readFile(path.join(cwd, 'build/index.html'), 'utf8');
 			assert.ok(built.includes('rel="next" href="/manual/content/setup"'));
 			assert.ok(built.includes('<bdi>Install</bdi>'));
+			const setup = await fs.readFile(path.join(cwd, 'build/content/setup.html'), 'utf8');
+			checkSelectedSection(setup, '/manual/content/setup');
 		}
 	);
 	await t.test('keeps book and sidebar labels in deployed article navigation', async () => {
@@ -273,12 +287,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		assert.match(page, /data-ms-background="aurora"/);
 		assert.match(page, /href="\/book\/">Handbook<\/a>/);
 		assert.match(page, /aria-keyshortcuts="Control\+K Meta\+K"/);
-		assert.equal(page.match(/role="tab"/g)?.length, 2);
-		const selected = page.match(/role="tab"[^>]+aria-selected="true"[^>]+aria-controls="([^"]+)"/);
-		assert.ok(selected);
-		const panel = page.split('id="' + selected[1] + '"')[1].split('</nav>')[0];
-		assert.doesNotMatch(panel.split('>')[0], /hidden/);
-		assert.match(panel, /href="\/book\/content\/reference\/intro" aria-current="page"/);
+		checkSelectedSection(page, '/book/content/reference/intro');
 		assert.equal(page.match(/aria-current="location"/g)?.length, 1);
 		// The outline, permalink and authored link must reach the same ID.
 		assert.equal(page.match(/href="#Net\.v1:%E5%A4%A7%E5%B0%8F"/g)?.length, 3);

@@ -55,7 +55,8 @@
 		"src/lib/shared/sidebar/Sidebar.svelte": [
 			"2a9656b53d05ed80cce5",
 			"7f77ba50927e76746f5c",
-			"c2e1685c86cc559e2905"
+			"c2e1685c86cc559e2905",
+			"e22bd613861d8e946fac"
 		],
 		"src/lib/shared/sidebar/SidebarTree.svelte": [
 			"bf6b9fc1412cc497b9ab",

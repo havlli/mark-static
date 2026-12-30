@@ -5,8 +5,7 @@
 
 	let { navigation, messages, onNavigate } = $props();
 	const section = $derived(
-		navigation.find((item) => page.data.page?.slugPath.startsWith(item.slugPath + '/')) ??
-			navigation[0]
+		navigation.find((item) => item.slug === page.data.page?.breadcrumb[0]?.slug) ?? navigation[0]
 	);
 </script>
 
