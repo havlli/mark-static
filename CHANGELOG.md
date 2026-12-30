@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.4.14 - 2026-12-30
+
+- Discover PyMdown example directories in local and copied manuals. Automatic recovery checks every requested file, range and named section before choosing a directory. Local edits and explicit `includeRoots` keep priority.
+- Check included code after highlighting and HTML sanitization. Import, preview and review reports flag ambiguous directories, unexpanded directives and empty or altered examples.
+- Resolve repository-relative SVG snippets inside nested manuals as local images. Keep hidden setup cells out of articles and search without running their code.
+
 ## 0.4.13 - 2026-12-30
 
 - Recover links to sibling manuals from a matching GitHub checkout. Local pages keep priority. The CLI checks the referenced file and heading offline before linking to the source on GitHub.
