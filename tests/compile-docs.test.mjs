@@ -5378,6 +5378,48 @@ test('SVG snippets use local image assets in prose and nested figures, never inl
 	assert.doesNotMatch(output, /onload|<svg|bad\(\)|<script/);
 });
 
+test('checkout-relative SVG snippets resolve only inside the exact manual and respect local overrides', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guide\n\n<div>\n--8<-- "docs/source/guide/images/chart.svg"\n</div>',
+		'images/chart.svg': '<svg onload="bad()"><title>Local diagram</title></svg>',
+		'../external/chart.svg': '<svg><title>Outside</title></svg>'
+	});
+	const site = { repositoryPath: 'docs/source/guide' };
+	const compile = createDocsCompiler({ ...options, config: { site } });
+	const local = await compile();
+	assert.deepEqual([...local.errors, ...local.warnings], []);
+	assert.deepEqual([...local.assets.keys()], ['images/chart.svg']);
+	assert.match(
+		local.html.get('/'),
+		/src="\/manual\/content\/images\/chart.svg" alt="Local diagram"/
+	);
+	assert.doesNotMatch(local.html.get('/'), /<svg|bad\(\)/);
+	for (const config of [
+		{ site: { repositoryPath: 'docs/source/guid' } },
+		{ site, includeRoots: { 'docs/source/guide/images': '../external' } }
+	]) {
+		const blocked = await compileDocs({ ...options, config });
+		assert.equal(blocked.assets.size, 0);
+		assert.doesNotMatch(blocked.html.get('/'), /Local diagram|Outside/);
+		assert.equal(blocked.contentIssues[0].kind, 'unavailable-include');
+	}
+	const root = path.join(options.rootDir, 'docs');
+	const alias = path.join(root, 'source/guide/images/chart.svg');
+	await fs.mkdir(path.dirname(alias), { recursive: true });
+	await fs.writeFile(alias, '<svg><title>Shorter path</title></svg>');
+	assert.match((await compile([path.join(root, 'source'), alias])).html.get('/'), /Shorter path/);
+	const direct = path.join(root, 'docs/source/guide/images/chart.svg');
+	await fs.mkdir(path.dirname(direct), { recursive: true });
+	await fs.writeFile(direct, '<svg><title>Exact path</title></svg>');
+	assert.match((await compile([path.join(root, 'docs'), direct])).html.get('/'), /Exact path/);
+	await fs.rm(path.join(root, 'docs'), { recursive: true });
+	await fs.rm(path.join(root, 'source'), { recursive: true });
+	await fs.symlink(path.join(options.rootDir, 'external'), path.join(root, 'source'), 'junction');
+	const blocked = await compileDocs({ ...options, config: { site } });
+	assert.equal(blocked.assets.size, 0);
+	assert.match(blocked.warnings.join(), /missing or unsafe include/);
+});
+
 test('PyMdown respects escapes, literal examples and the original boundaries of a code fence', async (t) => {
 	const options = await fixture(t, {
 		'index.md': [

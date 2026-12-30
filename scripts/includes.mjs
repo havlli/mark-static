@@ -153,7 +153,14 @@ function expandFence(fence, expand) {
 // plugins. An include can emit Markdown tokens or inert code, never a JS module.
 export function fileIncludes(context, source, body) {
 	if (!includeStart.test(body) && !body.includes('8<-') && !body.includes(':::')) return;
-	const { contentRoot, includeRoots, repositoryIncludes, includeDrafts, editionRoot } = context;
+	const {
+		contentRoot,
+		includeRoots,
+		repositoryPath,
+		repositoryIncludes,
+		includeDrafts,
+		editionRoot
+	} = context;
 	const files = new Map();
 	const apiSymbols = new Set();
 	const python = pythonResolver(context, files);
@@ -253,6 +260,22 @@ export function fileIncludes(context, source, body) {
 			if (base) {
 				files.set(base, { absolute: path.join(contentRoot, base) });
 				if (absent(contentRoot, base)) relative = name = name.slice(base.length + 1);
+			}
+			// A nested manual may use checkout-relative paths in SVG figures.
+			// Strip only its exact repository path and keep the file local.
+			if (
+				svg &&
+				!prefix &&
+				!fenced &&
+				!selector &&
+				isPublicPath(repositoryPath) &&
+				isPublicPath(file) &&
+				!/[?#%\p{Cc}\p{Bidi_Control}]/u.test(file) &&
+				file.startsWith(repositoryPath + '/')
+			) {
+				const first = name.split('/', 1)[0];
+				files.set('local:' + first, { absolute: path.join(contentRoot, first) });
+				if (absent(contentRoot, first)) relative = name = file.slice(repositoryPath.length + 1);
 			}
 			let repositoryFile;
 			if (
