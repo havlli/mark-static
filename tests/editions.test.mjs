@@ -78,6 +78,19 @@ test('versions and locales scope search, navigation, relative links and assets',
 	assert.equal(cs.messages.search, 'Najít');
 	assert.equal(cs.messages.documentation, 'Dokumentace');
 	assert.equal(cs.messages.onThisPage, 'Na této stránce');
+	assert.equal(cs.messages.previousArticle, 'Předchozí');
+	assert.equal(cs.previous.route, '/content/cs');
+	assert.equal(cs.next, undefined);
+	assert.equal(view('/content/cs').previous, undefined);
+	assert.equal(
+		view('/content/cs').next,
+		manifest.pages.find((p) => p.route === '/content/cs/instalace')
+	);
+	assert.equal(view('/content/new').next, undefined);
+	assert.equal(view('/content/v1').previous, undefined);
+	assert.equal(view('/content/v1').next.route, '/content/v1/install');
+	assert.equal(view('/content/ar/تثبيت').next, undefined);
+	assert.equal(view('/content/ar/تثبيت').previous, undefined);
 	assert.deepEqual(
 		cs.navigation.map((item) => item.title),
 		['Domů', 'Instalace']
@@ -96,6 +109,33 @@ test('versions and locales scope search, navigation, relative links and assets',
 	assert.equal(view('/content/new').languages[1].matched, false);
 	assert.equal(reader().firstPageRoute, '/');
 	assert.equal(reader().searchIndex.length, 3);
+});
+
+test('article neighbors follow sidebar order through groups and skip generated overviews', async (t) => {
+	const options = await fixture(t, {
+		'docs/index.md': '<a id="old"></a>',
+		'docs/1.Start/1.First.md': '# First',
+		'docs/1.Start/2.Draft.md': '---\ndraft: true\n---\n# Hidden',
+		'docs/1.Start/3.Second.md': '# Second',
+		'docs/2.Guide/index.md': '# Guide',
+		'docs/2.Guide/Install.md': '# Install'
+	});
+	const { manifest } = await compileDocs(options);
+	const reader = createReader(manifest);
+	assert.equal(manifest.editions[0].overview.route, '/');
+	assert.deepEqual(
+		manifest.pages.map((page) => {
+			const { previous, next } = reader(page);
+			return [page.route, previous?.title, next?.title];
+		}),
+		[
+			['/', undefined, undefined],
+			['/content/start/first', undefined, 'Second'],
+			['/content/start/second', 'First', 'Guide'],
+			['/content/guide', 'Second', 'Install'],
+			['/content/guide/install', 'Guide', undefined]
+		]
+	);
 });
 
 test('existing sites keep their slug rules until they opt into localized paths', async (t) => {

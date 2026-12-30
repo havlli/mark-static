@@ -3,6 +3,7 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { afterNavigate, beforeNavigate } from '$app/navigation';
 	import BaseAnchor from '#lib/shared/BaseAnchor.svelte';
+	import ArticleNavigation from '#lib/shared/ArticleNavigation.svelte';
 	import PreviewIssues from '#lib/shared/PreviewIssues.svelte';
 	import { siteName } from '#lib/site-config.js';
 	import '#lib/markdown/blocks.css';
@@ -10,7 +11,7 @@
 	import ImageModal from './ImageModal.svelte';
 
 	const docs = getDocs();
-	const messages = $derived(docs().messages);
+	const { messages, previous, next } = $derived(docs());
 
 	let { data } = $props();
 
@@ -110,4 +111,7 @@
 		<!-- eslint-disable-next-line svelte/no-at-html-tags -- Markdown HTML is sanitized in +page.server.js before rendering. -->
 		{@html data.content}
 	</section>
+	{#if previous || next}
+		<ArticleNavigation {previous} {next} {messages} />
+	{/if}
 </div>

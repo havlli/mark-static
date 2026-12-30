@@ -5,6 +5,7 @@ import { createSearchEntry } from './search.js';
 export function createReader({ editions, pages, searchIndex }, docsLabel, loadSections) {
 	const byPrefix = new Map();
 	const byVersion = new Map();
+	const neighbors = new Map();
 	for (const edition of editions) {
 		const { version, prefix } = edition;
 		if (!byVersion.has(version)) byVersion.set(version, []);
@@ -38,6 +39,13 @@ export function createReader({ editions, pages, searchIndex }, docsLabel, loadSe
 		const group = byPrefix.get(page.edition);
 		group.routes.set(page.translationKey, page.route);
 		group.pageByRoute.set(page.route, page);
+		// The generator emits pages in sidebar order, including folder landings
+		// before their children. A placeholder index may serve an overview.
+		if (page.draft || page.route === group.edition.overview?.route) continue;
+		const previous = group.lastArticle;
+		if (previous) neighbors.get(previous.route).next = page;
+		neighbors.set(page.route, { previous });
+		group.lastArticle = page;
 	}
 	for (const entry of searchIndex) byPrefix.get(entry.edition).searchIndex.push(entry);
 
@@ -63,6 +71,7 @@ export function createReader({ editions, pages, searchIndex }, docsLabel, loadSe
 		return {
 			edition,
 			navigation,
+			...neighbors.get(page?.route),
 			firstPageRoute,
 			messages,
 			searchIndex,

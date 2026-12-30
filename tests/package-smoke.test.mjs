@@ -1221,6 +1221,8 @@ async function exerciseManagedSite(cli, fixture) {
 	const read = (file) => fs.readFile(path.join(output, file), 'utf8');
 	const home = await read('index.html');
 	assert.match(home, /<h1 id="manual">Manual<\/h1>/);
+	assert.match(home, /rel="next" href="\/manual\/content\/guides\/getting-started"/);
+	assert.doesNotMatch(home, /rel="prev"/);
 	assert.match(home, /data-ms-theme="default"/);
 	assert.match(home, /data-ms-background="none"/);
 	await checkReadingStyles(output, home, '/manual');
@@ -1234,6 +1236,9 @@ async function exerciseManagedSite(cli, fixture) {
 	assert.match(home, /href="\/manual\/content\/guides\/getting-started#setup"/);
 	const guide = await read('content/guides/getting-started.html');
 	assert.match(guide, /<h2 id="setup">Install tools<\/h2>/);
+	assert.match(guide, /<nav [^>]*aria-label="Article navigation"/);
+	assert.match(guide, /rel="prev" href="\/manual\/"/);
+	assert.match(guide, /rel="next" href="\/manual\/content\/reference"/);
 	assert.match(guide, /data-ms-notice="tip"/);
 	assert.match(guide, /data-ms-panel="pnpm"/);
 	assert.match(guide, /data-ms-panel="Diagram"/);
@@ -1250,6 +1255,8 @@ async function exerciseManagedSite(cli, fixture) {
 	assert.match(referencePage, /href="\/manual\/">Home/);
 	assert.equal(referencePage.match(/\bid="options"/g)?.length, 1);
 	assert.match(referencePage, /<h2 id="options">Options<\/h2>/);
+	assert.match(referencePage, /rel="prev" href="\/manual\/content\/guides\/getting-started"/);
+	assert.doesNotMatch(referencePage, /rel="next"/);
 	const indexes = (await fs.readdir(output)).filter((file) =>
 		file.startsWith('mark-static-search-')
 	);
