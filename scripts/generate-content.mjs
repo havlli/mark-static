@@ -637,7 +637,7 @@ export async function createContentManifest(options = {}) {
 			const summary = context.candidates.find(
 				({ source, page }) => source === summaryFile && !page.draft
 			);
-			const book = summary && bookNavigation(navigation, context.candidates, summary);
+			const book = summary && bookNavigation(navigation, context, summary);
 			if (book) {
 				edition.summaryRoute = book.summaryRoute;
 				context.documentsByRoute?.set(book.summaryRoute, {

@@ -386,6 +386,24 @@ test('explicit order and homepage choices override summary defaults', async (t) 
 	);
 });
 
+test('chapter filenames use the same unique case matches as rendered links', async (t) => {
+	const options = await fixture(t, {
+		'docs/SUMMARY.md': '- [API](guide/api.MD)\n- [Example](GUIDE/API.md)\n- [Usage](use.md)',
+		'docs/Guide/API.md': '---\nslug: api-v2\n---\n# Reference',
+		'docs/use.md': '# Usage'
+	});
+	const { manifest, html, errors, warnings } = await compileDocs(options);
+	assert.deepEqual(errors, []);
+	assert.equal(warnings.length, 1);
+	assert.match(warnings[0], /duplicate chapter/);
+	assert.equal(manifest.firstPageRoute, '/content/guide/api-v2');
+	assert.equal(manifest.navigation[0].title, 'API');
+	assert.equal(
+		html.get('/content/summary').match(/href="\/guide\/content\/guide\/api-v2"/g).length,
+		2
+	);
+});
+
 test('existing sites keep their slug rules until they opt into localized paths', async (t) => {
 	const options = await fixture(t, { 'docs/01.API 日本語.md': '# API' });
 	const original = await compileDocs(options);

@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { Lexer } from 'marked';
 import { headingTitle } from '../src/lib/markdown/metadata.js';
-import { isPublicPath } from './content-paths.mjs';
+import { indexFilenames, isPublicPath } from './content-paths.mjs';
 
 // mdBook prefix and suffix chapters can be consecutive lines in one paragraph.
 // Ordinary prose containing a link, code examples and blockquotes aren't chapters.
@@ -40,13 +40,13 @@ function label(token) {
 
 // Build a second view of the existing pages. Slugs, asset bases and translation
 // keys have already been assigned from their real filesystem parents.
-export function bookNavigation(navigation, candidates, summary) {
+export function bookNavigation(navigation, { candidates, contentRoot, directories }, summary) {
 	const byRoute = new Map(candidates.map((item) => [item.page.route, item]));
+	let filename;
 	const byFile = new Map();
 	const directory = path.posix.dirname(summary.source);
 	for (const { page, source } of candidates) {
-		if (!page.draft && page !== summary.page)
-			byFile.set(path.posix.relative(directory, source), page);
+		if (!page.draft && page !== summary.page) byFile.set(source, page);
 	}
 	const used = new Set();
 	const duplicates = new Set();
@@ -57,7 +57,15 @@ export function bookNavigation(navigation, candidates, summary) {
 	}
 	function chapter(link) {
 		const file = relativeFile(link.href);
-		const page = byFile.get(file);
+		if (!file || !/\.mdx?$/i.test(file)) return;
+		const source = path.posix.join(directory, file);
+		// Share the link checker's exact spelling and ambiguity rules. The
+		// edition's own published pages remain the only eligible destinations.
+		let page = byFile.get(source);
+		if (!page) {
+			filename ??= indexFilenames(contentRoot, directories);
+			page = byFile.get(filename(source));
+		}
 		if (!page) return;
 		if (used.has(page.route)) {
 			duplicates.add(file);
