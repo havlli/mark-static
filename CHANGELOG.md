@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- Highlight the current heading as you read, including nested sections and fragment links. Open the same outline on smaller screens and follow the device's reduced motion preference.
+- Bring the public documentation into the homepage's light and dark themes. Generated sites keep their own branding.
+- Recognize the original 0.4.15 layouts during standalone migration.
+
 ## 0.4.15 - 2026-12-30
 
 - Recover unique filename case differences in Markdown and enabled static MDX links. Check the full path and destination heading consistently on case-sensitive and case-insensitive disks.

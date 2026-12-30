@@ -73,12 +73,17 @@
 			"65deba91f7cd074efcbb"
 		],
 		"src/routes/content/+layout.svelte": [
+			"a44b50be110fce3a9981",
 			"ee96aeaee9b6de50d3e8",
 			"407978d2fde24ab38a61",
 			"fecac9bb513721d270ae"
 		],
 		"src/routes/content/+page.svelte": ["a65974d644244789577a", "41b43572dea566513707"],
-		"src/routes/content/[...slug]/+layout.svelte": ["21b151bd2c524ca43b1b", "22e600133517aae1ec6c"],
+		"src/routes/content/[...slug]/+layout.svelte": [
+			"747208798c398271f27f",
+			"21b151bd2c524ca43b1b",
+			"22e600133517aae1ec6c"
+		],
 		"src/routes/content/[...slug]/+page.server.js": [
 			"30e537d11cc61b7e79c3",
 			"06d9e65de5ce2d1abcfe"
@@ -114,7 +119,7 @@
 		"scripts/url-prefixes.mjs": ["318d7672bd96835830c2"],
 		"scripts/plugins.mjs": ["0d56b85b20f281aac57e"],
 		"src/routes/+page.server.js": ["55a7bf3d179ef411b7d7"],
-		"src/lib/shared/ThemeSlot.svelte": ["defd4562ec58aeb0411f"],
+		"src/lib/shared/ThemeSlot.svelte": ["142522f77d265bba8859", "defd4562ec58aeb0411f"],
 		"scripts/includes.mjs": [
 			"edbd347109da4044737d",
 			"1465ffa073bc80148faa",
