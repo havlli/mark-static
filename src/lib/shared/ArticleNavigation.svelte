@@ -73,8 +73,10 @@
 	a[rel='next'] span {
 		flex-direction: row-reverse;
 	}
-	a[rel='prev']:dir(ltr) svg,
-	a[rel='next']:dir(rtl) svg {
+	/* The CSS compiler rewrites :dir() to a language list, which loses
+	   explicit direction overrides on an edition. */
+	:global(html:not([dir='rtl'])) a[rel='prev'] svg,
+	:global(html[dir='rtl']) a[rel='next'] svg {
 		transform: rotate(180deg);
 	}
 	a:is(:hover, :focus-visible) {
