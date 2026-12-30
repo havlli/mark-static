@@ -70,7 +70,7 @@ function apiDestinations(pages, prepared, basePath) {
 		function add(index, symbol, id) {
 			if (!index.has(symbol)) index.set(symbol, new Map());
 			const routes = index.get(symbol);
-			routes.set(route, routes.has(route) ? null : '#' + encodeURIComponent(id));
+			routes.set(route, routes.has(route) ? null : '#' + encodeURI(id));
 		}
 		for (const { symbol, qualified, origin, via, id } of apiTargets) {
 			add(direct, symbol, id);
@@ -123,7 +123,7 @@ function indexPages(pages, draftPaths, documentsByRoute) {
 			if (!glossaries.has(page.edition)) glossaries.set(page.edition, new Map());
 			const terms = glossaries.get(page.edition);
 			for (const { id, title, variants } of glossary) {
-				const url = page.route + '#' + encodeURIComponent(id);
+				const url = page.route + '#' + encodeURI(id);
 				for (const term of [title, ...variants]) {
 					if (typeof term !== 'string') continue;
 					const key = term.trim().toLowerCase();
@@ -641,7 +641,7 @@ function resolveAlias(context, page, target, key, suffix) {
 				(replacement === page ? '' : context.basePath + replacement.route) +
 				query +
 				'#' +
-				encodeURIComponent(id)
+				encodeURI(id)
 			);
 	}
 	context.report(
@@ -835,7 +835,7 @@ function repairDestination(context, kind, target, to, suffix) {
 	const destination = basePath + page.route + suffix.split('#')[0];
 	if (fragment === undefined) return destination;
 	const id = resolveFragment(context.prepared.get(sourceOf(page)), decode(fragment));
-	if (id) return destination + '#' + encodeURIComponent(id);
+	if (id) return destination + '#' + encodeURI(id);
 }
 
 function repairable(context, asset) {
@@ -918,7 +918,7 @@ function resolveLocalResource(
 			const home = context.declaredHome;
 			if (rootFragment && !page.edition && context.homepage.overview && home) {
 				const id = resolveFragment(context.prepared.get(sourceOf(home)), hash);
-				if (id) return basePath + home.route + suffix.split('#')[0] + '#' + encodeURIComponent(id);
+				if (id) return basePath + home.route + suffix.split('#')[0] + '#' + encodeURI(id);
 			}
 			let checkout;
 			if (kind === 'link' && canRepair) {
@@ -981,24 +981,24 @@ function resolveLocalResource(
 			const external = context.externalLinks(file, suffix);
 			if (external) return external;
 		}
-		if (id && id !== hash) return destination + suffix.split('#')[0] + '#' + encodeURI(id);
-		if (!id && !raw)
+		// Canonicalize authored escapes as well as repaired IDs. Kit crawls
+		// the full URL with decodeURI, which leaves encoded colons untouched.
+		if (id) return destination + suffix.split('#')[0] + '#' + encodeURI(id);
+		if (!raw)
 			return warn('heading', 'heading link target not found, removed link', sourceOf(target));
-		if (!id && shortcode)
+		if (shortcode)
 			return warn(
 				'heading',
 				'Hugo reference section not found, linked to the page',
 				sourceOf(target),
 				destination + suffix.split('#')[0]
 			);
-		if (!id)
-			return missing(
-				'heading',
-				'heading link target not found',
-				sourceOf(target),
-				destination + suffix
-			);
-		return destination + suffix;
+		return missing(
+			'heading',
+			'heading link target not found',
+			sourceOf(target),
+			destination + suffix
+		);
 	}
 
 	let target;
@@ -1014,7 +1014,7 @@ function resolveLocalResource(
 					basePath +
 					match.page.route +
 					suffix.split('#')[0] +
-					(match.id ? '#' + encodeURIComponent(match.id) : '')
+					(match.id ? '#' + encodeURI(match.id) : '')
 				);
 			}
 			target = match.page;

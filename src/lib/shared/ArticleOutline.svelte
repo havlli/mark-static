@@ -44,7 +44,7 @@
 		>
 			{#each headings as heading, index (heading.id)}
 				<a
-					href={'#' + encodeURIComponent(heading.id)}
+					href={'#' + encodeURI(heading.id)}
 					style:--indent={Math.max(0, heading.depth - 2)}
 					aria-current={index === current ? 'location' : undefined}
 					onclick={() => (open = false)}

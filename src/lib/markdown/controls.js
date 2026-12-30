@@ -37,7 +37,9 @@ export function addArticleControls(document, messages) {
 		} else {
 			const link = permalink.cloneNode(true);
 			const { id } = node.attribs;
-			link.attribs.href = '#' + encodeURIComponent(id);
+			// The prerender crawler uses decodeURI. Leave reserved fragment
+			// characters such as the colon in an API ID intact, as the outline does.
+			link.attribs.href = '#' + encodeURI(id);
 			link.attribs['aria-label'] = messages.permalink.replace(
 				'{title}',
 				() => text.replace(/\s+/g, ' ') || id

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { URL } from 'node:url';
+import { findAll } from 'domutils';
 import { parseDocument } from 'htmlparser2';
 import { currentHeading } from '../src/lib/shared/outline.js';
 import { parseMarkdown } from '../src/lib/markdown/metadata.js';
@@ -621,10 +622,12 @@ test('permalinks use final IDs outside linked headings without changing aliases 
 	assert.match(html, /<a href="#api">Read &amp; write<\/a><\/h2><a class="ms-heading-anchor"/);
 	assert.match(html, /aria-label="Link zu Read &amp; write"/);
 	assert.match(html, /class="ms-heading-alias" id="read-write"/);
+	const links = findAll(
+		(node) => node.attribs.class === 'ms-heading-anchor',
+		parseDocument(html).children
+	);
 	assert.deepEqual(
-		[...html.matchAll(/class="ms-heading-anchor" href="#([^"]+)"/g)].map(([, id]) =>
-			decodeURIComponent(id)
-		),
+		links.map((link) => decodeURIComponent(link.attribs.href.slice(1))),
 		['api', 'Net.v1:大小', 'repeat', 'repeat-1', 'x&%"']
 	);
 	assert.doesNotMatch(JSON.stringify(prepared.sections), /Link zu|ms-heading-anchor/);

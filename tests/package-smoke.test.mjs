@@ -156,7 +156,10 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		for (const section of ['guides', 'reference']) {
 			const directory = path.join(cwd, 'docs', section);
 			await fs.mkdir(directory, { recursive: true });
-			await fs.writeFile(path.join(directory, 'intro.md'), '# ' + section + '\n\n## Start');
+			await fs.writeFile(
+				path.join(directory, 'intro.md'),
+				'# ' + section + '\n\n## Start {#Net.v1:大小}\n\n[Jump](#Net.v1%3A大小)'
+			);
 		}
 		await runNode(
 			[
@@ -187,6 +190,8 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		assert.doesNotMatch(panel.split('>')[0], /hidden/);
 		assert.match(panel, /href="\/book\/content\/reference\/intro" aria-current="page"/);
 		assert.equal(page.match(/aria-current="location"/g)?.length, 1);
+		// The outline, permalink and authored link must reach the same ID.
+		assert.equal(page.match(/href="#Net\.v1:%E5%A4%A7%E5%B0%8F"/g)?.length, 3);
 		await checkReadingStyles(output, page, '/book');
 	});
 	await t.test(
