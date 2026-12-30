@@ -21,8 +21,6 @@
 	import Header from './Header.svelte';
 	import SearchModal from './SearchModal.svelte';
 	import SidebarLeft from '#lib/shared/sidebar/Sidebar.svelte';
-	import DarkModeResolver from './DarkModeResolver.svelte';
-	import { theme } from '#lib/site-config.js';
 	import { isDrawerOpen, isSearchOpen } from '#lib/shared/ui/ui-store.js';
 	import { focusTrap } from '#lib/shared/ui/focus-trap.js';
 
@@ -63,14 +61,7 @@
 		}
 	};
 
-	const applySiteTheme = () => {
-		document.body.dataset.theme = theme.skeleton || 'wintry';
-		document.body.dataset.msTheme = theme.preset || 'default';
-		document.body.dataset.msBackground = theme.background || 'aurora';
-	};
-
 	onMount(() => {
-		applySiteTheme();
 		document.addEventListener('keydown', handleKeydown);
 
 		return () => document.removeEventListener('keydown', handleKeydown);
@@ -92,7 +83,6 @@
 	{/if}
 </svelte:head>
 
-<DarkModeResolver />
 {#if $isSearchOpen}
 	<div
 		id="site-search-dialog"

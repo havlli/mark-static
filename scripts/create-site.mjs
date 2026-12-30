@@ -18,7 +18,7 @@ const contentPresets = {
 };
 
 const themePresets = {
-	default: 'Default blue documentation theme.',
+	default: 'Warm light and dark documentation theme.',
 	forest: 'Green accent preset.',
 	mono: 'Neutral monochrome preset.'
 };
@@ -528,7 +528,7 @@ export async function scaffold(argv = process.argv.slice(2)) {
 			rl,
 			'Background',
 			backgroundPresets,
-			flags.background || 'aurora',
+			flags.background || 'none',
 			interactive
 		);
 		const deployTarget = await askChoice(

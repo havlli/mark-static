@@ -111,7 +111,7 @@ export async function loadProject(values, directory) {
 	if (detected) config = detected.config;
 	const theme = {
 		preset: values.theme ?? config.theme?.preset ?? 'default',
-		background: values.background ?? config.theme?.background ?? 'aurora',
+		background: values.background ?? config.theme?.background ?? 'none',
 		skeleton: config.theme?.skeleton ?? 'wintry'
 	};
 	validate('theme preset', theme.preset, ['default', 'forest', 'mono']);
@@ -238,7 +238,7 @@ export async function applyTheme(workspace, project) {
 			.replace('lang="en"', `lang="${site.language || 'en'}"`)
 			.replace('data-theme="wintry"', `data-theme="${theme.skeleton}"`)
 			.replace('data-ms-theme="default"', `data-ms-theme="${theme.preset}"`)
-			.replace('data-ms-background="aurora"', `data-ms-background="${theme.background}"`)
+			.replace('data-ms-background="none"', `data-ms-background="${theme.background}"`)
 	);
 	await fs.writeFile(
 		appCss,

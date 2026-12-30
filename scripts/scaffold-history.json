@@ -21,9 +21,9 @@
 			"50f01943b846c782afa3",
 			"8499f840cedd9723f5ce"
 		],
-		"src/app.css": ["8f493f682471246a58d6", "e19e4ef90d2d1fbd1f8f"],
+		"src/app.css": ["8f493f682471246a58d6", "e19e4ef90d2d1fbd1f8f", "842ad437207f65af52f2"],
 		"src/app.d.ts": ["1ade2607df55c9a4f3d8"],
-		"src/app.html": ["5b970f73415c6bce4dfe", "ed82585538bea0ee78d4"],
+		"src/app.html": ["5b970f73415c6bce4dfe", "ed82585538bea0ee78d4", "e7bddaa5f040cd1581dd"],
 		"src/lib/editions.js": ["cd3f09fd55657ed82760"],
 		"src/lib/markdown/metadata.js": ["6ede403dc1305553ba43"],
 		"src/lib/markdown/render-content.js": [
@@ -56,7 +56,8 @@
 			"577ce92371226af96f1a",
 			"756964ebc132271ca3f3",
 			"321af4fa3f81b0917863",
-			"dcb4d6cd69dc46853a81"
+			"dcb4d6cd69dc46853a81",
+			"27594d4349b0e6fd995b"
 		],
 		"src/routes/+page.svelte": [
 			"2b280de3ccfcdbe26812",
@@ -93,7 +94,8 @@
 			"443a21848cb1336d765b",
 			"b154b9012796c23f63a9",
 			"2280a52b343dafd2a9fa",
-			"0492c4723dd2d96727c2"
+			"0492c4723dd2d96727c2",
+			"3553e8dc7fb45e1bd670"
 		],
 		"src/routes/content/[...slug]/ImageModal.svelte": [
 			"1647867a355d990d6259",
@@ -159,7 +161,10 @@
 		"src/lib/review-website.js": ["144a5548322188fc399d", "9a5c8f204e0374dbbcd9"],
 		"scripts/heading-repairs.mjs": ["e1974c63b44f687ea2b6"],
 		"scripts/pymdown-snippets.mjs": ["2b7da9d16a805508fb72"],
-		"src/lib/preview.js": ["c86846304665ba7640fe"]
+		"src/lib/preview.js": ["c86846304665ba7640fe"],
+		"src/hooks.server.js": ["0cae2ef16af9431c33cc"],
+		"src/lib/markdown/article.css": ["4c6bbb5eb4dab5eb00a3"],
+		"src/lib/markdown/blocks.css": ["de75963482916bef3d22"]
 	},
 	"dependencies": {
 		"dom-serializer": "^3.1.1",

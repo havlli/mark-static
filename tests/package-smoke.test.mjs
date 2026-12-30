@@ -31,6 +31,35 @@ async function exists(filePath) {
 	}
 }
 
+async function checkReadingStyles(output, html, base) {
+	const links = [...html.matchAll(/<link href="([^"]+\.css)" rel="stylesheet"/g)];
+	const styles = await Promise.all(
+		links.map(([, url]) => {
+			assert.ok(url.startsWith(base + '/_app/'), url);
+			return fs.readFile(path.join(output, url.slice(base.length)), 'utf8');
+		})
+	);
+	const css = styles.join('\n');
+	const fonts = [...css.matchAll(/data:font\/woff2;base64,([A-Za-z0-9+/=]+)/g)];
+	assert.equal(fonts.length, 1);
+	assert.deepEqual(
+		Buffer.from(fonts[0][1], 'base64'),
+		await fs.readFile(path.join(projectRoot, 'src/lib/fonts/geist.woff2'))
+	);
+	assert.match(
+		await fs.readFile(path.join(output, 'css/geist-LICENSE.txt'), 'utf8'),
+		/SIL Open Font License/
+	);
+	assert.match(css, /--ms-font:.*?Geist/);
+	assert.match(css, /--ms-link:var\(--ms-accent\)/);
+	assert.match(css, /color:var\(--ms-link\);text-decoration:underline/);
+	assert.match(css, /color:var\(--ms-link-visited\)/);
+	assert.match(css, /aria-current[^{}]*\{color:var\(--ms-active-text\)/);
+	assert.match(css, /\.hljs-keyword/);
+	assert.doesNotMatch(html, /github(?:-dark)?\.min\.css/);
+	assert.doesNotMatch(css, /Instrument Serif|\.masthead/);
+}
+
 async function runPnpm(args, options = {}) {
 	const pnpm = resolvePnpm();
 	const commandArgs = [...pnpm.args, ...args];
@@ -860,7 +889,9 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			'utf8'
 		);
 		assert.ok(home.includes(`href="${basePath}/content/welcome"`));
-		assert.ok(guide.includes(`href="${basePath}/css/github.min.css"`));
+		assert.match(guide, /data-ms-theme="mono"/);
+		assert.match(guide, /data-ms-background="none"/);
+		await checkReadingStyles(path.join(targetDir, 'build'), guide, basePath);
 		assert.ok(guide.includes(`href="${basePath}/content/guides/authoring-content"`));
 		assert.match(guide, /aria-current="page"/);
 		assert.match(guide, /href="#authoring-content"/);
@@ -1152,6 +1183,9 @@ async function exerciseManagedSite(cli, fixture) {
 	const read = (file) => fs.readFile(path.join(output, file), 'utf8');
 	const home = await read('index.html');
 	assert.match(home, /<h1 id="manual">Manual<\/h1>/);
+	assert.match(home, /data-ms-theme="default"/);
+	assert.match(home, /data-ms-background="none"/);
+	await checkReadingStyles(output, home, '/manual');
 	assert.match(home, /href="\/manual\/mark-static-icons\/css\/all\.min\.css"/);
 	const icons = await read('mark-static-icons/css/all.min.css');
 	assert.match(icons, /fa-solid/);

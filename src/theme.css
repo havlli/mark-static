@@ -1,37 +1,64 @@
+/* Keep preset selectors at body specificity so a project's own tokens take priority. */
 body {
-	--ms-font-heading: ui-sans-serif, system-ui, sans-serif;
+	--ms-font: 'Geist', system-ui, sans-serif;
+	--ms-font-heading: var(--ms-font);
+	--ms-font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
 	--ms-page-bg: var(--color-surface-50);
 	--ms-text: var(--color-surface-950);
-	--ms-text-muted: color-mix(in oklab, var(--ms-text), transparent 35%);
-	--ms-surface: oklch(100% 0 0 / 0.82);
-	--ms-surface-solid: oklch(100% 0 0);
-	--ms-surface-muted: color-mix(in oklab, var(--ms-surface-solid), var(--ms-text) 4%);
-	--ms-border: oklch(20% 0 0 / 0.14);
-	--ms-accent: var(--color-primary-500);
-	--ms-accent-contrast: var(--color-primary-contrast-500);
-	--ms-focus-ring: var(--color-primary-300);
-	--ms-header-bg: color-mix(in oklab, var(--ms-surface-solid), transparent 12%);
-	--ms-sidebar-bg: color-mix(in oklab, var(--ms-surface-solid), transparent 4%);
-	--ms-backdrop: oklch(18% 0.02 260deg / 0.52);
+	--ms-text-muted: color-mix(in srgb, var(--ms-text) 70%, var(--ms-page-bg));
+	--ms-surface-solid: #fff;
+	--ms-surface: var(--ms-surface-solid);
+	--ms-surface-muted: color-mix(in srgb, var(--ms-text) 5%, var(--ms-page-bg));
+	--ms-border: color-mix(in srgb, var(--ms-text) 13%, var(--ms-page-bg));
+	--ms-accent: var(--color-primary-700);
+	--ms-accent-contrast: var(--color-primary-contrast-700);
+	--ms-link: var(--ms-accent);
+	--ms-link-visited: var(--ms-link);
+	--ms-active-text: var(--ms-link);
+	--ms-focus-ring: var(--ms-accent);
+	--ms-header-bg: var(--ms-page-bg);
+	--ms-sidebar-bg: var(--ms-page-bg);
+	--ms-backdrop: #16171680;
 	--ms-radius-sm: 0.25rem;
 	--ms-radius-md: 0.5rem;
 	--ms-radius-lg: 0.75rem;
-	--ms-shadow: 0 12px 40px oklch(20% 0.03 260deg / 0.1);
+	--ms-shadow: 0 16px 70px #17120933;
 	--ms-background-image: none;
 }
 
-.dark body {
+:where(.dark) body {
 	--ms-page-bg: var(--color-surface-950);
 	--ms-text: var(--color-surface-50);
-	--ms-text-muted: color-mix(in oklab, var(--ms-text), transparent 38%);
-	--ms-surface: oklch(26% 0.03 260deg / 0.78);
 	--ms-surface-solid: var(--color-surface-900);
-	--ms-surface-muted: color-mix(in oklab, var(--ms-surface-solid), white 4%);
-	--ms-border: oklch(100% 0 0 / 0.14);
-	--ms-header-bg: color-mix(in oklab, var(--ms-surface-solid), transparent 16%);
-	--ms-sidebar-bg: color-mix(in oklab, var(--ms-surface-solid), transparent 8%);
-	--ms-backdrop: oklch(8% 0.02 260deg / 0.64);
-	--ms-shadow: 0 16px 48px oklch(0% 0 0 / 0.26);
+	--ms-accent: var(--color-primary-400);
+	--ms-accent-contrast: var(--color-primary-contrast-400);
+	--ms-shadow: 0 16px 70px #0005;
+}
+
+/* Warm paper for the stock palette. Other Skeleton palettes supply their own surfaces. */
+body:where([data-theme='wintry']) {
+	--ms-page-bg: #fcfbf7;
+	--ms-text: #1d1e1c;
+	--ms-text-muted: #5e605c;
+	--ms-border: #e1e0da;
+}
+
+:where(.dark) body:where([data-theme='wintry']) {
+	--ms-page-bg: #161716;
+	--ms-text: #faf9f2;
+	--ms-text-muted: #c0c0b9;
+	--ms-surface-solid: #242524;
+	--ms-border: #3b3d3a;
+}
+
+body:where([data-theme='wintry'][data-ms-theme='default']) {
+	--ms-accent: #bf3b0d;
+	--ms-accent-contrast: #fff;
+}
+
+:where(.dark) body:where([data-theme='wintry'][data-ms-theme='default']) {
+	--ms-accent: #ff9164;
+	--ms-accent-contrast: #161716;
 }
 
 body[data-ms-theme='forest'] {
@@ -46,8 +73,6 @@ body[data-ms-theme='forest'] {
 	--color-primary-800: oklch(34% 0.1 156deg);
 	--color-primary-900: oklch(27% 0.08 156deg);
 	--color-primary-950: oklch(21% 0.07 156deg);
-	--ms-accent: var(--color-primary-500);
-	--ms-focus-ring: var(--color-primary-300);
 }
 
 body[data-ms-theme='mono'] {
@@ -62,31 +87,26 @@ body[data-ms-theme='mono'] {
 	--color-primary-800: oklch(32% 0.01 260deg);
 	--color-primary-900: oklch(25% 0.008 260deg);
 	--color-primary-950: oklch(19% 0.006 260deg);
-	--ms-accent: var(--color-primary-600);
-	--ms-focus-ring: var(--color-primary-400);
 }
 
-body[data-ms-background='aurora'] {
+body:where([data-ms-background='aurora']) {
 	--ms-background-image:
 		radial-gradient(
 			circle at 16% 18%,
-			color-mix(in oklab, var(--ms-accent), transparent 86%),
+			color-mix(in oklab, var(--ms-accent), transparent 95%),
 			transparent 28rem
 		),
 		radial-gradient(
 			circle at 84% 6%,
-			color-mix(in oklab, var(--color-secondary-500), transparent 88%),
+			color-mix(in oklab, var(--ms-accent), transparent 96%),
 			transparent 24rem
 		);
 }
 
-body[data-ms-background='grid'] {
+body:where([data-ms-background='grid']) {
+	--grid-line: color-mix(in srgb, var(--ms-border) 32%, transparent);
 	--ms-background-image:
-		linear-gradient(var(--ms-border) 1px, transparent 1px),
-		linear-gradient(90deg, var(--ms-border) 1px, transparent 1px);
+		linear-gradient(var(--grid-line) 1px, transparent 1px),
+		linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
 	background-size: 32px 32px;
-}
-
-body[data-ms-background='none'] {
-	--ms-background-image: none;
 }

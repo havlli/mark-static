@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { URL } from 'node:url';
 import { parseDocument } from 'htmlparser2';
 import { currentHeading } from '../src/lib/shared/outline.js';
 import { parseMarkdown } from '../src/lib/markdown/metadata.js';
@@ -544,4 +546,30 @@ test('the outline honors fragment links when headings share a clamped scroll pos
 	const adjacent = [{ top: 200 }, { top: 250 }];
 	assert.equal(currentHeading(adjacent, 168, 800, 900, adjacent[0], 32), adjacent[0]);
 	assert.equal(currentHeading(adjacent, 185, 800, 900, adjacent[0], 32), adjacent[1]);
+});
+
+test('the default light and dark themes keep small text readable on selected rows', async () => {
+	const theme = await readFile(new URL('../src/theme.css', import.meta.url), 'utf8');
+	const colors = (name) =>
+		[...theme.matchAll(new RegExp('--ms-' + name + ': #([a-f0-9]{6});', 'g'))].map(([, hex]) =>
+			hex.match(/../g).map((pair) => Number.parseInt(pair, 16) / 255)
+		);
+	function luminance(rgb) {
+		const [r, g, b] = rgb.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+		return r * 0.2126 + g * 0.7152 + b * 0.0722;
+	}
+
+	const backgrounds = colors('page-bg');
+	const accents = colors('accent');
+	assert.equal(backgrounds.length, 2);
+	assert.equal(accents.length, 2);
+	for (const [mode, accent] of accents.entries()) {
+		// Plain links, the current section and the current chapter.
+		for (const amount of [0, 0.08, 0.1]) {
+			const background = backgrounds[mode].map((v, i) => v * (1 - amount) + accent[i] * amount);
+			const a = luminance(accent);
+			const b = luminance(background);
+			assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5);
+		}
+	}
 });

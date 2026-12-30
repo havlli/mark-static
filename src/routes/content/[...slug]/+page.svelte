@@ -89,10 +89,7 @@
 <ImageModal bind:this={imageModal} onVisibilityChange={setImagePreviewOpen} />
 
 <div inert={isImagePreviewOpen} aria-hidden={isImagePreviewOpen ? 'true' : undefined}>
-	<nav
-		aria-label={messages.breadcrumb}
-		class="flex flex-wrap items-center gap-2 text-sm opacity-75"
-	>
+	<nav aria-label={messages.breadcrumb} class="breadcrumbs flex flex-wrap items-center gap-2">
 		{#each data.page.breadcrumb as item, index (`${item.route ?? item.title}-${index}`)}
 			{#if index > 0}
 				<span>/</span>

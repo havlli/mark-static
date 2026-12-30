@@ -1,11 +1,3 @@
-/* Keep these small, self-hosted faces in one request shared by the homepage and documentation. */
-@font-face {
-	font-family: 'Geist';
-	font-weight: 100 900;
-	src: url('./geist.woff2?inline') format('woff2');
-	font-display: block;
-}
-
 @font-face {
 	font-family: 'Instrument Serif';
 	font-style: italic;

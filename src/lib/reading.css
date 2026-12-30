@@ -1,0 +1,75 @@
+body {
+	--docs-gutter: max(4.5vw, (100vw - 85rem) / 2);
+	--docs-sidebar: clamp(15rem, 19.5vw, 17rem);
+	--docs-gap: clamp(2.5rem, 4vw, 4.5rem);
+	--outline-top: 2.25rem;
+	--outline-bottom: 3rem;
+}
+
+body[data-ms-theme] ::selection {
+	background: color-mix(in srgb, var(--ms-accent) 22%, transparent);
+}
+
+body[data-ms-theme] :is(.site-drawer, .search-panel) button:hover {
+	background: var(--ms-surface-muted);
+	color: var(--ms-active-text);
+}
+
+body[data-ms-theme] .search-panel {
+	border-radius: 16px;
+	border-color: var(--ms-border);
+	box-shadow: var(--ms-shadow);
+}
+
+.docs-navigation {
+	margin-inline-start: var(--docs-gutter);
+}
+
+main.docs-scroll {
+	padding-block: var(--outline-top) var(--outline-bottom);
+	padding-inline: var(--docs-gap) var(--docs-gutter);
+	scrollbar-color: var(--ms-text-muted) transparent;
+	scrollbar-width: thin;
+}
+
+.docs-scroll .docs-article {
+	gap: var(--docs-gap);
+}
+.docs-scroll .docs-body {
+	max-width: 46rem;
+}
+.docs-body .breadcrumbs {
+	overflow-wrap: anywhere;
+	color: var(--ms-text-muted);
+	font-size: 13px;
+	font-weight: 480;
+}
+.docs-body .breadcrumbs a {
+	color: inherit;
+}
+.docs-body .breadcrumbs a:hover {
+	text-decoration: underline;
+}
+.docs-body .breadcrumbs span:nth-child(even) {
+	color: color-mix(in srgb, var(--ms-text-muted) 54%, transparent);
+}
+.docs-body .breadcrumbs span:last-child {
+	color: var(--ms-active-text);
+	font-weight: 540;
+}
+
+@media (width < 80rem) {
+	main.docs-scroll {
+		padding-top: 0;
+	}
+	.docs-scroll .docs-article {
+		max-width: 46rem;
+		margin-inline: auto;
+		gap: 1.5rem;
+	}
+}
+@media (width < 64rem) {
+	main.docs-scroll {
+		padding-inline: var(--docs-gutter);
+	}
+}

@@ -118,8 +118,8 @@
 		outline-offset: -2px;
 	}
 	a[aria-current] {
-		color: var(--ms-accent);
-		background: color-mix(in srgb, var(--ms-accent) 8%, transparent);
+		color: var(--ms-active-text);
+		background: color-mix(in srgb, var(--ms-accent) 8%, var(--ms-page-bg));
 	}
 	@media (prefers-reduced-motion: no-preference) {
 		nav {
@@ -176,7 +176,7 @@
 		span {
 			overflow: hidden;
 			text-overflow: ellipsis;
-			color: var(--ms-accent);
+			color: var(--ms-active-text);
 			font-weight: 500;
 		}
 		svg {

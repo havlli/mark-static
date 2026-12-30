@@ -2,8 +2,17 @@
 @import '@skeletonlabs/skeleton';
 @import '@skeletonlabs/skeleton/themes/wintry';
 @import './theme.css';
-@import './custom-theme.css';
 @import './lib/markdown/article.css';
+@import './lib/reading.css';
+@import './custom-theme.css';
+
+/* Keep the variable font in the initial stylesheet, including on subpath deployments. */
+@font-face {
+	font-family: 'Geist';
+	font-weight: 100 900;
+	src: url('./lib/fonts/geist.woff2?inline') format('woff2');
+	font-display: block;
+}
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -13,6 +22,10 @@
 
 * {
 	box-sizing: border-box;
+}
+
+body {
+	font-family: var(--ms-font);
 }
 
 html,

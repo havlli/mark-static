@@ -183,7 +183,11 @@ test('published package contains the scaffold CLI template payload', async () =>
 	assert.equal(files.has('pnpm-lock.yaml'), true);
 	assert.equal(files.has('vite.config.js'), true);
 	assert.equal(files.has('svelte.config.js'), false);
-	assert.equal(files.has('static/css/github.min.css'), true);
+	assert.equal(files.has('src/lib/fonts/geist.woff2'), true);
+	assert.equal(files.has('static/css/geist-LICENSE.txt'), true);
+	assert.equal(files.has('src/lib/reading.css'), true);
+	assert.equal(files.has('src/lib/markdown/article.css'), true);
+	assert.equal(files.has('src/website/fonts/instrument-serif-italic.woff2'), false);
 	assert.equal(
 		[...files].some((file) => file.startsWith('tests/')),
 		false

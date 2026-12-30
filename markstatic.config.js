@@ -22,7 +22,7 @@ export default {
 	theme: {
 		skeleton: 'wintry',
 		preset: 'default',
-		background: 'aurora'
+		background: 'none'
 	},
 	homepage: {
 		title: 'Markdown to searchable documentation',
