@@ -59,7 +59,7 @@ main.docs-scroll {
 }
 
 @media (width < 80rem) {
-	main.docs-scroll {
+	main.docs-scroll:has(.article-outline) {
 		padding-top: 0;
 	}
 	.docs-scroll .docs-article {
@@ -71,5 +71,64 @@ main.docs-scroll {
 @media (width < 64rem) {
 	main.docs-scroll {
 		padding-inline: var(--docs-gutter);
+	}
+}
+
+.site-sidebar {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	font-size: 0.875rem;
+	letter-spacing: -0.01em;
+	line-height: 1.45;
+	overflow-wrap: anywhere;
+}
+.site-sidebar > [role='tabpanel'] {
+	flex: 1;
+}
+.site-sidebar .sections {
+	display: flex;
+	flex: none;
+	max-height: 35%;
+	overflow-y: auto;
+	margin: 1.25rem 1rem 0;
+	padding: 3px;
+	gap: 2px;
+	border: 1px solid var(--ms-border);
+	border-radius: 10px;
+	background: var(--ms-surface-muted);
+}
+.site-sidebar .sections :is(a, button) {
+	flex: auto;
+	min-width: 0;
+	font-size: 0.8125rem;
+	font-weight: 540;
+	padding: 6px 9px;
+	text-align: center;
+	text-decoration: none;
+	color: var(--ms-text-muted);
+	border-radius: 7px;
+	cursor: pointer;
+	outline-offset: -2px;
+}
+.site-sidebar .sections :is(a, button):hover {
+	color: var(--ms-text);
+}
+.site-sidebar .sections :is([aria-current], [aria-selected='true']) {
+	background: var(--ms-surface-solid);
+	color: var(--ms-text);
+	box-shadow:
+		0 1px 3px #0001,
+		0 0 0 1px var(--ms-border);
+}
+
+@media (width >= 64rem) {
+	.site-sidebar {
+		width: var(--docs-sidebar);
+		border-inline-end: 1px solid var(--ms-border);
+	}
+	.site-sidebar .sections {
+		margin-block-start: var(--outline-top);
+		margin-inline: 0 1.5rem;
 	}
 }

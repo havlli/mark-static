@@ -149,6 +149,44 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		nodeModulesLinkType
 	);
 	const cli = path.join(packageDir, 'scripts/create-site.mjs');
+	await t.test('renders the selected chapter and section on a grouped deep link', async () => {
+		const cwd = path.join(fixture, 'grouped');
+		for (const section of ['guides', 'reference']) {
+			const directory = path.join(cwd, 'docs', section);
+			await fs.mkdir(directory, { recursive: true });
+			await fs.writeFile(path.join(directory, 'intro.md'), '# ' + section + '\n\n## Start');
+		}
+		await runNode(
+			[
+				cli,
+				'build',
+				'docs',
+				'--name',
+				'Handbook',
+				'--theme',
+				'forest',
+				'--background',
+				'aurora',
+				'--base',
+				'/book'
+			],
+			{ cwd }
+		);
+		const output = path.join(cwd, 'build');
+		const page = await fs.readFile(path.join(output, 'content/reference/intro.html'), 'utf8');
+		assert.match(page, /data-ms-theme="forest"/);
+		assert.match(page, /data-ms-background="aurora"/);
+		assert.match(page, /href="\/book\/">Handbook<\/a>/);
+		assert.match(page, /aria-keyshortcuts="Control\+K Meta\+K"/);
+		assert.equal(page.match(/role="tab"/g)?.length, 2);
+		const selected = page.match(/role="tab"[^>]+aria-selected="true"[^>]+aria-controls="([^"]+)"/);
+		assert.ok(selected);
+		const panel = page.split('id="' + selected[1] + '"')[1].split('</nav>')[0];
+		assert.doesNotMatch(panel.split('>')[0], /hidden/);
+		assert.match(panel, /href="\/book\/content\/reference\/intro" aria-current="page"/);
+		assert.equal(page.match(/aria-current="location"/g)?.length, 1);
+		await checkReadingStyles(output, page, '/book');
+	});
 	await t.test(
 		'repairs unconfigured docs in live preview and strict production builds',
 		async () => {

@@ -36,9 +36,21 @@
 		],
 		"src/lib/messages.js": ["068b8392014b6894dbea"],
 		"src/lib/shared/BaseAnchor.svelte": ["c6e303bc50d19586b84a", "f87f72b8507ed32009a7"],
-		"src/lib/shared/sidebar/MenuRail.svelte": ["8057b6ac7a46a3fa162e", "77e65ee400c05203bbab"],
-		"src/lib/shared/sidebar/Sidebar.svelte": ["2a9656b53d05ed80cce5", "7f77ba50927e76746f5c"],
-		"src/lib/shared/sidebar/SidebarTree.svelte": ["bf6b9fc1412cc497b9ab", "00d3e4ac8f8d51aea482"],
+		"src/lib/shared/sidebar/MenuRail.svelte": [
+			"8057b6ac7a46a3fa162e",
+			"77e65ee400c05203bbab",
+			"19c1d43fa52f63479aa0"
+		],
+		"src/lib/shared/sidebar/Sidebar.svelte": [
+			"2a9656b53d05ed80cce5",
+			"7f77ba50927e76746f5c",
+			"c2e1685c86cc559e2905"
+		],
+		"src/lib/shared/sidebar/SidebarTree.svelte": [
+			"bf6b9fc1412cc497b9ab",
+			"00d3e4ac8f8d51aea482",
+			"b55809897796625d22d0"
+		],
 		"src/lib/shared/sidebar/sidebar-icon-mapper.js": ["d95c5f42983b926efd16"],
 		"src/lib/shared/sidebar/sidebar-store.js": ["fc0ddfa43e155b4f190a"],
 		"src/lib/shared/ui/DarkModeToggle.svelte": [
@@ -67,7 +79,11 @@
 		],
 		"src/routes/404/+page.svelte": ["f7ebd8c68a8f64d27c57"],
 		"src/routes/DarkModeResolver.svelte": ["e37c9ca90c6f2064d010", "557dfa65e5b1eb0181d4"],
-		"src/routes/Header.svelte": ["3b41172f917855b547d8", "15db5c0da8ab7acb1446"],
+		"src/routes/Header.svelte": [
+			"3b41172f917855b547d8",
+			"15db5c0da8ab7acb1446",
+			"38051aedeaae1fc42a07"
+		],
 		"src/routes/SearchModal.svelte": [
 			"7ae3b6644e401bd76c24",
 			"627311b41dbfe454d46b",
@@ -133,7 +149,7 @@
 			"0d5d55c79c0fb6f9ca88"
 		],
 		"src/lib/server/article.js": ["d76e70a942b289c97032"],
-		"src/lib/shared/DocsHome.svelte": ["cff3ef3b1164b869caf8"],
+		"src/lib/shared/DocsHome.svelte": ["cff3ef3b1164b869caf8", "eded6b0137193b8f6498"],
 		"src/lib/shared/PreviewIssues.svelte": ["975594b6e69d81363d8e"],
 		"src/lib/server/review.js": [
 			"6eec99bff6215f2f519f",

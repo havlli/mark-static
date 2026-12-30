@@ -1,51 +1,90 @@
 <script>
-	import ThemeSlot from '#lib/shared/ThemeSlot.svelte';
-	import MenuRail from '#lib/shared/sidebar/MenuRail.svelte';
-	import SidebarTree from '#lib/shared/sidebar/SidebarTree.svelte';
+	import { tick } from 'svelte';
 	import { page } from '$app/state';
+	import ThemeSlot from '#lib/shared/ThemeSlot.svelte';
+	import SidebarTree from './SidebarTree.svelte';
 	import { getDocs } from '#lib/docs-context.js';
 	import { isDrawerOpen } from '#lib/shared/ui/ui-store.js';
 
 	const docs = getDocs();
 	const { navigation, edition, messages } = $derived(docs());
-	let currentTile = $derived(
-		navigation.find((node) => page.data.page?.slugPath.startsWith(node.slugPath + '/'))?.id ??
-			navigation[0].id
+	// Large libraries and mixed page/folder trees need the full scrolling list.
+	const grouped = $derived(
+		navigation.length >= 2 && navigation.length <= 3 && navigation.every((node) => !node.route)
+	);
+	const uid = $props.id();
+	let selected = $derived(
+		Math.max(
+			0,
+			navigation.findIndex((node) => page.data.page?.slugPath.startsWith(node.slugPath + '/'))
+		)
 	);
 
-	const closeDrawer = () => {
+	function closeDrawer() {
 		isDrawerOpen.set(false);
-	};
+	}
 
-	const getTabId = (id) => `sidebar-section-tab-${id}`;
-	const getPanelId = (id) => `sidebar-section-panel-${id}`;
+	async function move(event) {
+		const next = document.documentElement.dir === 'rtl' ? -1 : 1;
+		const count = navigation.length;
+		switch (event.key) {
+			case 'ArrowRight':
+				selected = (selected + next + count) % count;
+				break;
+			case 'ArrowLeft':
+				selected = (selected - next + count) % count;
+				break;
+			case 'Home':
+				selected = 0;
+				break;
+			case 'End':
+				selected = count - 1;
+				break;
+			default:
+				return;
+		}
+		event.preventDefault();
+		await tick();
+		document.getElementById(uid + '-tab-' + selected)?.focus();
+	}
 </script>
 
 <ThemeSlot name="Sidebar" {edition} {messages} {navigation} onNavigate={closeDrawer}>
-	{#if navigation.some((node) => node.route)}
-		<nav
-			class="site-sidebar h-full overflow-y-auto p-5 lg:w-[320px] border-e"
-			aria-label={messages.documentation}
-		>
-			<SidebarTree nodes={navigation} onNavigate={closeDrawer} />
-		</nav>
-	{:else}
-		<div class="site-sidebar grid grid-cols-[auto_1fr] lg:w-[360px] h-full border-e sticky gap-0">
-			<MenuRail {navigation} {messages} bind:currentTile />
-			<div class="p-4 pb-20 space-y-4 overflow-y-auto h-full">
-				{#each navigation as root (root.id)}
-					<div
-						id={getPanelId(root.id)}
-						role="tabpanel"
-						aria-labelledby={getTabId(root.id)}
-						hidden={currentTile !== root.id}
+	<div class="site-sidebar">
+		{#if grouped}
+			<div class="sections" role="tablist" aria-label={messages.sections}>
+				{#each navigation as root, index (root.id)}
+					<button
+						type="button"
+						role="tab"
+						id={uid + '-tab-' + index}
+						aria-selected={selected === index}
+						aria-controls={uid + '-panel-' + index}
+						tabindex={selected === index ? 0 : -1}
+						onclick={() => (selected = index)}
+						onkeydown={move}
 					>
-						<nav class="list-nav" aria-label={messages.pages.replace('{title}', () => root.title)}>
-							<SidebarTree nodes={root.children} onNavigate={closeDrawer} />
-						</nav>
-					</div>
+						{root.title}
+					</button>
 				{/each}
 			</div>
-		</div>
-	{/if}
+			{#each navigation as root, index (root.id)}
+				<div
+					class="min-h-0"
+					role="tabpanel"
+					id={uid + '-panel-' + index}
+					aria-labelledby={uid + '-tab-' + index}
+					hidden={selected !== index}
+				>
+					<SidebarTree
+						nodes={root.children}
+						label={messages.pages.replace('{title}', () => root.title)}
+						onNavigate={closeDrawer}
+					/>
+				</div>
+			{/each}
+		{:else}
+			<SidebarTree nodes={navigation} label={messages.documentation} onNavigate={closeDrawer} />
+		{/if}
+	</div>
 </ThemeSlot>
