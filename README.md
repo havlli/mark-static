@@ -57,6 +57,7 @@ The CLI recognizes common documentation frameworks by their files and package me
 Without a config, `dev`, `preview ./docs`, `check` and `build` apply the same repairs in memory. The CLI prints an **Automatic repairs** summary when it uses any of these settings.
 
 - Use the filename or folder name when a page has no title.
+- [Keep the original chapter order and labels](#keeping-an-existing-chapter-order) from MkDocs, Zensical or Docusaurus.
 - Match old heading links against published sections and API signatures. A link labelled `client.send()` can reach `client.send(body: string)` when the match is unique.
 - Recover supported `redirect_from` paths and referenced permalinks.
 - Find root-relative images in common locations such as `public/`, `static/` and `../website/static/`. Only referenced images are copied. Image folders outside the Markdown tree can supply raster images only.
@@ -74,7 +75,7 @@ npx mark-static import ./docs
 npx mark-static import ./docs --json
 ```
 
-The report reads project metadata and referenced source files without running project code or loading framework configuration. It checks published Markdown, suggests titles from filenames, matches unambiguous heading variants, looks for local repository examples, and converts supported `redirect_from` frontmatter paths into checked redirects. It also checks common image locations such as `.vuepress/public` and `../website/static` for referenced images. Review these paths and the detected repository URL before publishing. The CLI makes no network requests during detection.
+The report reads project metadata, static navigation settings and referenced source files without running project code. It checks published Markdown, suggests titles from filenames, matches unambiguous heading variants, looks for local repository examples, and converts supported `redirect_from` frontmatter paths into checked redirects. It also checks common image locations such as `.vuepress/public` and `../website/static` for referenced images. Review these paths and the detected repository URL before publishing. The CLI makes no network requests during detection.
 
 After review, add `--write` to create `markstatic.config.js` in the working directory. Existing files are protected. The command can save a partial configuration while you work through the remaining diagnostics. Run `check` to enforce all warnings and errors.
 
@@ -988,6 +989,24 @@ When `guide.md` sits beside a `guide/` folder with published pages, it becomes t
 If sibling filenames differ only by dollar signs after removing numeric prefixes, mark-static spells out each `$` when needed to distinguish their URLs. For example, `slots.md` and `$$slots.md` get `/content/slots` and `/content/dollar-dollar-slots`. Explicit slugs and existing sibling URLs take priority. Other collisions still produce an error.
 
 ### Keeping an existing chapter order
+
+Run `npx mark-static dev ./docs` in the original project to preview its menu. With automatic detection enabled, editing the menu updates the sidebar, breadcrumbs, search order and **Previous** and **Next** links. Page URLs and article titles stay the same.
+
+- For **MkDocs**, mark-static reads `nav` in `mkdocs.yml` or `mkdocs.yaml`.
+- For **Zensical**, it reads `project.nav` in `zensical.toml`. Both formats support nested groups, `docs_dir` and section landing pages with `navigation.indexes`.
+- For **Docusaurus**, it reads a matching list in `sidebars.json`, including document IDs, labels, subcategories and category links to documents. Use `import --static-mdx` to include MDX chapters.
+
+For a copied guide, point mark-static at the [matching checkout](#recover-files-from-a-local-checkout). Only published chapters in the selected folder can enter the menu.
+
+```bash
+npx mark-static import ./guide --repository ../upstream --repository-path docs/source/guide --json
+```
+
+Inspect `config.navigation` for the menu source and ordered items. Each item can have a relative `file`, a display `title` and nested `children`. Both `import --write` and standalone export save a snapshot so the menu works without the upstream configuration. To refresh it, repeat the read-only import and replace `navigation` in your existing config. Other settings such as code includes may still need the checkout.
+
+A matching `SUMMARY.md` takes priority. Otherwise, automatic detection uses the nearest matching menu. Explicit `order` values still apply within a group. An unlisted homepage stays first and other unlisted pages remain available after the chapters. Run `check` to catch missing or duplicate chapters. If several menus match, mark-static warns and keeps folder order.
+
+Detection reads static data only. It skips external menu links, generated categories and JavaScript or TypeScript configuration. It never runs framework plugins. An existing `markstatic.config.js` or `--no-config` disables automatic menu discovery.
 
 For Docusaurus pages, mark-static reads numeric `sidebar_position` values, including decimals. Positioned pages and numbered filenames come before unnumbered siblings in that folder. A folder landing page can position the whole folder. Use `sidebar_label` for a shorter name in the sidebar, breadcrumbs and article links. The original article title stays in the browser tab and search results.
 
