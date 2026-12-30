@@ -511,6 +511,26 @@ test('a detached guide saves only its own chapters and works without the upstrea
 	assert.deepEqual(await order(), ['Guide/Begin', 'Guide/A']);
 });
 
+test('guided import explains unmatched menu entries and duplicate book chapters', async (t) => {
+	const { cwd, run, inspect } = await importFixture(t, {
+		'mkdocs.yml': 'nav: [intro.md, missing.md]',
+		'docs/intro.md': '# Introduction'
+	});
+	const menu = await inspect();
+	assert.match(menu.issueGroups[0].action, /Check the menu/);
+	const { stdout } = await run('import', '--guide');
+	assert.match(stdout, /missing\.md/);
+	assert.match(stdout, /Check the menu/);
+	assert.doesNotMatch(stdout, /undefined/);
+	await fs.writeFile(
+		path.join(cwd, 'docs/SUMMARY.md'),
+		'# Book\n\n- [Start](intro.md)\n- [Again](intro.md)'
+	);
+	const book = await inspect();
+	assert.match(book.issueGroups[0].action, /Keep one link/);
+	assert.equal(book.config.navigation, undefined);
+});
+
 test('import and check recover source filename case without saving a repair or editing Markdown', async (t) => {
 	const source = '# Remotes\n\n[Scripts](./scripts.md#setup)';
 	const { cwd, run, inspect } = await importFixture(t, {

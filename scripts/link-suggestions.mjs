@@ -39,6 +39,9 @@ export const actions = {
 	'template-call': 'Expand templates before importing or put literal examples in code.',
 	'mdx-import': 'Convert component imports and their content to static Markdown.',
 	title: 'Add a page title, an H1 or a fallbackTitles entry.',
+	navigation:
+		'Check the menu for missing or duplicate chapters. Use SUMMARY.md to choose the chapter order explicitly.',
+	'duplicate-chapter': 'Keep one link to the chapter in SUMMARY.md at its intended position.',
 	duplicate: 'Give sibling headings distinct titles.',
 	alt: 'Describe the image in Markdown or add a fallbackImageAlts entry.',
 	alias: 'Check that the fragmentAliases entry points to a published heading.'
