@@ -21,7 +21,12 @@
 			"50f01943b846c782afa3",
 			"8499f840cedd9723f5ce"
 		],
-		"src/app.css": ["8f493f682471246a58d6", "e19e4ef90d2d1fbd1f8f", "842ad437207f65af52f2"],
+		"src/app.css": [
+			"8f493f682471246a58d6",
+			"e19e4ef90d2d1fbd1f8f",
+			"842ad437207f65af52f2",
+			"26dd7a0363afe55ed21c"
+		],
 		"src/app.d.ts": ["1ade2607df55c9a4f3d8"],
 		"src/app.html": ["5b970f73415c6bce4dfe", "ed82585538bea0ee78d4", "e7bddaa5f040cd1581dd"],
 		"src/lib/editions.js": ["cd3f09fd55657ed82760"],
