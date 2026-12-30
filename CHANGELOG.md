@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- Recover unique filename case differences in Markdown and enabled static MDX links. Check the full path and destination heading consistently on case-sensitive and case-insensitive disks.
+- Use one canonical filename for local images and supported downloads across preview, production builds and standalone exports.
+- Recognize the original 0.4.14 compiler and default export styles during migration.
+
 ## 0.4.14 - 2026-12-30
 
 - Discover PyMdown example directories in local and copied manuals. Automatic recovery checks every requested file, range and named section before choosing a directory. Local edits and explicit `includeRoots` keep priority.

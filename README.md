@@ -521,7 +521,11 @@ Links such as `/docs/req_config`, `/docs/req_config/` and `/docs/req_config.html
 
 When a link names a missing landing file, mark-static checks the published landing page in that same directory. For example, `guide/index.md?mode=ci#setup` can reach `guide/README.md` with the query intact and the heading checked. This also works at the documentation root. Existing files and explicit mappings take priority. A folder with only child pages still needs a landing page.
 
-An unclaimed `/docs/` link can reach the Markdown homepage. Existing files, explicit redirects and published routes take priority over inferred matches. If only the letter case differs, the full path must identify a single page. These rules rewrite article links. To serve old URLs directly to visitors, configure `redirects`.
+An unclaimed `/docs/` link can reach the Markdown homepage. Existing files, explicit redirects and published routes take priority over inferred matches. These rules rewrite article links. To serve old URLs directly to visitors, configure `redirects`.
+
+If a link spells a filename differently, `[Scripts](./scripts.md#setup)` can reach `Scripts.md` in the same directory. The compiler compares the full path, including directories and the extension, using the names in the Markdown tree. Exact spellings win. A case correction requires one published match. It keeps the query, checks the heading and uses the published slug without editing the Markdown. Static MDX files participate when enabled. If two files differ only in case, use the exact spelling.
+
+The same rule applies to local images and common downloads such as PDFs. For example, `![Logo](images/logo.png)` and `![Logo](Images/Logo.PNG)` can use one file named `Images/Logo.PNG`. The output uses the actual filename and keeps the route's casing for shared directories. Case recovery stays inside the Markdown tree and skips symlinks.
 
 When a bare link such as `[State]($state#updates)` has no local target or configured mapping, mark-static looks for a unique page in the same version and language. It recognizes filenames with or without numeric prefixes, folder landing names and slugs. For example, `$state` can reach `02-runes/01-$state.md`. The compiler keeps query strings and checks the destination heading. Use an explicit path such as `./setup` to limit the link to its own directory, or `../guide/setup.md` to disambiguate repeated names.
 

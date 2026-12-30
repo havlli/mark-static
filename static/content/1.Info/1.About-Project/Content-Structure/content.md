@@ -141,10 +141,13 @@ Links such as `/docs/reference.md#options` can use repository paths. An unclaime
 
 - `/docs/req_config`, `/docs/req_config/` and `/docs/req_config.html` can link to `req_config.md`.
 - A lowercase URL like `/using_advanced/` can reach `USING_ADVANCED.md` when the entire path matches one page. Exact spellings take priority.
+- `[Scripts](./scripts.md?mode=all#setup)` can reach `Scripts.md` beside the article. The compiler checks the heading and keeps the query. A case correction compares the entire path, including the extension. It works for Markdown and enabled static MDX.
 - `guide/`, `guide/index/` and `guide/index.html` link to the folder landing page. If only `guide.md` exists, these links can reach it instead. A directory with only child pages has no landing page.
 - If a site generated `topic/index.html` from `topic.md`, a relative page or image link may contain an extra `../`. The compiler retries that path from the page directory only when it would otherwise leave the Markdown tree. It only uses published pages and local images inside that tree.
 
 Existing files, published routes and configured redirects take priority over inferred matches. Article links use the published slug and keep their query and fragment. To serve old URLs directly, configure `redirects`.
+
+Preview and production builds use the filenames in the Markdown tree even when the local disk ignores case. For example, `![Logo](images/logo.png)` can use `Images/Logo.PNG`. Local images and common downloads such as PDFs keep their actual filenames in the output. If two paths differ only by case, use the exact spelling. The compiler skips symlinks and leaves the original Markdown unchanged.
 
 A bare link such as `[Options](options#retry)` can reach `reference/02-options.md` from another directory. The name must identify a single published page in the same language and version. You can use a filename, a slug or the name of a folder with a landing page. Numeric prefixes are optional. If two sections have an options page, write the relative path explicitly. Use `./options` when only a local match is appropriate.
 
