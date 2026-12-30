@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.4.12 - 2026-12-30
+
+- Preserve unique, literal IDs on Markdown and static MDX components such as `<Reference id="size">Size</Reference>`. Links can reach these anchors without running JSX. Leading default imports are hidden when all recognized uses become static anchors.
+- Resolve links such as `../#limits` to a single published article declaring `slug: /` when the default edition has a generated overview. The article now uses its file or folder name for its URL instead of `untitled`. Authored homepages and explicit repairs keep priority.
+
 ## 0.4.11 - 2026-12-30
 
 - Detect local URL prefix replacements during import and in review builds. Preview matching pages and headings before approving a rule such as `/docs/` → `/latest/`.
