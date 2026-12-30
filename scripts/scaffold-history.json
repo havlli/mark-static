@@ -11,7 +11,8 @@
 			"35e278473665efa9081b",
 			"ac0a5fb8a306a0415cc2",
 			"64bf864ac1d2cd212656",
-			"91fedb01850cf0b9a577"
+			"91fedb01850cf0b9a577",
+			"9a37f02a1bb03352bc73"
 		],
 		"scripts/generate-content.mjs": [
 			"5b431ca131ac4cb7acf1",
@@ -20,7 +21,7 @@
 			"50f01943b846c782afa3",
 			"8499f840cedd9723f5ce"
 		],
-		"src/app.css": ["8f493f682471246a58d6"],
+		"src/app.css": ["8f493f682471246a58d6", "e19e4ef90d2d1fbd1f8f"],
 		"src/app.d.ts": ["1ade2607df55c9a4f3d8"],
 		"src/app.html": ["5b970f73415c6bce4dfe", "ed82585538bea0ee78d4"],
 		"src/lib/editions.js": ["cd3f09fd55657ed82760"],
@@ -108,6 +109,7 @@
 		"vite.config.js": ["0524f6a285f43b70908a", "4eb37a7ca1bc92f82e32", "2fa177cfb2eff8c5e571"]
 	},
 	"optionalFiles": {
+		"src/lib/theme/custom.css": ["e3b0c44298fc1c149afb"],
 		"scripts/automatic-repairs.mjs": ["aa7eb8c349cf81ea52b7", "e6f2ac80c5689a5de26d"],
 		"scripts/url-prefixes.mjs": ["318d7672bd96835830c2"],
 		"scripts/plugins.mjs": ["0d56b85b20f281aac57e"],

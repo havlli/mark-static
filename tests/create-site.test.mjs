@@ -3634,6 +3634,15 @@ test('lists component overrides and never overwrites an existing file', async (t
 	assert.equal(await fs.readFile(file, 'utf8'), 'My sidebar');
 });
 
+test('migration accepts unmodified export styles and flags actual edits', async (t) => {
+	const { cwd, run } = await importFixture(t, { 'docs/index.md': '# Manual' });
+	await run('export', 'docs', '--out-dir', 'portable');
+	const inspect = async () => (await run('migrate', 'portable', '--dry-run')).stdout;
+	assert.doesNotMatch(await inspect(), /Review these customizations/);
+	await fs.writeFile(path.join(cwd, 'portable/src/lib/theme/custom.css'), 'body { color: red }');
+	assert.match(await inspect(), /src\/lib\/theme\/custom.css/);
+});
+
 test('migration inspection is read only and a failed install restores the standalone files', async (t) => {
 	const cwd = await createFixture();
 	t.after(() => fs.rm(cwd, { recursive: true, force: true }));
