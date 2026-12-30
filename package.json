@@ -1,6 +1,6 @@
 {
 	"name": "mark-static",
-	"version": "0.4.12",
+	"version": "0.4.13",
 	"description": "Preview and build static SvelteKit documentation sites from Markdown folders.",
 	"private": false,
 	"license": "MIT",

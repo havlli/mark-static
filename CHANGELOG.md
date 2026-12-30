@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.4.13 - 2026-12-30
+
+- Recover links to sibling manuals from a matching GitHub checkout. Local pages keep priority. The CLI checks the referenced file and heading offline before linking to the source on GitHub.
+- Withhold URL prefix suggestions that compete with sibling files, create self-links or repeat nearby destinations. Guided reviews explain conflicting individual matches across articles.
+- Render VuePress `@[code](@snippets/...)` examples and recover referenced raster images from a sibling `assets/` directory. Standalone exports keep the referenced files without running VuePress configuration.
+
 ## 0.4.12 - 2026-12-30
 
 - Preserve unique, literal IDs on Markdown and static MDX components such as `<Reference id="size">Size</Reference>`. Links can reach these anchors without running JSX. Leading default imports are hidden when all recognized uses become static anchors.
