@@ -471,6 +471,21 @@ async function importFixture(t, files) {
 	return { cwd, run, inspect };
 }
 
+test('import and check recover source filename case without saving a repair or editing Markdown', async (t) => {
+	const source = '# Remotes\n\n[Scripts](./scripts.md#setup)';
+	const { cwd, run, inspect } = await importFixture(t, {
+		'docs/configuration/remotes.md': source,
+		'docs/configuration/Scripts.md': '# Scripts\n\n## Setup'
+	});
+	assert.match((await run('check', 'docs')).stdout, /Checked 2/);
+	const plan = await inspect('docs', '--write');
+	assert.deepEqual(plan.errors, []);
+	assert.deepEqual(plan.unresolvedLinks, []);
+	assert.equal(plan.config.linkRepairs, undefined);
+	assert.match((await run('check')).stdout, /Checked 2/);
+	assert.equal(await fs.readFile(path.join(cwd, 'docs/configuration/remotes.md'), 'utf8'), source);
+});
+
 test('import reports content loss after repairs and check catches it even with valid links', async (t) => {
 	const { cwd, run, inspect } = await importFixture(t, {
 		'docs/index.md': '# Manual\n\n[One](#old) [Two](#old)\n\n## New',

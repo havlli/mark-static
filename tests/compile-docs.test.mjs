@@ -2728,6 +2728,167 @@ test('clean URL fallbacks protect drafts, ambiguous stems, real HTML and missing
 	assert.equal(assets.size, 0);
 });
 
+test('recovers complete Markdown filenames before looking for unrelated short names', async (t) => {
+	const options = await fixture(t, {
+		'configuration/remotes.md': [
+			'# Remotes',
+			'[Local](./scripts.md) [Bare](scripts.md) [Absolute](/CONFIGURATION/scripts.MD)',
+			'[Root](/docs/Configuration/SCRIPTS.md?mode=all#Setup)',
+			'[Other](../API/first%20steps.mDx#old) [Broken](./scripts.md#gone)'
+		].join('\n\n'),
+		'configuration/Scripts.md': '---\nslug: tasks\n---\n# Scripts\n\n## Setup',
+		'elsewhere/scripts.md': '# Other scripts',
+		'api/First Steps.MDX': '# First Steps\n\n## Install'
+	});
+	options.config = {
+		staticMdx: true,
+		fragmentAliases: { 'api/First Steps.MDX#old': '#install' }
+	};
+	const missing = [];
+	const result = await compileDocs({ ...options, onMissing: (link) => missing.push(link) });
+	const article = result.html.get('/content/configuration/remotes');
+	assert.equal(article.match(/href="\/manual\/content\/configuration\/tasks"/g)?.length, 3);
+	assert.match(article, /href="\/manual\/content\/configuration\/tasks\?mode=all#setup"/);
+	assert.match(article, /href="\/manual\/content\/api\/first-steps#install"/);
+	assert.deepEqual(result.errors, [
+		'configuration/remotes.md: heading link target not found: ./scripts.md#gone'
+	]);
+	assert.deepEqual(
+		missing.map((link) => link.target),
+		['configuration/Scripts.md']
+	);
+});
+
+test('filename recovery distinguishes the standalone content tree from unrelated static files', async (t) => {
+	const options = await fixture(t, {
+		'../static/content/index.md':
+			'# Start\n\n[Guide](/content/guide/readme.md) [Other](/other.md) [MDX](./Guide/Intro.MDX)',
+		'../static/content/Guide/README.md': '# Guide',
+		'../static/content/Guide/Intro.md': '---\nslug: overview\n---\n# Overview',
+		'../static/content/Guide/intro.mdx': '# Intro',
+		'../static/content/Other.md': '# Other',
+		'../static/other.md': 'Unrelated'
+	});
+	const result = await compileDocs({
+		...options,
+		contentDir: 'static/content',
+		config: { staticMdx: true }
+	});
+	assert.match(result.html.get('/'), /href="\/manual\/content\/guide">Guide/);
+	assert.match(result.html.get('/'), /href="\/manual\/content\/guide\/intro">MDX/);
+	assert.deepEqual(result.errors, ['index.md: link target not found: /other.md']);
+});
+
+test('filename recovery keeps explicit choices and never guesses a different extension or directory', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Start',
+			'[Exact](Guide/Install.md) [Reviewed](guide/install.md) [Hosted](guide/INSTALL.md)',
+			'[Alias](guide/install.MD#old) [Renamed](/old.md)',
+			'[MDX](./guide/install.mdx) [Scoped](./install.md) [Wrong](wrong/install.md)'
+		].join('\n\n'),
+		'Guide/Install.md': '# Install',
+		'Old.md': '# Old',
+		'new.md': '# New'
+	});
+	const repair = { source: 'index.md', kind: 'link', to: 'new.md' };
+	options.config = {
+		linkRepairs: [
+			{ ...repair, from: 'guide/install.md' },
+			{ ...repair, from: 'Guide/Install.md' }
+		],
+		externalLinks: { 'guide/INSTALL.md': 'https://example.org/install' },
+		fragmentAliases: { 'guide/install.MD#old': 'new.md#new' },
+		redirects: { '/old.md': 'new.md' }
+	};
+	const { html, errors } = await compileDocs(options);
+	assert.match(html.get('/'), /href="\/manual\/content\/guide\/install">Exact/);
+	assert.match(html.get('/'), /href="\/manual\/content\/new">Reviewed/);
+	assert.match(html.get('/'), /href="https:\/\/example.org\/install">Hosted/);
+	assert.match(html.get('/'), /href="\/manual\/content\/new#new">Alias/);
+	assert.match(html.get('/'), /href="\/manual\/content\/new">Renamed/);
+	assert.deepEqual(
+		errors.map((error) => error.split('not found: ')[1]),
+		['./guide/install.mdx', './install.md', 'wrong/install.md']
+	);
+});
+
+test('filename recovery excludes private, skipped and normalized paths on every filesystem', async (t) => {
+	const links = [
+		'./private.md',
+		'./disabled.mdx',
+		'./jump/page.md',
+		'./linked.md',
+		'.hidden/../page.md',
+		'other/../page.md',
+		'api%2Fpage.md',
+		'%2e/page.md'
+	];
+	const options = await fixture(t, {
+		'index.md':
+			'# Start\n\n[Outside](../page.md) ' + links.map((url) => '[Link](' + url + ')').join(' '),
+		'Private.md': '---\ndraft: true\n---\n# Private',
+		'Disabled.mdx': '# Skipped',
+		'Page.md': '# Page',
+		'api/Page.md': '# More',
+		'elsewhere/private.md': '# Unrelated'
+	});
+	const docs = path.join(options.rootDir, 'docs');
+	await fs.symlink('Page.md', path.join(docs, 'Linked.md'));
+	await fs.symlink('api', path.join(docs, 'Jump'));
+	const { errors, linkWarnings } = await compileDocs(options);
+	assert.match(linkWarnings.join(), /outside the documentation folder.*\.\.\/page\.md/);
+	assert.deepEqual(
+		errors.map((error) => error.split('not found: ')[1]),
+		links
+	);
+});
+
+test('filename recovery never chooses between case-colliding files or a draft', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Start\n\n[Exact](Guide.md) [Ambiguous](./guide.md) [Bare](guide.md)',
+		'Guide.md': '---\nslug: original\n---\n# Original'
+	});
+	const docs = path.join(options.rootDir, 'docs');
+	if (await fs.stat(path.join(docs, 'guide.md')).catch(() => undefined))
+		return t.skip('Requires a filesystem supporting two case variants in one directory');
+	const compile = createDocsCompiler(options);
+	const collision = path.join(docs, 'GUIDE.md');
+	assert.deepEqual((await compile()).errors, []);
+	for (const text of ['---\nslug: other\n---\n# Other', '---\ndraft: true\n---\n# Private']) {
+		await fs.writeFile(collision, text);
+		const result = await compile([collision]);
+		assert.match(result.html.get('/'), /href="\/manual\/content\/original">Exact/);
+		assert.deepEqual(result.errors, [
+			'index.md: link target not found: ./guide.md',
+			'index.md: link target not found: guide.md'
+		]);
+	}
+	await fs.unlink(collision);
+	assert.deepEqual((await compile([collision])).errors, []);
+});
+
+test('filename recovery tracks case-only renames and draft changes in preview', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Start\n\n[Guide](./guide.md#start)',
+		'Guide.md': '# Start'
+	});
+	const compile = createDocsCompiler({ ...options, preview: true });
+	const before = path.join(options.rootDir, 'docs/Guide.md');
+	const after = path.join(options.rootDir, 'docs/GUIDE.md');
+	assert.match((await compile()).html.get('/'), /href="\/manual\/content\/guide#start"/);
+	await fs.rename(before, after);
+	await fs.writeFile(after, '---\nslug: updated\n---\n# Start');
+	assert.match(
+		(await compile([before, after])).html.get('/'),
+		/href="\/manual\/content\/updated#start"/
+	);
+	await fs.writeFile(after, '---\ndraft: true\n---\n# Start');
+	assert.equal((await compile([after])).unresolved.get('/').issues[0].url, './guide.md#start');
+	await fs.writeFile(after, '# Start');
+	assert.deepEqual((await compile([after])).html, (await compileDocs(options)).html);
+});
+
 test('matches case variants of complete clean paths only when unambiguous', async (t) => {
 	const options = await fixture(t, {
 		'index.md': [

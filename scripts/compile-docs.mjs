@@ -198,6 +198,53 @@ function glossaryLink(terms, label) {
 	if (matches.size === 1) return matches.values().next().value;
 }
 
+// Use the directory entries already read for this manifest. A successful
+// stat("scripts.md") does not tell us whether the name is actually Scripts.md.
+// Include unpublished files and symlinks in conflicts, never as new pages.
+function indexFilenames(root, directories) {
+	const folded = new Map();
+	const key = (name) => name.normalize('NFC').toLowerCase();
+	for (const [directory, entries] of directories) {
+		const prefix = path.relative(root, directory).split(path.sep).join('/');
+		for (const entry of entries) {
+			if (!/\.mdx?$/i.test(entry.name)) continue;
+			const name = prefix ? prefix + '/' + entry.name : entry.name;
+			const id = key(name);
+			folded.set(id, entry.isFile() && !folded.has(id) ? name : null);
+		}
+	}
+	return (name) => folded.get(key(name));
+}
+
+// Exact sources and routes have already won. Only change the spelling of a
+// complete, public filename, including its extension. A protected or ambiguous
+// match must also prevent a later search by basename or landing alias.
+function casePage(context, { raw, file, asset, absolute }) {
+	if (!referenceTail(raw) || !isPublicPath(file)) return;
+	let name = file;
+	let actual = context.filename(file);
+	if (actual === undefined && asset !== file) {
+		if (!absent(context.contentRoot, file)) return null;
+		name = asset;
+		actual = context.filename(asset);
+	}
+	if (actual === undefined) return;
+	const page = actual && context.sources.get(actual);
+	if (!page || page.draft || !isPublicPath(actual)) return null;
+	if (!absent(context.contentRoot, name) && !isPublicFile(context.contentRoot, name)) return null;
+	// In standalone sites /content/... can point back into static/content.
+	if (
+		absolute &&
+		path.join(context.staticRoot, file) !== path.join(context.contentRoot, name) &&
+		!absent(context.staticRoot, file)
+	)
+		return null;
+	// A secondary README must not claim the chosen landing's aliases.
+	if (isLandingFile(actual) && page.slugPath !== page.edition && page.sourcePath === actual)
+		return null;
+	return page;
+}
+
 function resourcePath(source, url, contentRoot, key, repairs) {
 	const [, raw, suffix] = url.match(/^([^?#]*)(.*)$/s);
 	const pathname = decode(raw);
@@ -798,7 +845,7 @@ function resolveLocalResource(
 	const resource = resourcePath(source, url, contentRoot, key, context.linkRepairs);
 	const { raw, suffix, pathname, absolute, file, asset } = resource;
 	const hash = decode(url.split('#').slice(1).join('#'));
-	let missingPath, sibling;
+	let missingPath, sibling, caseMatch;
 	// A folder's README links to children from inside the folder. A paired
 	// sibling file (guide.md next to guide/) still links from its parent.
 	const landing = page.slugPath === page.edition || page.sourcePath === path.posix.dirname(source);
@@ -817,7 +864,10 @@ function resolveLocalResource(
 			(heading || !isDraftPath(context, asset.replace(/\.mdx?$/i, '')))
 		) {
 			const canRepair =
-				heading || kind === 'repository' || rootFragment || repairable(context, asset);
+				heading ||
+				kind === 'repository' ||
+				rootFragment ||
+				(caseMatch !== null && (!!caseMatch || repairable(context, asset)));
 			const to = canRepair
 				? context.linkRepairs.get(JSON.stringify([source, type, url]))
 				: undefined;
@@ -955,10 +1005,14 @@ function resolveLocalResource(
 			if (local) target ??= cleanPage(context, local, local, false);
 		}
 		if (target) return pageLink(target);
+		if (target === undefined && /\.mdx?$/i.test(asset)) {
+			caseMatch = casePage(context, resource);
+			if (caseMatch === null) return missing('link', 'link target not found', file, url);
+		}
 		if (
 			/\.mdx?$/i.test(asset) &&
 			!asset.startsWith('../') &&
-			!isPublicFile(contentRoot, asset) &&
+			(caseMatch || !isPublicFile(contentRoot, asset)) &&
 			canInfer(context, resource)
 		) {
 			const alias = resolveAlias(context, page, null, asset + (hash ? '#' + hash : ''), suffix);
@@ -1010,7 +1064,7 @@ function resolveLocalResource(
 		const external = context.externalLinks(file, suffix, pathname);
 		if (
 			external &&
-			!isPublicFile(contentRoot, asset) &&
+			(caseMatch || !isPublicFile(contentRoot, asset)) &&
 			!isDraftPath(context, asset) &&
 			!(absolute && isPublicFile(staticRoot, file))
 		)
@@ -1036,9 +1090,13 @@ function resolveLocalResource(
 		// A null lookup is a conflict or a protected path. Only an absent
 		// destination permits a wider search after explicit mappings.
 		if (target === undefined) {
+			const repaired = context.linkRepairs.has(JSON.stringify([source, 'link', url]));
+			if (caseMatch) {
+				if (repaired) return missing('link', 'link target not found', file, url);
+				return pageLink(caseMatch);
+			}
 			const match = shortPage(context, page, pathname, file);
 			if (match) return pageLink(match);
-			const repaired = context.linkRepairs.has(JSON.stringify([source, 'link', url]));
 			let prefix;
 			if (
 				!repaired &&
@@ -1313,9 +1371,11 @@ export async function compileDocs(options, cache = createCache()) {
 		}
 	}
 	// Only render HTML and update the live cache after link repairs settle.
+	const filename = indexFilenames(contentRoot, cache.directories);
 	const resolve = (settings) =>
 		resolvePages(settings, {
 			manifest,
+			filename,
 			contentRoot,
 			routeDirectories,
 			documentsByRoute,
@@ -1361,7 +1421,16 @@ export async function compileDocs(options, cache = createCache()) {
 
 function resolvePages(
 	options,
-	{ manifest, contentRoot, routeDirectories, documentsByRoute, prepared, draftPaths, stats }
+	{
+		manifest,
+		filename,
+		contentRoot,
+		routeDirectories,
+		documentsByRoute,
+		prepared,
+		draftPaths,
+		stats
+	}
 ) {
 	const errors = [],
 		reviewErrors = [],
@@ -1405,6 +1474,7 @@ function resolvePages(
 	}
 	const context = {
 		...indexPages(manifest.pages, draftPaths, documentsByRoute),
+		filename,
 		homepage: manifest.editions[0],
 		autoRepair: options.autoRepair,
 		siblings: options.siblings,
