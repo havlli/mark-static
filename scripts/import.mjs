@@ -463,6 +463,7 @@ function printContentIssues(issues) {
 		'myst-role': 'unsupported MyST role',
 		'myst-directive': 'unsupported MyST directive',
 		'myst-reference': 'unresolved MyST reference',
+		'empty-link': 'Markdown link without text or destination',
 		'removed-link': 'removed link',
 		'page-fallback': 'page fallback',
 		'ambiguous-snippet': 'ambiguous snippet',

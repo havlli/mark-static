@@ -7,6 +7,7 @@ export const labels = {
 	'myst-reference': 'Unresolved MyST reference',
 	'shared-markdown': 'Check shared Markdown source or overrides',
 	'empty-article': 'Empty article after rendering',
+	'empty-link': 'Markdown link without text or destination',
 	'ambiguous-snippet': 'Multiple snippet directories match',
 	'unexpanded-snippet': 'Unexpanded snippet directive',
 	'incomplete-snippet': 'Empty or altered code snippet',

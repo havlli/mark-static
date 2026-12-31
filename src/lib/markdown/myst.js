@@ -73,6 +73,7 @@ export function labelKey(label) {
 // the browser as a URL. Only a declared, unique target can supply the href.
 const qualifiedLabel = /^[a-z][a-z\d+.-]*:[\p{L}\p{M}\p{N}_][\p{L}\p{M}\p{N}_.:/+ -]*$/iu;
 const reserved = /^(?:https?|ftp|mailto|tel|data|javascript|vbscript|file|blob|inv|path):/i;
+const captionText = parseDocument(' ').children[0];
 
 // Generate links only to actual sanitized headings with final, unique IDs.
 function contents(node, { title, local, depth }, elements, index) {
@@ -190,6 +191,7 @@ export function mystMarkup(titles) {
 			const targets = [];
 			const roles = new Map();
 			const implicit = new Set();
+			let emptyLinks = 0;
 			const labels = new Map();
 			let contentsCount = 0;
 			for (const [index, node] of elements.entries()) {
@@ -200,10 +202,17 @@ export function mystMarkup(titles) {
 				if (!entry) continue;
 				if (entry.implicit) {
 					const { href } = node.attribs;
-					if (!href) continue;
+					if (!href) {
+						// An empty or stripped URL cannot provide a fallback caption.
+						// Never restore a scheme the sanitizer removed.
+						emptyLinks++;
+						delete node.attribs.href;
+						continue;
+					}
 					implicit.add(node.attribs);
-					const title = titles?.get('link:' + href) || href;
-					appendChild(node, parseDocument(escapeHtml(title)).children[0]);
+					const text = captionText.cloneNode();
+					text.data = titles?.get('link:' + href) || href;
+					appendChild(node, text);
 				} else if (entry.contents) {
 					// Each generated outline may repeat all the article's headings.
 					if (++contentsCount <= 16) contents(node, entry.contents, elements, index);
@@ -250,7 +259,7 @@ export function mystMarkup(titles) {
 				prepend(node, alias);
 				anchors.add(id);
 			}
-			return { targets, roles, implicit };
+			return { targets, roles, implicit, emptyLinks };
 		}
 	};
 }

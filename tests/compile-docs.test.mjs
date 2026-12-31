@@ -912,7 +912,7 @@ test('MyST implicit links keep real local pages, external links, linked images a
 			'[![Logo](logo.png)](topic.md) [![More](logo.png)](topic:extra)',
 			'`[](topic:fake)` \\[](topic:fake)',
 			'```md\n[](topic:fake)\n(topic:fake)=\n```',
-			'[](javascript:alert) [unsafe](data:text/html) [](//example.org)',
+			'[]() [](javascript:alert) [unsafe](data:text/html) [](//example.org)',
 			'<a data-ms-myst="forged" href="topic.md">Kept</a>'
 		].join('\n\n'),
 		'topic.md': '# Actual page',
@@ -931,6 +931,11 @@ test('MyST implicit links keep real local pages, external links, linked images a
 	assert.match(html, /href="\/manual\/content\/other#topic:extra"><img /);
 	assert.match(html, /<code>\[\]\(topic:fake\)<\/code>/);
 	assert.match(html, /href="\/manual\/content\/topic">Kept/);
+	assert.deepEqual(result.contentIssues, [
+		{ source: 'index.md', kind: 'empty-link', occurrences: 3 }
+	]);
+	assert.equal(result.warnings.length, 1);
+	assert.match(result.warnings[0], /no text or usable destination/);
 	assert.doesNotMatch(
 		html,
 		/data-ms-myst|href="(?:javascript:|data:|\/\/)|href="[^"]*#javascript:|href="[^"]*#topic:fake/

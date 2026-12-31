@@ -1817,6 +1817,16 @@ function resolvePages(
 		// The article inspection is cached with the sanitized DOM's metadata.
 		// Recheck generated overviews and link destinations on every compilation.
 		const { visible, templateCalls, imports } = result.article;
+		if (result.emptyLinks) {
+			record(source, 'empty-link', undefined, result.emptyLinks);
+			report(
+				'linkWarning',
+				'empty-link',
+				source +
+					': Markdown link has no text or usable destination. Add a caption and a valid URL.',
+				source
+			);
+		}
 		if (!visible && !overviews.has(page.route)) {
 			record(source, 'empty-article');
 			report(

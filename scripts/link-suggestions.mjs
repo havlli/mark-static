@@ -34,6 +34,7 @@ export const actions = {
 		'Check include paths and ranges. Restore examples or map trusted folders in includeRoots.',
 	'empty-article':
 		'Check for stripped components or missing generated content. Add visible Markdown.',
+	'empty-link': 'Supply link text and a valid local destination or HTTPS URL.',
 	'api-reference':
 		'Provide matching Python source with --repository or pythonPackages, or use --generated-docs with rendered Markdown.',
 	'api-limit':

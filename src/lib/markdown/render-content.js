@@ -341,7 +341,7 @@ function createParser(
 					const link = myst.link(token, this.parser);
 					if (link) return link;
 					const literal = renderIpLiteral(this, token);
-					if (!token.href || token.text.trim()) return literal;
+					if (token.text.trim()) return literal;
 					return myst.implicitLink(literal || Renderer.prototype.link.call(this, token));
 				}
 				const href = refs.get(token.href);
@@ -723,7 +723,7 @@ export async function prepareMarkdown(
 		if (attribs.id) anchors.add(attribs.id);
 		if (attribs.name) anchors.add(attribs.name);
 	}
-	const { targets: mystTargets, roles, implicit } = myst.collect(elements, anchors);
+	const { targets: mystTargets, roles, implicit, emptyLinks } = myst.collect(elements, anchors);
 	const repositoryImages = new Set();
 	const links = elements.filter(({ attribs }) => {
 		if (images.marker && attribs['data-ms-image'] === images.marker) repositoryImages.add(attribs);
@@ -768,6 +768,7 @@ export async function prepareMarkdown(
 	return {
 		anchors,
 		mystTargets,
+		emptyLinks,
 		mystIssues: myst.issues,
 		mystUnsupportedRoles: myst.unsupportedRoles,
 		mystTrees: myst.trees,
