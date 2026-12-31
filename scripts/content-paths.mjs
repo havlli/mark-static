@@ -1,4 +1,4 @@
-import { lstatSync } from 'node:fs';
+import { lstatSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { websiteAsset } from '../src/lib/review-website.js';
 
@@ -53,6 +53,35 @@ export function absent(content, file) {
 		if (!entry.isDirectory()) return false;
 	}
 	return false;
+}
+
+// Only inspect named ancestors. Cache directory spellings for one compilation.
+export function literalEntries(root) {
+	const entries = new Map();
+	function listing(dir) {
+		if (!entries.has(dir)) entries.set(dir, new Set(readdirSync(dir)));
+		return entries.get(dir);
+	}
+
+	// undefined means absent. null means a competing or protected path.
+	// Keep the distinction even on a case-insensitive development machine.
+	function entry(name) {
+		let dir = root;
+		const parts = name.split('/');
+		for (const [i, part] of parts.entries()) {
+			const file = path.join(dir, part);
+			const stat = lstatSync(file, { throwIfNoEntry: false });
+			if (!stat) return;
+			if (stat.isSymbolicLink() || !listing(dir).has(part)) return null;
+			if (stat.isDirectory() && lstatSync(path.join(file, '.git'), { throwIfNoEntry: false }))
+				return null;
+			if (i === parts.length - 1) return stat;
+			if (!stat.isDirectory()) return null;
+			dir = file;
+		}
+	}
+
+	return { entry, listing };
 }
 
 // Check every component before reading a link target, including intermediate directories.

@@ -6,6 +6,8 @@ import { isPublicPath, sourceOf } from './compile-docs.mjs';
 import { isLandingFile, stripOrderPrefix } from './generate-content.mjs';
 
 export const actions = {
+	'shared-markdown':
+		'Check the Markdown ref, replacement rules and paired section markers. Use --repository for a copied guide.',
 	url: 'Correct the URL or put example text in a code span.',
 	id: 'Use a stable anchor without malformed percent escapes and update links to it.',
 	heading: 'Check the section name on the destination page or map the old ID in fragmentAliases.',

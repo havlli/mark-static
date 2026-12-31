@@ -269,6 +269,7 @@ export function recoveryReport(root, content, detected, compiled) {
 
 export function repositoryHint({ diagnostics, missing, images }) {
 	const reasons = new Set();
+	if (diagnostics.some(({ kind }) => kind === 'shared-markdown')) reasons.add('shared Markdown');
 	if (diagnostics.some(({ kind }) => kind === 'api-reference'))
 		reasons.add('Python API references');
 	if (diagnostics.some(({ kind }) => kind === 'repository')) reasons.add('source links');

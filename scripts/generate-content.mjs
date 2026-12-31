@@ -13,6 +13,7 @@ import { createSearchEntry, searchBody } from '../src/lib/search.js';
 import { planEditions } from './editions.mjs';
 import { bookNavigation, orderChapters } from './summary.mjs';
 import { discoverNavigation, savedNavigation } from './navigation-config.mjs';
+import { sharedArticles } from './shared-markdown.mjs';
 import { assetDirectory } from './content-paths.mjs';
 import { resolvePythonPackages } from './python-api.mjs';
 import { fileIncludes, resolveIncludeRoots, resolveRepositoryIncludes } from './includes.mjs';
@@ -188,13 +189,14 @@ async function readDocument(context, file) {
 		source
 	);
 	const { content, data } = parseMarkdown(markdown, source);
-	const body =
-		data.draft && !context.includeDrafts
-			? content
-			: applyGeneratedDocs(content, context.generatedDocs?.[source], source);
-	const includes =
-		data.draft && !context.includeDrafts ? undefined : fileIncludes(context, source, body);
+	const skipped = data.draft && !context.includeDrafts;
+	const shared = skipped ? undefined : context.sharedArticle?.(source, data, content);
+	const body = skipped
+		? content
+		: applyGeneratedDocs(shared?.body ?? content, context.generatedDocs?.[source], source);
+	const includes = skipped ? undefined : fileIncludes(context, source, body);
 	const document = {
+		shared,
 		body,
 		includes,
 		frontmatter: normalizeFrontmatter(data, source),
@@ -614,6 +616,11 @@ export async function createContentManifest(options = {}) {
 		pythonModules: new Map(),
 		pythonDirectories: new Map(),
 		staticMdx: config.staticMdx,
+		sharedArticle: sharedArticles(
+			contentRoot,
+			options.importProject ?? options.autoRepair,
+			config.sharedMarkdown
+		),
 		generatedDocs: config.generatedDocs,
 		draftPaths: options.draftPaths,
 		fallbackTitles: normalizeFallbackTitles(config.fallbackTitles),

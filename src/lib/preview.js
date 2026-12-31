@@ -1,6 +1,7 @@
 export const reportFile = 'mark-static-review.html';
 
 export const labels = {
+	'shared-markdown': 'Check shared Markdown source or overrides',
 	'empty-article': 'Empty article after rendering',
 	'ambiguous-snippet': 'Multiple snippet directories match',
 	'unexpanded-snippet': 'Unexpanded snippet directive',

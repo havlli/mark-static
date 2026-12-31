@@ -136,18 +136,22 @@ export function localRepairs(content, detected, compiled, notes, watchFile) {
 	// exactly one confirmed destination across all spellings.
 	if (repositoryRoot && config.site?.repositoryPath) {
 		const exact = new Map();
-		for (const [file, references] of Map.groupBy(compiled.missing, (item) => item.file)) {
+		const referencesToCheck = [
+			...compiled.missing,
+			...compiled.fragments.filter((item) => item.checkout)
+		];
+		for (const [file, references] of Map.groupBy(referencesToCheck, (item) => item.file)) {
 			// Checkout links can depend on the originating guide. Keep each
 			// repair scoped to its exact article and URL.
 			if (references.some((item) => item.checkout || item.sibling)) {
-				for (const { source, url, checkout } of references) {
+				for (const { source, url, checkout, kind } of references) {
 					if (!checkout) continue;
 					const { target, directory, href } = checkout;
 					const entry = publicEntry(repositoryRoot, target);
 					if (watchFile && !directory && (entry?.isFile() || absent(repositoryRoot, target)))
 						watchFile(path.join(repositoryRoot, target));
 					if (directory ? !entry?.isDirectory() : !entry?.isFile()) continue;
-					exact.set(JSON.stringify([source, url]), { source, kind: 'link', from: url, to: href });
+					exact.set(JSON.stringify([source, kind, url]), { source, kind, from: url, to: href });
 				}
 				continue;
 			}

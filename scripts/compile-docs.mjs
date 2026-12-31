@@ -9,6 +9,7 @@ import { websiteAsset } from '../src/lib/review-website.js';
 import { createContentManifest, isLandingFile, stripOrderPrefix } from './generate-content.mjs';
 import { planRedirects } from './redirects.mjs';
 import { snippetRoots } from './snippet-roots.mjs';
+import { inheritedLink } from './shared-markdown.mjs';
 import { mappedPage, matchPrefixes, prefixPath, urlPrefixes } from './url-prefixes.mjs';
 import {
 	absent,
@@ -839,6 +840,61 @@ function repairable(context, asset) {
 	);
 }
 
+// Local framework pages, examples and explicit repairs have priority.
+// Only retry a literal relative URL inherited from the original Markdown.
+function sharedDestination(context, shared, page, resource, url, hash, kind) {
+	const { absolute, raw, pathname, suffix } = resource;
+	if (
+		absolute ||
+		!referenceTail(raw.replace(/\/$/, '')) ||
+		/[\\\p{Cc}\p{Bidi_Control}]/u.test(suffix) ||
+		!inheritedLink(shared, url)
+	)
+		return;
+	const { sources, repository, siblings, contentRoot } = context;
+	const origin = shared.setting.file;
+	if (origin) {
+		const name = path.posix.join(path.posix.dirname(origin), pathname).replace(/\/$/, '');
+		if (!isPublicPath(name)) return;
+		if (kind === 'image') {
+			if (
+				!imageExtension.test(name) ||
+				!publicEntry(contentRoot, name, { stayInCheckout: true })?.isFile()
+			)
+				return;
+			const href = publishAsset(context, name, path.join(contentRoot, name));
+			if (href) return { href: href + suffix };
+			return;
+		}
+		// Combined manuals can publish both guides under custom routes.
+		const local = sources.get(name) ?? cleanPage(context, name, name, false);
+		if (local && !local.draft && local.edition === page.edition) {
+			const id = hash && resolveFragment(context.prepared.get(sourceOf(local)), hash);
+			if (!hash || id)
+				return {
+					href:
+						context.basePath + local.route + suffix.split('#')[0] + (id ? '#' + encodeURI(id) : '')
+				};
+		}
+	}
+	if (
+		(kind !== 'link' && kind !== 'heading') ||
+		!repository ||
+		!siblings ||
+		siblings.directory !== context.repositoryPath
+	)
+		return;
+	const target = siblings.inherited(shared.ref, resource, hash, kind === 'heading');
+	if (target)
+		return {
+			checkout: {
+				target: target.replace(/\/$/, ''),
+				directory: target.endsWith('/'),
+				href: repositoryLink(repository, target, suffix)
+			}
+		};
+}
+
 function resolveResource(context, page, resource, nearby) {
 	const { url, key } = resource;
 	const resolved = isExternalUrl(url) ? url : resolveLocalResource(context, page, resource, nearby);
@@ -891,9 +947,10 @@ function resolveLocalResource(
 	function problem(level, kind, reason, target, fallback = null) {
 		const severity = level === 'linkWarning' ? 'warning' : 'error';
 		const heading = kind === 'heading';
+		const shared = context.documentsByRoute.get(page.route).shared;
 		const rootFragment = (heading || kind === 'link') && !!hash && !file && rootReference(raw);
 		if (
-			(context.onMissing || context.linkRepairs.size || rootFragment) &&
+			(context.onMissing || context.linkRepairs.size || rootFragment || shared) &&
 			(heading || !isDraftPath(context, asset.replace(/\.mdx?$/i, '')))
 		) {
 			const canRepair =
@@ -916,6 +973,17 @@ function resolveLocalResource(
 				if (sibling && context.repository)
 					checkout = { target: sibling, href: repositoryLink(context.repository, sibling, suffix) };
 				else if (sibling === undefined) checkout = checkoutLink(context, source, resource);
+			}
+			if (
+				shared?.body &&
+				(heading || kind === 'link' || kind === 'image') &&
+				canRepair &&
+				!checkout &&
+				sibling === undefined
+			) {
+				const inherited = sharedDestination(context, shared, page, resource, url, hash, kind);
+				if (inherited?.href) return inherited.href;
+				checkout = inherited?.checkout;
 			}
 			if (sibling !== undefined || checkout || canInfer(context, resource, heading)) {
 				const prefixMatches = missingPath && [];
@@ -1200,6 +1268,11 @@ function resolveLocalResource(
 // and removals, and drop descendants when a directory moves.
 function invalidate(cache, file) {
 	for (const [source, doc] of cache.documents) {
+		if (
+			doc.shared &&
+			[...doc.shared.files].some((input) => input === file || input.startsWith(file + path.sep))
+		)
+			cache.documents.delete(source);
 		if (!doc.includes) continue;
 		for (const { absolute: input, submodules } of doc.includes.files.values()) {
 			if (
@@ -1326,6 +1399,9 @@ export async function collectContentFiles(
 	for (const [file, doc] of cache.documents) {
 		const source = path.relative(contentDir, file).split(path.sep).join('/');
 		files.set(source, file);
+		// A referenced .markdown file need not have its own published route.
+		const shared = doc.shared?.setting?.file;
+		if (shared && doc.shared.body) files.set(shared, path.join(contentDir, shared));
 		for (const [name, { absolute, prefix, apiPackage, repositoryFile, relative, included }] of doc
 			.includes?.files ?? []) {
 			if (!included) continue;
@@ -1475,6 +1551,8 @@ export async function compileDocs(options, cache = createCache()) {
 		compiled.repairs.includeRoots = options.snippetRoots;
 	if (navigationReport.settings && compiled.repairs)
 		compiled.repairs.navigation = navigationReport.settings;
+	if (compiled.sharedMarkdown && compiled.repairs)
+		compiled.repairs.sharedMarkdown = compiled.sharedMarkdown;
 	return {
 		...compiled,
 		html,
@@ -1600,6 +1678,7 @@ function resolvePages(
 	const unresolved = new Map();
 	const includePrefixes = new Set();
 	const companionFiles = new Set();
+	const sharedMarkdown = new Map();
 	const apiPackages = new Set();
 	const repositoryFiles = new Set();
 	const missingRoots = new Map();
@@ -1612,6 +1691,7 @@ function resolvePages(
 		const {
 			markdownTitle,
 			duplicateChapters,
+			shared,
 			htmlTitle,
 			fallbackTitle,
 			redirectFrom,
@@ -1632,6 +1712,20 @@ function resolvePages(
 				file
 			);
 		const result = prepared.get(source);
+		if (shared) {
+			for (const input of shared.files) options.watchImage?.(input);
+			if (shared.body) sharedMarkdown.set(shared.ref, shared.setting);
+			if (shared.issue) {
+				record(source, 'shared-markdown', shared.ref);
+				report(
+					'linkWarning',
+					'shared-markdown',
+					source + ': shared Markdown ' + shared.ref + '. ' + shared.issue,
+					source,
+					shared.ref
+				);
+			}
+		}
 		// The article inspection is cached with the sanitized DOM's metadata.
 		// Recheck generated overviews and link destinations on every compilation.
 		const { visible, templateCalls, imports } = result.article;
@@ -1955,6 +2049,7 @@ function resolvePages(
 	return {
 		manifest,
 		contentIssues: [...contentIssues.values()],
+		sharedMarkdown: sharedMarkdown.size ? Object.fromEntries(sharedMarkdown) : undefined,
 		unresolved,
 		includePrefixes,
 		repositoryFiles,
@@ -1979,6 +2074,7 @@ export function repairReport(repairs) {
 	for (const [key, label] of Object.entries({
 		fallbackTitles: 'title',
 		repositoryLinks: 'repository link',
+		sharedMarkdown: 'shared article',
 		linkRepairs: 'source link',
 		redirects: 'redirect',
 		fragmentAliases: 'heading mapping'

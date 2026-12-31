@@ -135,6 +135,12 @@ export async function planImport(
 	});
 	if (compiled.snippetRoots)
 		config.includeRoots = { ...config.includeRoots, ...compiled.snippetRoots };
+	if (compiled.sharedMarkdown) {
+		config.sharedMarkdown = compiled.sharedMarkdown;
+		notes.add(
+			'Review sharedMarkdown before publishing. Reimport to refresh shared articles from outside the documentation folder.'
+		);
+	}
 	const mdxFiles = compiled.stats.mdxFiles ?? 0;
 	if (staticMdx) recovery?.mdx(compiled);
 	if (config.repositoryIncludes) {
@@ -459,6 +465,7 @@ function printContentIssues(issues) {
 		'incomplete-snippet': 'incomplete code snippet',
 		'unavailable-include': 'unavailable include',
 		'empty-article': 'empty article',
+		'shared-markdown': 'shared Markdown issue',
 		'api-reference': 'unavailable API reference',
 		'api-limit': 'Python API limit',
 		'api-cross-reference': 'unresolved API cross-reference',
@@ -545,6 +552,12 @@ function printReport(plan, source, guide, interactive, reviewFile = false) {
 		line(`Found ${count(plan.pages, 'documentation page')} in ${plan.config.content.dir}.`)
 	);
 	if (plan.frameworks.length) console.log('Detected ' + plan.frameworks.join(', ') + '.');
+	if (plan.config.sharedMarkdown)
+		console.log(
+			'Recovered ' +
+				count(Object.keys(plan.config.sharedMarkdown).length, 'shared article') +
+				' in sharedMarkdown.'
+		);
 	if (plan.repositoryRecovery) {
 		const { directory, path, matchedSource, examples, images, links } = plan.repositoryRecovery;
 		console.log(

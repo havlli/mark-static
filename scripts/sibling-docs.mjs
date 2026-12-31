@@ -1,10 +1,10 @@
 import { isUtf8 } from 'node:buffer';
-import { lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import GithubSlugger from 'github-slugger';
 import { lexer } from 'marked';
 import { headingTitle, parseMarkdown } from '../src/lib/markdown/metadata.js';
-import { isPublicPath } from './content-paths.mjs';
+import { isPublicPath, literalEntries } from './content-paths.mjs';
 import { relativeDir } from './detect-import.mjs';
 
 // A GitHub source link uses GitHub's heading slugs. Site-specific aliases,
@@ -27,43 +27,20 @@ export function siblingDocuments({ projectRoot, source, repositoryRoot }, watchF
 	if (!projectRoot || !source) return;
 	const directory = relativeDir(projectRoot, source);
 	if (!isPublicPath(directory)) return;
-	const entries = new Map();
+	const { entry, listing } = literalEntries(projectRoot);
 	const documents = new Map();
 	const conflicts = new Set();
-
-	function listing(dir) {
-		if (!entries.has(dir)) entries.set(dir, new Set(readdirSync(dir)));
-		return entries.get(dir);
-	}
-
-	// undefined means absent. null means a competing or protected path.
-	// Keep the distinction even on a case-insensitive development machine.
-	function entry(name) {
-		let dir = projectRoot;
-		const parts = name.split('/');
-		for (const [i, part] of parts.entries()) {
-			const file = path.join(dir, part);
-			const stat = lstatSync(file, { throwIfNoEntry: false });
-			if (!stat) return;
-			if (stat.isSymbolicLink() || !listing(dir).has(part)) return null;
-			if (stat.isDirectory() && lstatSync(path.join(file, '.git'), { throwIfNoEntry: false }))
-				return null;
-			if (i === parts.length - 1) return stat;
-			if (!stat.isDirectory()) return null;
-			dir = file;
-		}
-	}
 
 	// A framework guide can mount examples from examples/<framework>/<name>.
 	// Both the article and the resolved link must belong to the same guide,
 	// whether the user selected that guide or the whole documentation tree.
-	function frameworkExample(article, file) {
+	function frameworkExample(article, file, base = directory) {
 		if (repositoryRoot !== projectRoot || !isPublicPath(file)) return;
-		const local = path.posix.join(directory, file);
+		const local = path.posix.join(base, file);
 		const match = /^((?:[^/]+\/)*frameworks?\/([\w-]+))\/examples\/([\w-]+)$/.exec(local);
 		if (!match) return;
 		const [, guide, framework, name] = match;
-		if (!path.posix.join(directory, article).startsWith(guide + '/')) return;
+		if (!path.posix.join(base, article).startsWith(guide + '/')) return;
 		const target = 'examples/' + framework + '/' + name;
 		try {
 			// A detached copy may omit a local page, draft or directory. Never
@@ -157,5 +134,28 @@ export function siblingDocuments({ projectRoot, source, repositoryRoot }, watchF
 		}
 		return result;
 	}
-	return { directory, lookup, conflicts, frameworkExample };
+	// A shared article may refer to a page or demo that was only written for
+	// its original framework. Keep that search inside the referenced guide.
+	function inherited(ref, { file, pathname, raw }, hash, heading) {
+		if (repositoryRoot !== projectRoot) return;
+		const guide = /^(.*?\/frameworks?\/[\w-]+\/)/.exec(ref)?.[1];
+		const name = path.posix.join(path.posix.dirname(ref), pathname);
+		if (!guide || !name.startsWith(guide) || !isPublicPath(name)) return;
+		try {
+			// A copy can omit a page that still exists in the checkout.
+			if (!heading) {
+				const local = path.posix.join(directory, file);
+				if (!isPublicPath(local) || inspect(local, raw.endsWith('/'), '') !== undefined) return;
+			}
+			const target = inspect(name, raw.endsWith('/'), hash);
+			if (target) return target;
+			if (target === undefined && !heading) {
+				const example = frameworkExample(ref, name, '.');
+				if (example) return example + '/';
+			}
+		} catch {
+			// A missing or unreadable source leaves the link for review.
+		}
+	}
+	return { directory, lookup, conflicts, frameworkExample, inherited };
 }
