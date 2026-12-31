@@ -839,6 +839,124 @@ test('MyST labels, document roles and automatic captions follow the current edit
 	assert.equal((await compile()).stats.rendered, 0);
 });
 
+test('MyST empty links use published document, section and label titles in HTML and search', async (t) => {
+	const start = [
+		'# Manual',
+		'Read [](install.md "Open it"). See [](guide/setup), [](guide:config) or [](#guide:config).',
+		'[Custom *label*](guide:config) and [][setup].',
+		'Go to [](install.md#tools), <project:install.md#tools> and [](#local).',
+		'## Local heading {#local}',
+		'[setup]: guide:config'
+	].join('\n\n');
+	const install = [
+		'---\nslug: how-to\n---',
+		'# Install the CLI',
+		'(guide/setup)=\n## Local setup',
+		'(guide:config)=\n## Configure **A** & B',
+		'## Tools and tips {#tools}',
+		'Back to [](index.md) and [](guide:config).'
+	].join('\n\n');
+	const options = await fixture(t, {
+		'index.md': start,
+		'install.md': install,
+		'fr/index.md': start,
+		'fr/install.md': install
+			.replace('Install the CLI', 'Installer')
+			.replace('Configure', 'Configurer')
+	});
+	const compile = createDocsCompiler({ ...options, config: { locales: ['en', 'fr'] } });
+	const first = await compile();
+	assert.deepEqual([...first.errors, ...first.warnings, ...first.contentIssues], []);
+	const html = first.html.get('/');
+	assert.match(html, /href="\/manual\/content\/how-to" title="Open it">Install the CLI<\/a>/);
+	assert.match(html, /href="\/manual\/content\/how-to#guide\/setup">Local setup<\/a>/);
+	assert.equal(
+		html.match(/href="\/manual\/content\/how-to#guide:config">Configure A &amp; B<\/a>/g).length,
+		3
+	);
+	assert.match(html, />Custom <em>label<\/em><\/a>/);
+	assert.equal(html.match(/href="\/manual\/content\/how-to#tools">Tools and tips<\/a>/g).length, 2);
+	assert.match(html, /href="#local">Local heading<\/a>/);
+	assert.match(first.html.get('/content/how-to'), /href="#guide:config">Configure A &amp; B/);
+	assert.match(
+		first.html.get('/content/fr'),
+		/href="\/manual\/content\/fr\/how-to#guide:config">Configurer A/
+	);
+	assert.match(
+		first.manifest.pages.find((p) => p.route === '/').searchText,
+		/Read Install the CLI\. See Local setup, Configure A & B/
+	);
+	const file = path.join(options.rootDir, 'docs/install.md');
+	await fs.writeFile(
+		file,
+		install.replace('Install the CLI', 'Quick start').replace('Configure', 'Set up')
+	);
+	const refreshed = await compile([file]);
+	assert.match(refreshed.html.get('/'), />Quick start<\/a>/);
+	assert.match(refreshed.html.get('/'), />Set up A &amp; B<\/a>/);
+	assert.doesNotMatch(refreshed.html.get('/'), /Configure|Install the CLI|data-ms-myst/);
+	assert.match(refreshed.manifest.pages.find((p) => p.route === '/').searchText, /Set up A & B/);
+	assert.equal((await compile()).stats.rendered, 0);
+});
+
+test('MyST implicit links keep real local pages, external links, linked images and examples intact', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Manual',
+			'[](topic) [](<a file.md>) [](https://example.org/) [Mail](mailto:me@example.com)',
+			'[![Logo](logo.png)](topic.md) [![More](logo.png)](topic:extra)',
+			'`[](topic:fake)` \\[](topic:fake)',
+			'```md\n[](topic:fake)\n(topic:fake)=\n```',
+			'[](javascript:alert) [unsafe](data:text/html) [](//example.org)',
+			'<a data-ms-myst="forged" href="topic.md">Kept</a>'
+		].join('\n\n'),
+		'topic.md': '# Actual page',
+		'a file.md': '# Reading & writing',
+		'logo.png': 'logo',
+		'other.md': '# Other\n\n(topic)=\n(javascript:alert)=\n(topic:extra)=\n## Extra'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual(result.errors, []);
+	const html = result.html.get('/');
+	assert.match(html, /href="\/manual\/content\/topic">Actual page/);
+	assert.match(html, />Reading &amp; writing<\/a>/);
+	assert.match(html, /rel="noopener noreferrer">https:\/\/example.org\/<\/a>/);
+	assert.match(html, /href="mailto:me@example.com">Mail/);
+	assert.match(html, /href="\/manual\/content\/topic"><img /);
+	assert.match(html, /href="\/manual\/content\/other#topic:extra"><img /);
+	assert.match(html, /<code>\[\]\(topic:fake\)<\/code>/);
+	assert.match(html, /href="\/manual\/content\/topic">Kept/);
+	assert.doesNotMatch(
+		html,
+		/data-ms-myst|href="(?:javascript:|data:|\/\/)|href="[^"]*#javascript:|href="[^"]*#topic:fake/
+	);
+});
+
+test('missing or ambiguous MyST destinations stay readable without bypassing normal link checks', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Guide\n\n[](topic:lost) [](topic:lost) [](topic:twice) [](topic:draft) [](topic:foreign) [](missing.md)',
+		'one.md': '# One\n\n(topic:twice)=\n## First',
+		'two.md': '# Two\n\n(TOPIC:TWICE)=\n## Second',
+		'draft.md': '---\ndraft: true\n---\n(topic:draft)=\n# Draft',
+		'fr/index.md': '(topic:foreign)=\n# Another edition'
+	});
+	const result = await compileDocs({
+		...options,
+		config: { locales: ['en', 'fr'] },
+		preview: true
+	});
+	assert.equal(result.errors.length, 1);
+	assert.match(result.errors[0], /missing.md/);
+	const html = result.html.get('/');
+	assert.match(html, /<span>topic:lost<\/span>/);
+	assert.doesNotMatch(html, /href="[^"]*topic:|Draft|Another edition|>First<|>Second</);
+	assert.deepEqual(
+		result.contentIssues.filter((i) => i.kind === 'myst-reference').map((i) => i.occurrences),
+		[2, 1, 1, 1]
+	);
+});
+
 test('MyST roles do not link drafts, unsafe targets, duplicate names or another edition', async (t) => {
 	const options = await fixture(t, {
 		'index.md': [

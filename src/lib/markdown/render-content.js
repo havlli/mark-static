@@ -45,7 +45,7 @@ const sanitizeRenderedMarkdown = (html) =>
 		]),
 		allowedAttributes: {
 			...sanitizeHtml.defaults.allowedAttributes,
-			a: ['href', 'id', 'name', 'target', 'rel', 'title', 'data-ms-ref'],
+			a: ['href', 'id', 'name', 'target', 'rel', 'title', 'data-ms-ref', 'data-ms-myst'],
 			code: ['class'],
 			h1: headingAttrs,
 			h2: headingAttrs,
@@ -334,7 +334,13 @@ function createParser(
 						suffix: token.suffix,
 						explicit: true
 					});
-				if (!refs.has(token.href)) return renderIpLiteral(this, token);
+				if (!refs.has(token.href)) {
+					const link = myst.link(token, this.parser);
+					if (link) return link;
+					const literal = renderIpLiteral(this, token);
+					if (!token.href || token.text.trim()) return literal;
+					return myst.implicitLink(literal || Renderer.prototype.link.call(this, token));
+				}
 				const href = refs.get(token.href);
 				return Renderer.prototype.link
 					.call(this, { ...token, href })
@@ -697,7 +703,7 @@ export async function prepareMarkdown(
 		if (attribs.id) anchors.add(attribs.id);
 		if (attribs.name) anchors.add(attribs.name);
 	}
-	const { targets: mystTargets, roles } = myst.collect(elements, anchors);
+	const { targets: mystTargets, roles, implicit } = myst.collect(elements, anchors);
 	const repositoryImages = new Set();
 	const links = elements.filter(({ attribs }) => {
 		if (images.marker && attribs['data-ms-image'] === images.marker) repositoryImages.add(attribs);
@@ -728,6 +734,7 @@ export async function prepareMarkdown(
 		if (!blocks.has(parent)) blocks.set(parent, blocks.size);
 		return {
 			...(role && { myst: role }),
+			...(implicit.has(attribs) && !isExternalUrl(url) && { implicit: true }),
 			key,
 			url,
 			attribs,

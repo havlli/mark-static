@@ -2,6 +2,22 @@ import path from 'node:path';
 import { labelKey } from '../src/lib/markdown/myst.js';
 import { orderChapters } from './summary.mjs';
 
+// Read the first pass, before captions are substituted. A heading can
+// itself contain a reference to this heading, including across live edits.
+function section(document, hash) {
+	const { route, prepared } = document;
+	const { anchors, aliases, mystTargets, mystHeadings = prepared.headings } = prepared;
+	const id = anchors.has(hash) ? hash : aliases.get(hash.toLowerCase());
+	if (!id) return;
+	if (!document.captions) {
+		document.captions = new Map(mystHeadings.map(({ id, title }) => [id, title]));
+		for (const { id, title } of mystTargets) {
+			if (id && title) document.captions.set(id, title);
+		}
+	}
+	return { route, id, title: document.captions.get(id) };
+}
+
 // Only published documents in this edition can supply a role's title or URL.
 // Resolve Sphinx document names relative to the source file, never to its slug.
 export function mystIndex(candidates, root) {
@@ -12,7 +28,7 @@ export function mystIndex(candidates, root) {
 		const { route, title } = page;
 		const file = path.posix.relative(root, source);
 		const stem = file.replace(/\.mdx?$/i, '');
-		const document = { route, title, source, file, trees: prepared.mystTrees };
+		const document = { route, title, source, file, trees: prepared.mystTrees, prepared };
 		documents.set(file, document);
 		stems.set(stem, stems.has(stem) ? null : document);
 		for (const { label, id, title } of prepared.mystTargets) {
@@ -20,14 +36,34 @@ export function mystIndex(candidates, root) {
 			labels.set(key, !id || labels.has(key) ? null : { route, id, title });
 		}
 	}
-	function resolve(source, { role, target }) {
-		if (role === 'ref') return labels.get(labelKey(target));
+	function lookup(source, target) {
 		if (/^\/\/|[\\<>:?#\p{Cc}\p{Bidi_Control}]/u.test(target)) return;
 		const base = path.posix.dirname(path.posix.relative(root, source));
 		const file = path.posix.normalize(
 			target.startsWith('/') ? target.slice(1) : path.posix.join(base, target)
 		);
 		return documents.get(file) ?? stems.get(file);
+	}
+	function resolve(source, { role, target }) {
+		if (role === 'ref') return labels.get(labelKey(target));
+		if (role === 'doc') return lookup(source, target);
+		// Split before decoding so encoded punctuation stays in the filename.
+		const [, pathname, fragment] = /^([^?#]*)(?:\?[^#]*)?(?:#(.*))?$/s.exec(target);
+		let file, hash;
+		try {
+			file = decodeURIComponent(pathname);
+			hash = decodeURIComponent(fragment || '');
+		} catch {
+			return;
+		}
+		if (!file) {
+			const current = documents.get(path.posix.relative(root, source));
+			if (hash) return section(current, hash) ?? labels.get(labelKey(hash));
+			return;
+		}
+		const document = lookup(source, file);
+		if (document) return hash ? section(document, hash) : document;
+		if (document === undefined && !hash && !/^[./]/.test(file)) return labels.get(labelKey(file));
 	}
 	return { labels, resolve };
 }
@@ -63,7 +99,11 @@ export function mystNavigation(navigation, context, index) {
 
 export function mystTitles(index, source, resources) {
 	const titles = new Map();
-	for (const { myst } of resources) {
+	for (const { myst, implicit, url } of resources) {
+		if (implicit) {
+			const title = index.resolve(source, { role: 'link', target: url })?.title;
+			if (title) titles.set('link:' + url, title);
+		}
 		if (!myst || myst.caption) continue;
 		const title = index.resolve(source, myst)?.title;
 		if (title) titles.set(myst.role + ':' + myst.target, title);

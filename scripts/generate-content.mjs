@@ -571,7 +571,7 @@ async function resolveMyst(context) {
 			({ prepared }) =>
 				prepared.mystTargets.length ||
 				prepared.mystTrees.length ||
-				prepared.resources.some((r) => r.myst)
+				prepared.resources.some((r) => r.myst || r.implicit)
 		)
 	)
 		return;
@@ -596,7 +596,13 @@ async function resolveMyst(context) {
 		);
 		// Keep the initial, unexpanded captions as the lookup source. Two
 		// headings can reference each other across incremental rebuilds.
-		context.prepared?.set(source, { body, includes, ...result, mystTargets: prepared.mystTargets });
+		context.prepared?.set(source, {
+			body,
+			includes,
+			...result,
+			mystTargets: prepared.mystTargets,
+			mystHeadings: prepared.mystHeadings ?? prepared.headings
+		});
 		page.headings = result.headings;
 		page.searchText = searchBody(result.sections);
 		item.sections = result.sections;

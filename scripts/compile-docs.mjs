@@ -1057,6 +1057,10 @@ function resolveLocalResource(
 		if (!id && url.startsWith('#')) {
 			const { references } = context.documentsByRoute.get(page.route);
 			id = resolveApiReference(prepared.anchors, target.headings, references, url);
+			if (!id) {
+				const label = context.mystEditions.get(page.edition)?.labels.get(labelKey(hash));
+				if (label) return mystHref(context, page, label);
+			}
 		}
 		// A published page can have a legacy reference hosted separately.
 		// Only an exact path and fragment can opt in. Never apply a mount.

@@ -69,6 +69,11 @@ export function labelKey(label) {
 	return label.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
+// A label like "guide:install" looks like a URL scheme. Never pass it to
+// the browser as a URL. Only a declared, unique target can supply the href.
+const qualifiedLabel = /^[a-z][a-z\d+.-]*:[\p{L}\p{M}\p{N}_][\p{L}\p{M}\p{N}_.:/+ -]*$/iu;
+const reserved = /^(?:https?|ftp|mailto|tel|data|javascript|vbscript|file|blob|inv|path):/i;
+
 // Generate links only to actual sanitized headings with final, unique IDs.
 function contents(node, { title, local, depth }, elements, index) {
 	let parent = 0;
@@ -119,6 +124,25 @@ export function mystMarkup(titles) {
 		issues,
 		unsupportedRoles: [],
 		trees: [],
+		link(token, parser) {
+			const { href, text, raw } = token;
+			const project = href.startsWith('project:');
+			if (!project && (!raw.startsWith('[') || !qualifiedLabel.test(href) || reserved.test(href)))
+				return;
+			const role = project ? 'project' : 'ref';
+			const target = project ? href.slice('project:'.length) : href;
+			const caption = raw.startsWith('<') ? undefined : text.trim();
+			const content = caption
+				? parser.parseInline(token.tokens)
+				: escapeHtml(titles?.get(role + ':' + target) || target || href);
+			const tooltip = token.title ? ' title="' + escapeHtml(token.title) + '"' : '';
+			return '<a' + marker({ role, target, caption }) + tooltip + '>' + content + '</a>';
+		},
+		implicitLink(html) {
+			// Keep the normal Markdown URL encoding and sanitation for files,
+			// local fragments, downloads and external links.
+			return html.replace(/^<a /, '<a' + marker({ implicit: true }) + ' ');
+		},
 		extensions: [
 			{
 				name: 'mystText',
@@ -165,6 +189,7 @@ export function mystMarkup(titles) {
 		collect(elements, anchors) {
 			const targets = [];
 			const roles = new Map();
+			const implicit = new Set();
 			const labels = new Map();
 			let contentsCount = 0;
 			for (const [index, node] of elements.entries()) {
@@ -173,7 +198,13 @@ export function mystMarkup(titles) {
 				delete node.attribs['data-ms-myst'];
 				const entry = markers.get(key);
 				if (!entry) continue;
-				if (entry.contents) {
+				if (entry.implicit) {
+					const { href } = node.attribs;
+					if (!href) continue;
+					implicit.add(node.attribs);
+					const title = titles?.get('link:' + href) || href;
+					appendChild(node, parseDocument(escapeHtml(title)).children[0]);
+				} else if (entry.contents) {
 					// Each generated outline may repeat all the article's headings.
 					if (++contentsCount <= 16) contents(node, entry.contents, elements, index);
 					else issues.push('contents');
@@ -216,7 +247,7 @@ export function mystMarkup(titles) {
 				prepend(node, alias);
 				anchors.add(id);
 			}
-			return { targets, roles };
+			return { targets, roles, implicit };
 		}
 	};
 }
