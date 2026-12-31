@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.4.23 - 2026-12-31
+
+- Fill in empty MyST links from document titles, section headings and named tables. Resolve qualified labels and `project:` references within each language and version, and refresh captions and search results during live preview.
+- Render MyST `list-table` directives with captions, named targets, Markdown cells and scoped row and column headers.
+- Report malformed tables and empty links that lose their destination during sanitization. Recognize original 0.4.22 standalone templates during migration.
+
 ## 0.4.22 - 2026-12-31
 
 - Resolve MyST labels and Sphinx document and section references within each language and version. Keep link captions and search results up to date during live preview.
