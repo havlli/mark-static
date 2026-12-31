@@ -537,6 +537,32 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			);
 		}
 	);
+	await t.test('refreshes MyST captions and labels from a Sphinx project document', async () => {
+		const cwd = path.join(fixture, 'sphinx');
+		const docs = path.join(cwd, 'docs');
+		await fs.mkdir(docs, { recursive: true });
+		await fs.writeFile(path.join(cwd, 'pyproject.toml'), '');
+		await fs.writeFile(path.join(docs, 'conf.py'), 'raise RuntimeError("never run")');
+		const authors = path.join(cwd, 'AUTHORS.md');
+		const chapter = '# Authors\n\n(labels/team)=\n## Maintainers';
+		await fs.writeFile(authors, chapter);
+		await fs.writeFile(path.join(docs, 'authors.md'), '```{include} ../AUTHORS.md\n```');
+		await fs.writeFile(
+			path.join(docs, 'index.md'),
+			'# Project\n\n:::{note}\nRead {doc}`authors` and {ref}`labels/team`.\n:::'
+		);
+		await withServer(cli, cwd, ['preview', 'docs'], async (request, waitFor) => {
+			const link = 'href="/content/authors#labels/team">';
+			await waitFor('/', link + 'Maintainers</a>');
+			await fs.writeFile(authors, '# Authors\n\n## Core team');
+			const missing = await waitFor('/', 'Unresolved MyST reference');
+			assert.ok(!missing.includes(link));
+			await fs.writeFile(authors, chapter.replace('Maintainers', 'Core team'));
+			const restored = await waitFor('/', link + 'Core team</a>');
+			assert.doesNotMatch(restored, /Unresolved MyST reference/);
+			assert.match(await (await request('/content/authors')).text(), /id="labels\/team"/);
+		});
+	});
 	await t.test('builds and refreshes only referenced repository documents and images', async () => {
 		const cwd = path.join(fixture, 'repository');
 		await fs.mkdir(path.join(cwd, 'docs'), { recursive: true });
