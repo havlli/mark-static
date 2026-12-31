@@ -799,6 +799,202 @@ test('sibling discovery rejects unsafe paths, drafts, nested checkouts and compe
 	assert.equal(result.assets.size, 0);
 });
 
+test('shared Markdown merges framework sections before indexing, rendering and live updates', async (t) => {
+	const marker = "[//]: # 'Example'";
+	const empty = "[//]: # 'Remove'";
+	const common = [
+		'---',
+		'title: Original title',
+		'slug: original',
+		'---',
+		'## React Setup',
+		'',
+		'React package 5.8',
+		'',
+		'~~~md',
+		marker,
+		'Literal marker',
+		marker,
+		'~~~',
+		'',
+		marker,
+		'',
+		'Original code',
+		'',
+		marker,
+		'',
+		empty,
+		'',
+		'Optional text',
+		'',
+		empty,
+		'',
+		'[Read](./guide.md#start)',
+		'',
+		'Try useQuery(options)'
+	].join('\n');
+	const variant = [
+		'---',
+		'title: Local title',
+		'slug: custom',
+		'description: Local description',
+		'ref: docs/framework/react/getting-started.md',
+		'replace:',
+		'  React: Vue',
+		"  'useQuery[(]': 'useQuery(() => '",
+		"  'package \\d+\\.\\d+': 'package current'",
+		'---',
+		marker,
+		'',
+		'~~~ts',
+		'React is literal in my example',
+		'~~~',
+		'',
+		marker,
+		empty,
+		empty,
+		'',
+		'Extra Vue notes.'
+	].join('\r\n');
+	const options = await fixture(t, {
+		'framework/react/getting-started.md': common,
+		'framework/react/guide.md': '---\nslug: how-to\n---\n# Guide\n\n## Start',
+		'framework/vue/getting-started.md': variant,
+		'framework/vue/other.md': '# Other\n\n[Setup](./getting-started.md#vue-setup)'
+	});
+	const watched = new Set();
+	const compile = createDocsCompiler({
+		...options,
+		autoRepair: { projectRoot: options.rootDir },
+		watchImage: (f) => watched.add(f)
+	});
+	const result = await compile();
+	assert.deepEqual(result.errors, []);
+	assert.deepEqual(result.warnings, []);
+	const route = '/content/framework/vue/custom';
+	const page = result.manifest.pages.find((p) => p.route === route);
+	assert.equal(page.title, 'Local title');
+	assert.equal(page.description, 'Local description');
+	assert.match(page.searchText, /Vue package current/);
+	assert.match(page.searchText, /Extra Vue notes/);
+	assert.doesNotMatch(page.searchText, /Optional text|Original code/);
+	const text = innerText(parseDocument(result.html.get(route)));
+	assert.match(text, /React is literal in my example/);
+	assert.match(text, /Literal marker/);
+	assert.match(text, /useQuery\(\(\) => options\)/);
+	assert.match(result.html.get(route), /href="\/manual\/content\/framework\/react\/how-to#start"/);
+	const file = path.join(options.rootDir, 'docs/framework/react/getting-started.md');
+	assert.ok(watched.has(file));
+	assert.deepEqual(result.repairs.sharedMarkdown, {
+		'docs/framework/react/getting-started.md': { file: 'framework/react/getting-started.md' }
+	});
+	const local = path.join(options.rootDir, 'docs/framework/vue/guide.md');
+	await fs.writeFile(local, '# Local\n\n## Start');
+	await fs.writeFile(file, common.replace('React package', 'Updated React package'));
+	const updated = await compile([file, local]);
+	assert.match(updated.html.get(route), /Updated Vue package/);
+	assert.match(updated.html.get(route), /href="\/manual\/content\/framework\/vue\/guide#start"/);
+	const saved = await compileDocs({ ...options, config: result.repairs });
+	assert.equal(saved.html.get(route), updated.html.get(route));
+	const plain = await compileDocs(options);
+	assert.doesNotMatch(plain.html.get(route), /Vue package/);
+});
+
+test('shared Markdown exports local source files and images and respects individual repairs', async (t) => {
+	const options = await fixture(t, {
+		'common/article.markdown': '## Topic\n\n![Plot](./plot.png)\n\n[Guide](./guide)',
+		'common/plot.png': 'Shared chart',
+		'common/guide.md': '# Guide',
+		'custom.md': '# Custom',
+		'vue/start.md': '---\ntitle: Local\nref: common/article.markdown\n---\n'
+	});
+	const site = { ...options, autoRepair: {} };
+	const result = await compileDocs(site);
+	assert.deepEqual(result.errors, []);
+	const route = '/content/vue/start';
+	assert.match(result.html.get(route), /src="\/manual\/content\/common\/plot.png"/);
+	assert.match(result.html.get(route), /href="\/manual\/content\/common\/guide"/);
+	const content = path.join(options.rootDir, 'docs');
+	const files = await collectContentFiles(options.rootDir, content, result.repairs);
+	assert.equal(files.get('common/article.markdown'), path.join(content, 'common/article.markdown'));
+	assert.equal(files.get('common/plot.png'), path.join(content, 'common/plot.png'));
+	const linkRepairs = [{ source: 'vue/start.md', kind: 'link', from: './guide', to: 'custom.md' }];
+	await fs.writeFile(path.join(content, 'vue/plot.png'), 'Local chart');
+	const local = await compileDocs({ ...site, config: { linkRepairs } });
+	assert.match(local.html.get(route), /src="\/manual\/content\/vue\/plot.png"/);
+	assert.match(local.html.get(route), /href="\/manual\/content\/custom"/);
+});
+
+test('shared Markdown refuses hidden, draft, cyclic, symlinked and oversized sources', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Manual',
+		'../.git/config': '',
+		'../private.md': '# Private outside',
+		'../docs/framework/react/draft.md': '---\ndraft: true\n---\nPrivate draft',
+		'../docs/framework/react/other.md': '---\nref: docs/framework/vue/index.md\n---\nPrivate cycle',
+		'../docs/framework/react/.hidden.md': 'Private hidden',
+		'../docs/framework/react/large.md': 'X'.repeat(1024 * 1024 + 1),
+		'../docs/framework/react/nested/.git': '',
+		'../docs/framework/react/nested/page.md': 'Private nested project',
+		'../docs/framework/react/name.md': 'Private case',
+		'../docs/framework/react/invalid.md': '---\ndraft: [\n---\nPrivate parse error',
+		'../docs/framework/vue/index.md': '# Home'
+	});
+	const contentDir = path.join(options.rootDir, 'docs/framework/vue');
+	const source = path.join(contentDir, 'index.md');
+	const parent = path.dirname(contentDir);
+	await fs.symlink(path.join(options.rootDir, 'private.md'), path.join(parent, 'react/link.md'));
+	const compile = createDocsCompiler({
+		...options,
+		contentDir,
+		autoRepair: { projectRoot: options.rootDir, source: contentDir }
+	});
+	for (const ref of [
+		'../private.md',
+		'private.md',
+		'docs/framework/react/../../private.md',
+		'docs/framework/react/%2e%2e/private.md',
+		...['draft', 'other', '.hidden', 'large', 'nested/page', 'Name', 'invalid', 'link'].map(
+			(name) => 'docs/framework/react/' + name + '.md'
+		)
+	]) {
+		await fs.writeFile(source, '---\nref: ' + ref + '\n---\n# Local fallback');
+		const result = await compile([source]);
+		assert.equal(result.repairs.sharedMarkdown, undefined, ref);
+		assert.equal(result.contentIssues[0]?.kind, 'shared-markdown', ref);
+		assert.doesNotMatch([...result.html.values()].join(''), /Private/);
+	}
+	await assert.rejects(
+		compileDocs({
+			...options,
+			contentDir,
+			config: { sharedMarkdown: { 'a.md': { file: '../private.md' } } }
+		}),
+		/Invalid sharedMarkdown/
+	);
+});
+
+test('shared Markdown keeps local text on invalid overrides and limits replacement growth', async (t) => {
+	const options = await fixture(t, {
+		'base.md': "# Base\n\n[//]: # 'Panel'\n\nDefault\n\n[//]: # 'Panel'\n\n" + 'a'.repeat(1024),
+		'bad.md': "---\nref: base.md\n---\n# Local\n\n[//]: # 'Panel'\n\nNo closing marker",
+		'unknown.md':
+			"---\nref: base.md\n---\n# Keep me\n\n[//]: # 'Unknown'\n\nHello\n\n[//]: # 'Unknown'",
+		'large.md': "---\nref: base.md\nreplace: {a: '" + 'x'.repeat(1025) + "'}\n---\n# Fallback",
+		'map.md': '---\nref: base.md\nreplace: {a: {bad: value}}\n---\n# Invalid map',
+		'literal.md': "---\nref: base.md\nreplace: {'(a+)+$': forbidden, 'Default': '$& works'}\n---\n"
+	});
+	const result = await compileDocs({ ...options, autoRepair: {} });
+	assert.deepEqual(result.errors, []);
+	assert.equal(result.contentIssues.filter((item) => item.kind === 'shared-markdown').length, 4);
+	assert.match(result.html.get('/content/bad'), /No closing marker/);
+	assert.match(result.html.get('/content/unknown'), /Keep me/);
+	assert.match(result.html.get('/content/large'), /Fallback/);
+	assert.match(result.html.get('/content/map'), /Invalid map/);
+	assert.match(innerText(parseDocument(result.html.get('/content/literal'))), /\$& works/);
+	assert.doesNotMatch(result.html.get('/content/literal'), /forbidden/);
+});
+
 test('framework examples follow the linking guide and refresh when local destinations change', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '# Guides',

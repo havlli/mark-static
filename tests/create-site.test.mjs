@@ -157,6 +157,7 @@ test('published package contains the scaffold CLI template payload', async () =>
 	assert.equal(files.has('src/lib/review-website.js'), true);
 	assert.equal(files.has('scripts/automatic-repairs.mjs'), true);
 	assert.equal(files.has('scripts/sibling-docs.mjs'), true);
+	assert.equal(files.has('scripts/shared-markdown.mjs'), true);
 	assert.equal(files.has('scripts/snippet-roots.mjs'), true);
 	assert.equal(files.has('scripts/link-suggestions.mjs'), true);
 	assert.equal(files.has('scripts/import-repairs.mjs'), true);
@@ -1304,6 +1305,113 @@ test('checkout recovery confirms outside directory and example links before expo
 	await assert.rejects(run('check', ...args), /Found 8 documentation issue/);
 	await fs.rename(path.join(cwd, 'repo'), path.join(cwd, 'gone'));
 	await runCli(['check'], { cwd: exported });
+});
+
+test('shared Markdown survives import and standalone export without the checkout', async (t) => {
+	const dir = 'docs/framework/vue';
+	const ref = 'docs/framework/react/start.md';
+	const original = [
+		'---',
+		'title: Original',
+		'---',
+		'# React guide',
+		'',
+		'[Local](./local.md) [React only](./other.md?mode=all#usage) [Demo](./examples/basic)',
+		'',
+		"[//]: # 'Demo'",
+		'',
+		'Parent example',
+		'',
+		"[//]: # 'Demo'"
+	].join('\n');
+	const variant = [
+		'---',
+		'title: Vue guide',
+		'ref: ' + ref,
+		'replace: { React: Vue }',
+		'---',
+		"[//]: # 'Demo'",
+		'',
+		'[Custom](./local.md#custom)',
+		'',
+		"[//]: # 'Demo'"
+	].join('\n');
+	const local = '# Local\n\n## Custom';
+	const { cwd, run, inspect } = await importFixture(t, {
+		'copy/start.md': variant,
+		'copy/local.md': local,
+		['repo/' + dir + '/start.md']: variant,
+		['repo/' + dir + '/local.md']: local,
+		['repo/' + ref]: original,
+		'repo/docs/framework/react/private.md': 'This sibling should never be copied',
+		'repo/docs/framework/react/other.md': '# Other\n\n## Usage',
+		'repo/examples/react/basic/run.js': 'private source',
+		'repo/.git/config': '[remote "origin"]\nurl = https://github.com/acme/manual.git'
+	});
+	const args = ['copy', '--repository', 'repo', '--repository-path', dir];
+	const expected = [
+		'https://github.com/acme/manual/blob/HEAD/docs/framework/react/other.md?mode=all#usage',
+		'https://github.com/acme/manual/tree/HEAD/examples/react/basic'
+	];
+	for (const plan of [await inspect(...args), await inspect('repo/' + dir)]) {
+		assert.deepEqual(plan.errors, []);
+		assert.deepEqual(plan.warnings, []);
+		assert.deepEqual(plan.config.linkRepairs.map((item) => item.to).sort(), expected);
+		assert.deepEqual(Object.keys(plan.config.sharedMarkdown), [ref]);
+		assert.match(plan.config.sharedMarkdown[ref].markdown, /React guide/);
+		assert.doesNotMatch(
+			JSON.stringify(plan.config),
+			/private source|should never be copied|title: Original/
+		);
+	}
+	const missing = await inspect('copy');
+	assert.equal(missing.config.sharedMarkdown, undefined);
+	assert.ok(missing.contentIssues.some((i) => i.kind === 'shared-markdown' && i.target === ref));
+	assert.match(missing.notes.join(' '), /--repository/);
+	await run('export', ...args, '--out-dir', 'portable');
+	await run('import', ...args, '--write');
+	await fs.rename(path.join(cwd, 'repo'), path.join(cwd, 'gone'));
+	await run('check');
+	await runCli(['check'], { cwd: path.join(cwd, 'portable') });
+	assert.equal(await fs.readFile(path.join(cwd, 'copy/start.md'), 'utf8'), variant);
+	assert.equal(
+		await fs.readFile(path.join(cwd, 'portable/static/content/start.md'), 'utf8'),
+		variant
+	);
+});
+
+test('shared Markdown validates inherited fragments and leaves local overrides for review', async (t) => {
+	const parent = 'docs/framework/react';
+	const dir = 'docs/framework/vue';
+	const variant =
+		'---\nref: ' +
+		parent +
+		'/source.md\n---\n' +
+		"[//]: # 'Example'\n\n[Changed](./demo.md)\n\n[//]: # 'Example'";
+	const { cwd, inspect } = await importFixture(t, {
+		['repo/' + dir + '/index.md']: variant,
+		['repo/' + dir + '/guide.md']: '# Guide',
+		['repo/' + parent + '/source.md']:
+			'# Base\n\n[Topic](./guide.md#topic)\n\n' +
+			"[//]: # 'Example'\n\n[Old](./demo.md)\n\n[//]: # 'Example'",
+		['repo/' + parent + '/guide.md']: '# Guide\n\n## Topic',
+		['repo/' + parent + '/demo.md']: '# Example',
+		'repo/.git/config': '[remote "origin"]\nurl = https://github.com/acme/manual.git'
+	});
+	const plan = await inspect('repo/' + dir);
+	assert.deepEqual(plan.config.linkRepairs, [
+		{
+			source: 'index.md',
+			kind: 'heading',
+			from: './guide.md#topic',
+			to: 'https://github.com/acme/manual/blob/HEAD/' + parent + '/guide.md#topic'
+		}
+	]);
+	assert.deepEqual(plan.errors, ['index.md: link target not found: ./demo.md']);
+	await fs.writeFile(path.join(cwd, 'repo', parent, 'guide.md'), '# Removed');
+	const updated = await inspect('repo/' + dir);
+	assert.equal(updated.config.linkRepairs, undefined);
+	assert.equal(updated.errors.length, 2);
 });
 
 test('framework example repairs survive a detached import and export without copying source code', async (t) => {

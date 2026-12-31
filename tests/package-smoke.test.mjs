@@ -383,6 +383,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 				'upstream/docs/reference.md': '# Reference',
 				'upstream/docs/guide.md': '# Upstream',
 				'upstream/docs/framework/react/start.md': '# Start\n\n[Try](./examples/basic)',
+				'upstream/docs/framework/react/shared.md': '# Shared React\n\nOriginal text',
 				'upstream/examples/react/basic/run.js': 'privateReactExample',
 				'upstream/examples/vue/basic/run.js': 'privateVueExample',
 				'upstream/commands/docs/explore.md': '# Explore\n\n## Usage\n\nSeparate manual body',
@@ -395,6 +396,8 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 				'copy/index.md': home,
 				'copy/reference.md': '# Reference',
 				'copy/framework/react/start.md': '# Start\n\n[Try](./examples/basic)',
+				'copy/framework/vue/guide.md':
+					'---\ntitle: Vue guide\nref: docs/framework/react/shared.md\nreplace: { React: Vue }\n---\n',
 				'copy/guide.md': '# Local edits'
 			};
 			for (const [file, text] of Object.entries(files)) {
@@ -434,6 +437,13 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 					await waitFor(route, 'data-ms-unresolved="link"');
 					await fs.rename(folder + '-old', folder);
 					await waitFor(route, example);
+					const guide = '/content/framework/vue/guide';
+					await waitFor(guide, 'Shared Vue');
+					await fs.writeFile(
+						path.join(upstream, 'docs/framework/react/shared.md'),
+						'# Updated React\n\nRevised text'
+					);
+					await waitFor(guide, 'Updated Vue');
 					await fs.writeFile(
 						path.join(upstream, 'examples/demo.js'),
 						'console.log("secondExample")'
@@ -462,6 +472,9 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			assert.match(built, /src="\/manual\/content\/chart.png"/);
 			assert.ok(!built.includes(cwd));
 			assert.match(await read('content/guide.html'), /New paragraph/);
+			const guide = await read('content/framework/vue/guide.html');
+			assert.match(guide, /Updated Vue/);
+			assert.doesNotMatch(guide, /Original text|Updated React/);
 			const article = await read('content/framework/react/start.html');
 			assert.ok(article.includes(example));
 			assert.doesNotMatch(article, /privateReactExample|privateVueExample|examples\/vue/);
