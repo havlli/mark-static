@@ -137,8 +137,8 @@ export function localRepairs(content, detected, compiled, notes, watchFile) {
 	if (repositoryRoot && config.site?.repositoryPath) {
 		const exact = new Map();
 		for (const [file, references] of Map.groupBy(compiled.missing, (item) => item.file)) {
-			// Paths above the Markdown root and project documents need an
-			// exact article and URL. Never share them with other spellings.
+			// Checkout links can depend on the originating guide. Keep each
+			// repair scoped to its exact article and URL.
 			if (references.some((item) => item.checkout || item.sibling)) {
 				for (const { source, url, checkout } of references) {
 					if (!checkout) continue;
@@ -213,11 +213,14 @@ export function resolveWithRepairs(options, content, resolve, titles) {
 		const { hooks, evidence } = collectReferences();
 		const diagnostics = [];
 		const assets = options.sourceAssets && new Map();
+		const effective = { ...config, ...settings };
+		if (config.linkRepairs && settings.linkRepairs)
+			effective.linkRepairs = [...config.linkRepairs, ...settings.linkRepairs];
 		const result = resolve({
 			...options,
 			siblings,
 			...hooks,
-			config: { ...config, ...settings },
+			config: effective,
 			sourceAssets: assets,
 			onDiagnostic: options.onDiagnostic && ((issue) => diagnostics.push(issue))
 		});

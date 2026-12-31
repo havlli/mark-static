@@ -799,6 +799,147 @@ test('sibling discovery rejects unsafe paths, drafts, nested checkouts and compe
 	assert.equal(result.assets.size, 0);
 });
 
+test('framework examples follow the linking guide and refresh when local destinations change', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Guides',
+		'framework/react/guides/start.md': '# Start\n\n[Try](../examples/simple/?mode=a#usage)',
+		'framework/vue/start.md': '# Start\n\n[Try](./examples/simple)',
+		'../examples/react/simple/index.js': 'private',
+		'../examples/vue/simple/index.js': 'private'
+	});
+	const site = { repositoryPath: 'docs', repositoryUrl: 'https://github.com/acme/manual' };
+	const watched = new Set();
+	const compile = createDocsCompiler({
+		...options,
+		preview: true,
+		config: { site },
+		autoRepair: { projectRoot: options.rootDir, repositoryRoot: options.rootDir },
+		watchImage: (file) => watched.add(file)
+	});
+	const first = await compile();
+	const url = site.repositoryUrl + '/tree/HEAD/examples/';
+	assert.deepEqual(first.errors, []);
+	assert.deepEqual(first.repairs.linkRepairs, [
+		{
+			source: 'framework/react/guides/start.md',
+			kind: 'link',
+			from: '../examples/simple/?mode=a#usage',
+			to: url + 'react/simple?mode=a#usage'
+		},
+		{
+			source: 'framework/vue/start.md',
+			kind: 'link',
+			from: './examples/simple',
+			to: url + 'vue/simple'
+		}
+	]);
+	assert.equal(first.assets.size, 0);
+	assert.equal(first.companionFiles.size, 0);
+	const target = path.join(options.rootDir, 'examples/vue/simple');
+	assert.ok(watched.has(target));
+	await fs.rename(target, target + '-old');
+	const missing = await compile([target]);
+	assert.equal(missing.errors.length, 1);
+	assert.match(missing.errors[0], /framework\/vue\/start.md/);
+	await fs.rename(target + '-old', target);
+	const local = path.join(options.rootDir, 'docs/framework/react/examples/simple.md');
+	await fs.mkdir(path.dirname(local));
+	await fs.writeFile(local, '# Simple\n\n## Usage');
+	const restored = await compile([target, path.dirname(local), local]);
+	assert.deepEqual(restored.errors, []);
+	assert.deepEqual(restored.repairs.linkRepairs, first.repairs.linkRepairs.slice(1));
+	assert.match(
+		restored.html.get('/content/framework/react/guides/start'),
+		/href="\/manual\/content\/framework\/react\/examples\/simple\?mode=a#usage"/
+	);
+});
+
+test('framework examples keep local pages and explicit destinations ahead of automatic links', async (t) => {
+	const source = 'framework/react/start.md';
+	const options = await fixture(t, {
+		[source]: '# Start\n\n[Local](examples/local) [Chosen](examples/chosen) [Auto](examples/auto)',
+		'framework/react/examples/local.md': '# Local',
+		'../examples/react/local/app.js': 'private',
+		'../examples/react/chosen/app.js': 'private',
+		'../examples/react/auto/app.js': 'private'
+	});
+	const site = { repositoryPath: 'docs', repositoryUrl: 'https://github.com/acme/manual' };
+	const link = { source, kind: 'link', from: 'examples/chosen', to: 'https://example.org/demo' };
+	const result = await compileDocs({
+		...options,
+		config: { site, linkRepairs: [link] },
+		autoRepair: { projectRoot: options.rootDir, repositoryRoot: options.rootDir }
+	});
+	assert.deepEqual(result.errors, []);
+	assert.deepEqual(
+		result.repairs.linkRepairs.map((repair) => repair.from),
+		['examples/auto']
+	);
+	const html = result.html.get('/content/framework/react/start');
+	assert.match(html, /href="\/manual\/content\/framework\/react\/examples\/local"/);
+	assert.match(html, /href="https:\/\/example.org\/demo"/);
+	assert.match(html, /tree\/HEAD\/examples\/react\/auto/);
+});
+
+test('framework examples require a literal, unambiguous directory in the same checkout', async (t) => {
+	const rejected = [
+		'./examples/missing',
+		'./examples/wrong-case',
+		'./examples/empty',
+		'./examples/nested',
+		'./examples/linked',
+		'./examples/file',
+		'./examples/shared',
+		'./examples/hidden',
+		'./examples/skipped',
+		'./examples/.private',
+		'./examples/node_modules',
+		'./examples/sub/../simple',
+		'./examples%2Fsimple',
+		'./examples/%2e%2e/examples/simple',
+		'./examples/simple/page',
+		'./examples/simple.js',
+		'./other/simple',
+		'../vue/examples/simple',
+		'/examples/simple'
+	];
+	const options = await fixture(t, {
+		'frameworks/react/start.md':
+			'# Start\n\n' + rejected.map((url) => '[Try](' + url + ')').join(' '),
+		'frameworks/react/examples/hidden.md': '---\ndraft: true\n---\n# Hidden',
+		'frameworks/react/examples/skipped.mdx': '# Skipped',
+		'other/react/start.md': '# Other\n\n[Try](./examples/simple)',
+		'../examples/react/hidden/index.js': 'hidden',
+		'../examples/react/skipped/index.js': 'skipped',
+		'../examples/react/simple/page/index.js': 'nested',
+		'../examples/react/simple.js/index.js': 'extension',
+		'../examples/react/.private/index.js': 'private',
+		'../examples/react/node_modules/index.js': 'dependency',
+		'../examples/react/nested/.git': 'gitdir: ../other',
+		'../examples/react/nested/index.js': 'nested',
+		'../examples/react/file': 'file',
+		'../examples/react/Wrong-Case/index.js': 'case',
+		'../examples/react/shared/index.js': 'framework',
+		'../examples/shared/index.js': 'generic',
+		'../examples/vue/simple/index.js': 'vue',
+		'../examples/vue/missing/index.js': 'vue'
+	});
+	const root = options.rootDir;
+	await fs.mkdir(path.join(root, 'examples/react/empty'));
+	await fs.symlink(
+		path.join(root, 'examples/vue/simple'),
+		path.join(root, 'examples/react/linked'),
+		'junction'
+	);
+	const result = await compileDocs({
+		...options,
+		config: { site: { repositoryPath: 'docs', repositoryUrl: 'https://github.com/acme/manual' } },
+		autoRepair: { projectRoot: root, repositoryRoot: root }
+	});
+	assert.deepEqual(result.repairs, {});
+	assert.equal(result.errors.length, rejected.length + 1, result.errors.join('\n'));
+});
+
 test('automatic repairs use an indexed demo only while directory links agree', async (t) => {
 	const options = await fixture(t, {
 		'index.md': '# Manual\n\n[Try](./demo/) [Clear](/demo/?text=)',

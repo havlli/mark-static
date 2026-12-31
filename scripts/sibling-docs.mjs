@@ -54,6 +54,34 @@ export function siblingDocuments({ projectRoot, source, repositoryRoot }, watchF
 		}
 	}
 
+	// A framework guide can mount examples from examples/<framework>/<name>.
+	// Both the article and the resolved link must belong to the same guide,
+	// whether the user selected that guide or the whole documentation tree.
+	function frameworkExample(article, file) {
+		if (repositoryRoot !== projectRoot || !isPublicPath(file)) return;
+		const local = path.posix.join(directory, file);
+		const match = /^((?:[^/]+\/)*frameworks?\/([\w-]+))\/examples\/([\w-]+)$/.exec(local);
+		if (!match) return;
+		const [, guide, framework, name] = match;
+		if (!path.posix.join(directory, article).startsWith(guide + '/')) return;
+		const target = 'examples/' + framework + '/' + name;
+		try {
+			// A detached copy may omit a local page, draft or directory. Never
+			// substitute a framework example for it or for a shared example.
+			if (!entry(guide)?.isDirectory()) return;
+			for (const other of [local, local + '.md', local + '.mdx', 'examples/' + name]) {
+				if (entry(other) !== undefined) return;
+				watchFile?.(path.join(projectRoot, other));
+			}
+			const folder = entry(target);
+			if (folder === undefined || folder?.isDirectory())
+				watchFile?.(path.join(projectRoot, target));
+			if (folder?.isDirectory() && listing(path.join(projectRoot, target)).size) return target;
+		} catch {
+			// An unreadable checkout is not evidence for a repair.
+		}
+	}
+
 	function candidates(name, folder) {
 		if (markdown.test(name)) return folder ? [] : [name];
 		const html = /\.html$/i.test(name);
@@ -129,5 +157,5 @@ export function siblingDocuments({ projectRoot, source, repositoryRoot }, watchF
 		}
 		return result;
 	}
-	return { directory, lookup, conflicts };
+	return { directory, lookup, conflicts, frameworkExample };
 }

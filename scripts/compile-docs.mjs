@@ -647,8 +647,8 @@ function repositoryLink(repository, file, suffix) {
 
 // Only offer a destination to the repair pass. It must still verify the
 // target in the checkout before saving a source-specific link.
-function checkoutLink(context, { absolute, file, raw, suffix }) {
-	const { repository, repositoryPath, contentRoot } = context;
+function checkoutLink(context, source, { absolute, file, raw, suffix }) {
+	const { repository, repositoryPath, contentRoot, siblings } = context;
 	if (!repository || !repositoryPath || /[\\\p{Cc}\p{Bidi_Control}]/u.test(suffix)) return;
 	// Included project documents can reference another root file, e.g.
 	// CONTRIBUTING.md linking to /CHANGELOG.md. Never expose a local draft.
@@ -656,13 +656,34 @@ function checkoutLink(context, { absolute, file, raw, suffix }) {
 		if (raw !== '/' + file || !projectDocument(file) || !absent(contentRoot, file)) return;
 		return { target: file, directory: false, href: repositoryLink(repository, file, suffix) };
 	}
-	if (!file.startsWith('../')) return;
-	const directory = raw.endsWith('/');
-	if (!directory && !/\.(?:html?|py|rs|go|sh)$/i.test(file)) return;
-	if (!raw.startsWith('../') || !referenceTail(raw.replace(/\/$/, ''))) return;
-	const target = path.posix.join(repositoryPath, file);
-	if (!isPublicPath(target) || target === repositoryPath || target.startsWith(repositoryPath + '/'))
-		return;
+	const tail = referenceTail(raw.replace(/\/$/, ''));
+	if (!tail) return;
+	let directory = raw.endsWith('/');
+	let target;
+	if (file.startsWith('../')) {
+		if (!directory && !/\.(?:html?|py|rs|go|sh)$/i.test(file)) return;
+		if (!raw.startsWith('../')) return;
+		target = path.posix.join(repositoryPath, file);
+		if (
+			!isPublicPath(target) ||
+			target === repositoryPath ||
+			target.startsWith(repositoryPath + '/')
+		)
+			return;
+	} else {
+		if (
+			siblings?.directory !== repositoryPath ||
+			!/^examples\/[\w-]+$/.test(tail) ||
+			context.foldedPaths.get(file.toLowerCase()) === null ||
+			!absent(contentRoot, file) ||
+			!absent(contentRoot, file + '.md') ||
+			!absent(contentRoot, file + '.mdx')
+		)
+			return;
+		target = siblings.frameworkExample(source, file);
+		if (!target) return;
+		directory = true;
+	}
 	return {
 		target,
 		directory,
@@ -894,7 +915,7 @@ function resolveLocalResource(
 			if (kind === 'link' && canRepair) {
 				if (sibling && context.repository)
 					checkout = { target: sibling, href: repositoryLink(context.repository, sibling, suffix) };
-				else if (sibling === undefined) checkout = checkoutLink(context, resource);
+				else if (sibling === undefined) checkout = checkoutLink(context, source, resource);
 			}
 			if (sibling !== undefined || checkout || canInfer(context, resource, heading)) {
 				const prefixMatches = missingPath && [];
