@@ -575,6 +575,23 @@ function headingAliases(elements, anchors, headings, allowAlias, literalTitles) 
 	return aliases;
 }
 
+export function resolveFragment({ anchors, headings, aliases }, hash) {
+	if (anchors.has(hash)) return hash;
+	// Tables of contents may slugify the original heading text differently.
+	// Never guess between two possible destinations.
+	const folded = hash.toLowerCase();
+	const matches = [...anchors].filter((id) => id.toLowerCase() === folded);
+	if (matches.length === 1) return matches[0];
+	if (matches.length > 1) return;
+	if (aliases.has(folded)) return aliases.get(folded);
+	const normalized = slug(hash).replace(/-+/g, '-');
+	if (!normalized) return;
+	const candidates = headings.filter(
+		({ id }) => anchors.has(id) && id.replace(/-+/g, '-') === normalized
+	);
+	if (candidates.length === 1) return candidates[0].id;
+}
+
 // Inspect the sanitized article before adding preview markers or aliases. Code
 // and images are content, but examples and attributes are not template calls.
 function inspectArticle(document, escapedApis, escapedSnippets) {

@@ -844,7 +844,8 @@ test('MyST empty links use published document, section and label titles in HTML 
 		'# Manual',
 		'Read [](install.md "Open it"). See [](guide/setup), [](guide:config) or [](#guide:config).',
 		'[Custom *label*](guide:config) and [][setup].',
-		'Go to [](install.md#tools), <project:install.md#tools> and [](#local).',
+		'Go to [](install.md#TOOLS), <project:install.md#tools> and [](#local).',
+		'From the root [](/install.md).',
 		'## Local heading {#local}',
 		'[setup]: guide:config'
 	].join('\n\n');
@@ -878,6 +879,10 @@ test('MyST empty links use published document, section and label titles in HTML 
 	assert.equal(html.match(/href="\/manual\/content\/how-to#tools">Tools and tips<\/a>/g).length, 2);
 	assert.match(html, /href="#local">Local heading<\/a>/);
 	assert.match(first.html.get('/content/how-to'), /href="#guide:config">Configure A &amp; B/);
+	assert.match(
+		first.html.get('/content/fr'),
+		/From the root <a href="\/manual\/content\/fr\/how-to">Installer/
+	);
 	assert.match(
 		first.html.get('/content/fr'),
 		/href="\/manual\/content\/fr\/how-to#guide:config">Configurer A/

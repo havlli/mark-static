@@ -1,13 +1,14 @@
 import path from 'node:path';
 import { labelKey } from '../src/lib/markdown/myst.js';
+import { resolveFragment } from '../src/lib/markdown/render-content.js';
 import { orderChapters } from './summary.mjs';
 
 // Read the first pass, before captions are substituted. A heading can
 // itself contain a reference to this heading, including across live edits.
 function section(document, hash) {
 	const { route, prepared } = document;
-	const { anchors, aliases, mystTargets, mystHeadings = prepared.headings } = prepared;
-	const id = anchors.has(hash) ? hash : aliases.get(hash.toLowerCase());
+	const { mystTargets, mystHeadings = prepared.headings } = prepared;
+	const id = resolveFragment(prepared, hash);
 	if (!id) return;
 	if (!document.captions) {
 		document.captions = new Map(mystHeadings.map(({ id, title }) => [id, title]));
@@ -65,7 +66,7 @@ export function mystIndex(candidates, root) {
 		if (document) return hash ? section(document, hash) : document;
 		if (document === undefined && !hash && !/^[./]/.test(file)) return labels.get(labelKey(file));
 	}
-	return { labels, resolve };
+	return { labels, resolve, lookup };
 }
 
 // Sphinx uses hidden toctrees to define the sidebar even when no list
@@ -99,11 +100,8 @@ export function mystNavigation(navigation, context, index) {
 
 export function mystTitles(index, source, resources) {
 	const titles = new Map();
-	for (const { myst, implicit, url } of resources) {
-		if (implicit) {
-			const title = index.resolve(source, { role: 'link', target: url })?.title;
-			if (title) titles.set('link:' + url, title);
-		}
+	for (const resource of resources) {
+		const myst = resource.implicit ? { role: 'link', target: resource.url } : resource.myst;
 		if (!myst || myst.caption) continue;
 		const title = index.resolve(source, myst)?.title;
 		if (title) titles.set(myst.role + ':' + myst.target, title);

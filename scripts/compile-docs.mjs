@@ -2,8 +2,11 @@ import { isUtf8 } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { URL } from 'node:url';
-import { slug } from 'github-slugger';
-import { isExternalUrl, prepareMarkdown } from '../src/lib/markdown/render-content.js';
+import {
+	isExternalUrl,
+	prepareMarkdown,
+	resolveFragment
+} from '../src/lib/markdown/render-content.js';
 import { messagesFor } from '../src/lib/messages.js';
 import { websiteAsset } from '../src/lib/review-website.js';
 import { createContentManifest, isLandingFile, stripOrderPrefix } from './generate-content.mjs';
@@ -525,23 +528,6 @@ function repositoryPage(context, { raw, file, asset, absolute }) {
 	return sources.get(local) ?? cleanPage(context, local, local, true);
 }
 
-function resolveFragment({ anchors, headings, aliases }, hash) {
-	if (anchors.has(hash)) return hash;
-	// Tables of contents may slugify the original heading text differently.
-	// Never guess between two possible destinations.
-	const folded = hash.toLowerCase();
-	const matches = [...anchors].filter((id) => id.toLowerCase() === folded);
-	if (matches.length === 1) return matches[0];
-	if (matches.length > 1) return;
-	if (aliases.has(folded)) return aliases.get(folded);
-	const normalized = slug(hash).replace(/-+/g, '-');
-	if (!normalized) return;
-	const candidates = headings.filter(
-		({ id }) => anchors.has(id) && id.replace(/-+/g, '-') === normalized
-	);
-	if (candidates.length === 1) return candidates[0].id;
-}
-
 // API reference definitions often outlive the parameter list in a heading.
 // Require both the reference label and the old fragment to identify the symbol.
 function matchesApiHeading(title, label, hash) {
@@ -937,7 +923,7 @@ function resolveResource(context, page, resource, nearby) {
 function resolveLocalResource(
 	context,
 	page,
-	{ url, key, label, shortcode, repositoryImage: fromRepository },
+	{ url, key, label, shortcode, implicit, repositoryImage: fromRepository },
 	nearby
 ) {
 	const { basePath, sources, routes, contentRoot, staticRoot } = context;
@@ -1090,6 +1076,12 @@ function resolveLocalResource(
 
 	let target;
 	if (key === 'href') {
+		// Rooted MyST document names are relative to the edition whose
+		// title we displayed. Leave ordinary site URLs and assets alone.
+		if (implicit && absolute && page.edition) {
+			const doc = context.mystEditions.get(page.edition).lookup(source, pathname);
+			if (doc) return pageLink(routes.get(doc.route));
+		}
 		target = raw ? sources.get(file) : page;
 		// A site-relative legacy URL may have the same spelling as a source
 		// folder. Keep explicit relative paths to existing sources intact.
