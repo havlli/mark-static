@@ -15,7 +15,8 @@
 			"9a37f02a1bb03352bc73",
 			"641bd06156738fa43688",
 			"357580edf8cdb0166cbc",
-			"681b7386c4e8445dad62"
+			"681b7386c4e8445dad62",
+			"1b2b839fe91df93736c8"
 		],
 		"scripts/generate-content.mjs": [
 			"5b431ca131ac4cb7acf1",
@@ -147,7 +148,12 @@
 	},
 	"optionalFiles": {
 		"src/lib/theme/custom.css": ["e3b0c44298fc1c149afb"],
-		"scripts/automatic-repairs.mjs": ["aa7eb8c349cf81ea52b7", "e6f2ac80c5689a5de26d"],
+		"scripts/automatic-repairs.mjs": [
+			"aa7eb8c349cf81ea52b7",
+			"e6f2ac80c5689a5de26d",
+			"cbfcfc6f2293d05f1c37"
+		],
+		"scripts/sibling-docs.mjs": ["dee13298bc70eb548f84"],
 		"scripts/url-prefixes.mjs": ["318d7672bd96835830c2"],
 		"scripts/plugins.mjs": ["0d56b85b20f281aac57e"],
 		"src/routes/+page.server.js": ["55a7bf3d179ef411b7d7"],
