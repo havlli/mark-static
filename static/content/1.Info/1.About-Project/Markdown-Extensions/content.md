@@ -455,6 +455,48 @@ Put a label such as `(guide/includes)=` on its own line above a heading or parag
 
 For `{doc}`, omit the file extension or use the exact Markdown filename. A path beginning with `/` starts at the current language and version. Links follow the final page URL even when the slug or site base changes. The compiler can also read Sphinx's `` :doc:`intro` `` and `` :ref:`guide/includes` `` forms.
 
+### Automatic link text and list tables
+
+Leave the brackets empty to use the destination's title. For example, `[](guide/includes)` displays [](guide/includes). A label can also contain a colon, as in `(guide:steps)=`. A heading on the current page takes priority for `[](#heading-ids)`. You can link to a heading on another page with `[](install.md#tools)` or `<project:install.md#tools>`.
+
+The link text updates in preview and search when the title changes. Write `[your own caption](guide/includes)` to keep the wording fixed. For a file without a title, such as a download, an empty link shows its destination.
+
+Use a two-level bullet list for a `{list-table}`. Each outer bullet starts a row and each inner bullet starts a cell. In this example, `[](guide:topics)` links to [](guide:topics) using the table caption.
+
+```{list-table} Documentation tasks
+:name: guide:topics
+:header-rows: 1
+:stub-columns: 1
+
+* - Task
+  - Read
+* - Start a project
+  - [](../Create-a-Site/content.md)
+* - Reuse a file
+  - [](guide/includes)
+* - Keep a bookmark stable
+  - [](#heading-ids)
+```
+
+````md
+```{list-table} Documentation tasks
+:name: guide:topics
+:header-rows: 1
+:stub-columns: 1
+
+* - Task
+  - Read
+* - Start a project
+  - [](../Create-a-Site/content.md)
+* - Reuse a file
+  - [](guide/includes)
+* - Keep a bookmark stable
+  - [](#heading-ids)
+```
+````
+
+`:header-rows:` sets the number of column header rows and `:stub-columns:` marks row headings. Both default to zero. Use `:widths: 1 2` for relative column widths, `:width: 100%` for the table width, or `:align: center` for placement. Indent extra paragraphs, nested lists and fenced examples under the cell text. Keep the same number of cells in every row. If a row is incomplete, the whole directive stays visible as code and the compiler reports it for review.
+
 ### Chapters and local outlines
 
 Put a `{toctree}` on the homepage. Its local entries and their nested trees order the sidebar, breadcrumbs and article navigation. A `SUMMARY.md` or existing navigation configuration takes priority. Use `:hidden:` to keep the entries in navigation without displaying a second list in the article. Visible lists show direct entries. Use `{contents}` for links to headings in the current article.
