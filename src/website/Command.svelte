@@ -73,6 +73,7 @@
 	code {
 		font: inherit;
 		white-space: pre-wrap;
+		overflow-wrap: anywhere;
 		user-select: all;
 	}
 	button {

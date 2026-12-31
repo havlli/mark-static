@@ -9,6 +9,7 @@ import { siblingDocuments } from './sibling-docs.mjs';
 import { collectReferences, localRepairs } from './automatic-repairs.mjs';
 import { suggestExternalLinks } from './external-link-suggestions.mjs';
 import { planGeneratedDocs } from './generated-docs.mjs';
+import { omittedPages, planMigration, printMigration, readSitemap } from './migration-report.mjs';
 import { count, guideLinks, line, printLinkReport, replayFlags } from './guide-links.mjs';
 import { individualLinks, sourceAnchors } from './link-suggestions.mjs';
 import { repairHeadings } from './heading-repairs.mjs';
@@ -62,16 +63,65 @@ function reviewedLinksById(links, ids) {
 async function validateImport(options) {
 	const { evidence, hooks } = collectReferences(options.onPage);
 	const diagnostics = [];
-	const compiled = await compileDocs({
-		...options,
-		...hooks,
-		onDiagnostic: (diagnostic) => diagnostics.push(diagnostic)
-	});
+	const cache = { documents: new Map(), directories: new Map(), rendered: new Map() };
+	const compiled = await compileDocs(
+		{
+			...options,
+			...hooks,
+			onDiagnostic: (diagnostic) => diagnostics.push(diagnostic)
+		},
+		cache
+	);
 	return {
 		...compiled,
 		...evidence,
+		omittedPages: compiled.manifest.singleFile
+			? []
+			: omittedPages(options.contentDir, cache, evidence.pages),
 		diagnostics,
 		prefixes: suggestUrlPrefixes(evidence.missing, options.siblings?.conflicts)
+	};
+}
+
+// A single file may sit beside an entire checkout. Keep the same scope as
+// check and build, without inferring any folder, repository or repair rules.
+async function planSingleFile(root, content, values) {
+	for (const [option, value] of Object.entries(values)) {
+		if (['write', 'dry-run', 'json'].includes(option) || (Array.isArray(value) && !value.length))
+			continue;
+		throw new Error('Use a Markdown directory with --' + option + '.');
+	}
+	const config = { content: { dir: relativeDir(root, content) } };
+	const options = {
+		rootDir: root,
+		contentDir: content,
+		config: { ...config, singleFile: true },
+		includeDrafts: false,
+		staticRoot: path.resolve(import.meta.dirname, '../static')
+	};
+	const compiled = await validateImport(options);
+	const anchors = sourceAnchors(compiled);
+	const migration = await planMigration(options, compiled, new Map());
+	return {
+		config,
+		frameworks: [],
+		pages: compiled.manifest.pages.length,
+		migration: migration.report(compiled),
+		mdxFiles: 0,
+		apiRepairs: [],
+		generatedRepairs: [],
+		headingRepairs: [],
+		imageRepairs: [],
+		contentIssues: compiled.contentIssues,
+		externalLinkSuggestions: [],
+		unresolvedLinks: individualLinks(path.dirname(content), compiled, anchors),
+		linkRepairGroups: [],
+		repairSuggestions: [],
+		appliedRepairs: [],
+		issueGroups: groupIssues(compiled.diagnostics, anchors),
+		notes: [],
+		errors: compiled.errors,
+		warnings: compiled.warnings
 	};
 }
 
@@ -85,6 +135,8 @@ export async function planImport(
 	repository,
 	reviewApi = apiReview(),
 	{
+		sitemap,
+		acceptRedirects,
 		linkRepairs = [],
 		groupRepairs = [],
 		reviewIds = [],
@@ -193,6 +245,13 @@ export async function planImport(
 			delete config.redirects;
 			compiled = await validateImport(options);
 		}
+	}
+	// As with frontmatter redirects, recheck the selected paths before
+	// proposing any other repairs for links they may have resolved.
+	const migration = await planMigration(options, compiled, redirects, sitemap);
+	if (acceptRedirects && migration.proposals.length) {
+		config.redirects = { ...config.redirects, ...Object.fromEntries(migration.proposals) };
+		compiled = await validateImport(options);
 	}
 	const headingRepairs = repairHeadings(content, compiled);
 	if (headingRepairs.length) {
@@ -383,6 +442,7 @@ export async function planImport(
 		repositoryRecovery: recoveryReport(root, content, detected, compiled),
 		frameworks,
 		pages: manifest.pages.length,
+		migration: migration.report(compiled),
 		mdxFiles,
 		apiRepairs,
 		generatedRepairs,
@@ -525,10 +585,12 @@ function printIssues(plan) {
 	}
 	if (issueGroups.length > 8)
 		console.log('Use --json to see all ' + count(issueGroups.length, 'issue group') + '.');
-	if (errors.length)
+	if (errors.length) {
+		const input = plan.migration.singleFile ? 'file' : 'folder';
 		console.log(
-			'Pass the Markdown folder to mark-static preview to browse it with unresolved links. Use --no-config for unfamiliar projects.'
+			`Pass the Markdown ${input} to mark-static preview to browse it with unresolved links. Use --no-config for unfamiliar projects.`
 		);
+	}
 }
 
 function printRepairs(items, numbered) {
@@ -558,6 +620,7 @@ function printReport(plan, source, guide, interactive, reviewFile = false) {
 		line(`Found ${count(plan.pages, 'documentation page')} in ${plan.config.content.dir}.`)
 	);
 	if (plan.frameworks.length) console.log('Detected ' + plan.frameworks.join(', ') + '.');
+	printMigration(plan.migration);
 	if (plan.config.sharedMarkdown)
 		console.log(
 			'Recovered ' +
@@ -647,7 +710,7 @@ function printReport(plan, source, guide, interactive, reviewFile = false) {
 		)
 	)
 		console.log('Check unverified external URLs before publishing.');
-	if (plan.unresolvedLinks.length && !interactive) {
+	if (plan.unresolvedLinks.length && !interactive && !plan.migration.singleFile) {
 		if (guide) {
 			printLinkReport(plan);
 		} else
@@ -728,13 +791,15 @@ export async function importDocs(args) {
 			'repair-link': { type: 'string', multiple: true, default: [] },
 			'repair-group': { type: 'string', multiple: true, default: [] },
 			'generated-docs': { type: 'string' },
+			sitemap: { type: 'string' },
+			'accept-redirects': { type: 'boolean' },
 			...repositoryFlags,
 			'accept-external-links': { type: 'boolean' },
 			'verify-api': { type: 'string' },
 			'static-mdx': { type: 'boolean' }
 		}
 	});
-	if (positionals.length > 1) throw new Error('Expected one Markdown directory.');
+	if (positionals.length > 1) throw new Error('Expected one Markdown file or directory.');
 	if (values.write && values['dry-run']) throw new Error('Choose --write or --dry-run.');
 	const root = process.cwd();
 	const reviewApi = apiReview(values['verify-api']);
@@ -748,23 +813,30 @@ export async function importDocs(args) {
 	const reviewIds = selection?.repairs ?? [];
 	const recovery = selection?.recovery && reviewRecovery(selection.recovery);
 	if (selection?.recovery?.some((id) => id.startsWith('mdx-'))) values['static-mdx'] = true;
-	const { content, repository } = await resolveRepositoryContent(root, positionals[0], values);
+	const { content, repository, singleFile } = await resolveRepositoryContent(
+		root,
+		positionals[0],
+		values
+	);
+	const sitemap = readSitemap(values.sitemap);
 	const mirror =
 		values['generated-docs'] === undefined
 			? undefined
 			: await resolveContent(path.resolve(values['generated-docs']));
 	const buildPlan = (ids, repairs = {}) =>
-		planImport(
-			root,
-			content,
-			values['static-mdx'],
-			values['accept-external-links'],
-			mirror,
-			ids,
-			repository,
-			reviewApi,
-			repairs
-		);
+		singleFile
+			? planSingleFile(root, content, values)
+			: planImport(
+					root,
+					content,
+					values['static-mdx'],
+					values['accept-external-links'],
+					mirror,
+					ids,
+					repository,
+					reviewApi,
+					{ ...repairs, sitemap, acceptRedirects: values['accept-redirects'] }
+				);
 	const ids = values['accept-repair'];
 	const commonJS = commonJSConfig(root);
 	const interactive =

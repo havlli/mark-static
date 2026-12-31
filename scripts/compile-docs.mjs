@@ -359,6 +359,22 @@ function siblingImage(context, source, url, { raw, file }) {
 function resolveAsset(context, source, url, key, resource) {
 	const { contentRoot, staticRoot, imageRoot } = context;
 	const { asset, file, absolute } = resource;
+	// A single page can sit at a repository root. Only stage images named
+	// literally by this page, never downloads or inferred sibling paths.
+	if (context.singleFile) {
+		const name = resource.pathname.replace(/^(?:\/|(?:\.\/)+)/, '');
+		if (!imageExtension.test(name) || !isPublicPath(name)) return;
+		const [first, ...rest] = name.split('/');
+		let entry = publicEntry(contentRoot, first);
+		if (rest.length)
+			entry = entry?.isDirectory()
+				? publicEntry(path.join(contentRoot, first), rest.join('/'), { stayInCheckout: true })
+				: undefined;
+		const target = path.join(contentRoot, name);
+		if (entry?.isFile() || absent(contentRoot, name)) context.watchImage?.(target);
+		if (entry?.isFile()) return { output: name, file: target };
+		return;
+	}
 	// Stage all references to the same local image or download under its
 	// actual name. Do not broaden the lookup to static or repository roots.
 	if (websiteAsset(asset)) {
@@ -1519,7 +1535,7 @@ export async function compileDocs(options, cache = createCache()) {
 		stats
 	});
 	cache.rendered = prepared;
-	const contentRoot = path.resolve(options.rootDir, options.contentDir);
+	const contentRoot = path.resolve(options.rootDir, manifest.contentDir);
 	const project = options.importProject || options.autoRepair;
 	if (project && !options.snippetsResolved) {
 		const configured = options.config?.includeRoots ?? {};
@@ -1672,6 +1688,7 @@ function resolvePages(
 		draftPaths,
 		basePath: options.basePath || '',
 		contentRoot,
+		singleFile: manifest.singleFile,
 		imageRoot: resolveImageRoot(contentRoot, options.config?.imageRoot),
 		siblingAssets: resolveDirectory(contentRoot, options.config?.siblingAssets, 'siblingAssets'),
 		siblingImages: new Map(),

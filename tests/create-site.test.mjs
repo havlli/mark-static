@@ -119,7 +119,9 @@ test('prints help without scaffolding a project', async () => {
 	assert.match(stdout, /mark-static setup/);
 	assert.match(stdout, /mark-static eject/);
 	assert.match(stdout, /mark-static import/);
-	assert.match(stdout, /mark-static preview \[directory\]/);
+	assert.match(stdout, /mark-static preview \[directory\|file\.md\]/);
+	assert.match(stdout, /mark-static publish \[directory\|file\.md\]/);
+	assert.match(stdout, /mark-static sources/);
 	assert.match(stdout, /mark-static build .\/docs --review/);
 	assert.match(stdout, /mark-static preview --review/);
 	assert.match(stdout, /mark-static-review\.html/);
@@ -153,6 +155,8 @@ test('published package contains the scaffold CLI template payload', async () =>
 	assert.equal(files.has('scripts/create-site.mjs'), true);
 	assert.equal(files.has('scripts/deploy.mjs'), true);
 	assert.equal(files.has('scripts/import.mjs'), true);
+	assert.equal(files.has('scripts/remote-import.mjs'), true);
+	assert.equal(files.has('src/lib/import-source.js'), true);
 	assert.equal(files.has('scripts/review-recovery.mjs'), true);
 	assert.equal(files.has('src/lib/review-website.js'), true);
 	assert.equal(files.has('scripts/automatic-repairs.mjs'), true);

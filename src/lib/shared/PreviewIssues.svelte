@@ -59,6 +59,15 @@
 			</a>
 		</div>
 	{/if}
+	{#if import.meta.env.MARK_STATIC_LIVE_REVIEW && report.total}
+		<a
+			href={asset(reportFile)}
+			data-sveltekit-reload
+			class="mb-2 inline-block font-semibold underline underline-offset-2"
+		>
+			Review issues and suggested repairs
+		</a>
+	{/if}
 	{#if report.total}
 		<details class={import.meta.env.MARK_STATIC_REVIEW ? 'mt-2' : undefined}>
 			<summary class="cursor-pointer font-semibold">
@@ -115,8 +124,13 @@
 				{/if}
 			{/if}
 			<p class="mt-3">
-				Run <code>mark-static check</code> on this folder for the full list or
-				<code>mark-static import --guide</code> to review suggested repairs.
+				{#if import.meta.env.MARK_STATIC_SINGLE_FILE}
+					Only this page and its referenced images are included. Preview the containing folder to
+					include other articles, or edit the links in your Markdown.
+				{:else}
+					Run <code>npx mark-static check</code> on this folder for the full list or
+					<code>npx mark-static import --guide</code> to review suggested repairs.
+				{/if}
 			</p>
 		</details>
 	{/if}

@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.5.0 - 2026-12-31
+
+- Preview a single Markdown file, choose between detected manuals and see source counts. Bare preview now starts live before the first build and remembers the deployment path of a saved site. Live navigation picks up newly created menus.
+- Try Markdown files, folders, ZIPs or pasted text locally on the demo. Edit pasted text, choose pages and review missing links, headings and images before downloading a searchable HTML file or ZIP.
+- Export a production ZIP or confirm a direct Netlify deployment and check its public URL. The publishing guide now covers hosting documentation.
+- Paste a public GitHub or documentation URL on the homepage to get a command that imports the content and starts a local preview.
+- Inspect included and omitted pages, review old MkDocs and sitemap URLs and approve proposed redirects. Recognize original 0.4.23 standalone templates during migration.
+
 ## 0.4.23 - 2026-12-31
 
 - Fill in empty MyST links from document titles, section headings and named tables. Resolve qualified labels and `project:` references within each language and version, and refresh captions and search results during live preview.

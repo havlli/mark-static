@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs, promisify } from 'node:util';
+import { readBuild } from './run-site.mjs';
 
 const run = promisify(execFile);
 const packageRoot = path.resolve(import.meta.dirname, '..');
@@ -36,7 +37,7 @@ async function readFile(file) {
 }
 
 async function appChanges(root) {
-	// These fingerprints cover the npm 0.1.x through 0.4.22 standalone templates.
+	// These fingerprints cover the npm 0.1.x through 0.4.23 standalone templates.
 	// Current scaffolds can also be compared directly to the installed package.
 	const files = new Set(['vite.config.js', 'vite-plugin-generate-data.js', 'svelte.config.js']);
 	// All supported standalone templates include these application files.
@@ -169,10 +170,7 @@ async function restore(root, backup, originals, completed) {
 	const previous = await stat(oldBuild);
 	if (previous && !previous.isDirectory()) throw new Error('Invalid build backup.');
 	if ((previous || completed) && (await stat(output))) {
-		if (
-			!(await stat(output)).isDirectory() ||
-			(await readFile(path.join(output, '.mark-static-build'))) !== 'mark-static\n'
-		)
+		if (!(await stat(output)).isDirectory() || (await readBuild(output))?.review !== false)
 			throw new Error('Build directory changed. Move it before restoring the original build.');
 		await fs.rename(output, path.join(backup, 'managed-build'));
 	}
@@ -298,7 +296,7 @@ export async function migrate(args) {
 			{ cwd: root }
 		);
 		if (
-			(await readFile(path.join(verified, '.mark-static-build'))) !== 'mark-static\n' ||
+			(await readBuild(verified))?.review !== false ||
 			!(await stat(path.join(verified, 'index.html')))?.isFile()
 		)
 			throw new Error('The renderer did not produce a verified documentation site.');

@@ -369,6 +369,10 @@ export async function eject(args) {
 		values,
 		values.from ?? (values['out-dir'] ? positionals[0] : undefined)
 	);
+	if (project.singleFile)
+		throw new Error(
+			'Standalone export needs a folder. Use build or publish for a single Markdown file.'
+		);
 	reportMatch(project);
 	await ensureEmptyTarget(output);
 	const target = await resolveTarget(path.resolve(output));

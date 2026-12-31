@@ -2,8 +2,8 @@ import fs from 'node:fs/promises';
 import { findPackageJSON } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { parseArgs } from 'node:util';
-import { loadProject, applyTheme, copyApp, normalizeBase } from './project.mjs';
+import { parseArgs, stripVTControlCharacters } from 'node:util';
+import { loadProject, applyTheme, copyApp, normalizeBase, describeInput } from './project.mjs';
 import { reportMatch, repositoryFlags } from './repository-recovery.mjs';
 import { reportFile } from '../src/lib/preview.js';
 
@@ -13,12 +13,8 @@ const reviewStamp = 'mark-static-review\n';
 const productionStamp = 'mark-static\n';
 const importHint =
 	'Run mark-static import --guide on this directory to review issues and suggested repairs.';
-const previewHint =
-	'Run mark-static dev on the same directory to preview the docs while fixing these issues.';
-
-// A review can be served after the source folder has been moved. Keep its
-// deployment path with the build and never load project code to serve it.
-async function readBuild(output) {
+// Keep the deployment path in the snapshot so preview needs no source files.
+export async function readBuild(output) {
 	const file = path.join(output, marker);
 	const stat = await fs.lstat(file).catch((error) => {
 		if (error.code !== 'ENOENT') throw error;
@@ -26,6 +22,8 @@ async function readBuild(output) {
 	if (!stat?.isFile()) return;
 	const stamp = await fs.readFile(file, 'utf8');
 	if (stamp === productionStamp) return { review: false };
+	if (stamp.startsWith(productionStamp + '/'))
+		return { review: false, base: normalizeBase(stamp.slice(productionStamp.length)) };
 	if (stamp.startsWith(reviewStamp))
 		return { review: true, base: normalizeBase(stamp.slice(reviewStamp.length)) };
 }
@@ -57,7 +55,10 @@ async function publishBuild(source, output, content, review, base) {
 	let keepBackup = false;
 	try {
 		await fs.cp(source, next, { recursive: true });
-		await fs.writeFile(path.join(next, marker), review ? reviewStamp + base : productionStamp);
+		await fs.writeFile(
+			path.join(next, marker),
+			review ? reviewStamp + base : productionStamp + (base || '/')
+		);
 		const replace = await checkOutput(output, content, review);
 		if (replace) await fs.rename(output, previous);
 		try {
@@ -73,6 +74,54 @@ async function publishBuild(source, output, content, review, base) {
 	} finally {
 		if (!keepBackup) await fs.rm(temp, { recursive: true, force: true });
 	}
+}
+
+// Kit prints this directly to the console, bypassing Vite's logger. A managed
+// project may have no package.json, or its preview script may run another app.
+async function buildManagedSite(builder) {
+	const log = console.log;
+	console.log = (...args) => {
+		if (args.length === 1 && typeof args[0] === 'string') {
+			const message = stripVTControlCharacters(args[0]).trim();
+			if (
+				message === 'Run npm run preview to preview your production build locally.' ||
+				message === 'Wrote site to "build"'
+			)
+				return;
+		}
+		log(...args);
+	};
+	try {
+		await builder.buildApp();
+	} finally {
+		console.log = log;
+	}
+}
+
+function shellPath(value) {
+	if (/[\p{Cc}\p{Bidi_Control}]/u.test(value)) return;
+	return /^[a-zA-Z0-9._/-]+$/.test(value) ? value : "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
+function previewCommand(values) {
+	const command = 'npx mark-static preview' + (values.review ? ' --review' : '');
+	if (!values['out-dir']) return command;
+	const dir = shellPath(values['out-dir']);
+	if (dir) return command + ' --out-dir=' + dir;
+}
+
+// Keep the selected file or folder in follow-up commands. Skip shortcuts
+// when they would silently discard any custom build or recovery settings.
+function nextSource(values, source) {
+	if (source && !shellPath(source)) return;
+	if (
+		Object.keys(values).some(
+			(key) => !['port', 'host', 'no-config', 'base', 'strict', 'out-dir', 'review'].includes(key)
+		)
+	)
+		return;
+	const path = source?.startsWith('-') ? './' + source : source;
+	return (values['no-config'] ? ' --no-config' : '') + (path ? ' ' + shellPath(path) : '');
 }
 
 // Give SvelteKit a private project root. Resolve dependencies relative to this
@@ -98,7 +147,7 @@ async function prepareApp(workspace, config) {
 	}
 }
 
-export async function runSite(command, args) {
+export async function runSite(command, args, { publishing = false } = {}) {
 	const build = command === 'build';
 	const { values, positionals } = parseArgs({
 		args,
@@ -128,7 +177,7 @@ export async function runSite(command, args) {
 					})
 		}
 	});
-	if (positionals.length > 1) throw new Error('Expected one Markdown directory.');
+	if (positionals.length > 1) throw new Error('Expected one Markdown file or directory.');
 	const review = values.review === true;
 	if (review && values.strict) throw new Error('Choose --review or --strict.');
 	const output = path.resolve(values['out-dir'] ?? (review ? 'build-review' : 'build'));
@@ -146,13 +195,39 @@ export async function runSite(command, args) {
 			throw new Error(`No review build in ${output}. Run mark-static build --review first.`);
 		return serveOutput(output, previous.base, values, port);
 	}
-	if (!build && values['out-dir'] !== undefined)
-		throw new Error('Use preview --review with --out-dir for a static review build.');
+	const saved =
+		command === 'preview' &&
+		!values.legacy &&
+		!positionals.length &&
+		values.repository === undefined &&
+		values['repository-path'] === undefined;
+	if (saved) {
+		const previous = await readBuild(output);
+		if (previous?.review) throw new Error('Use preview --review for a review site.');
+		const index = await fs.lstat(path.join(output, 'index.html')).catch((error) => {
+			if (error.code !== 'ENOENT') throw error;
+		});
+		if (index?.isFile() && (previous || values['out-dir'] === undefined)) {
+			const base = previous?.base ?? normalizeBase(process.env.BASE_PATH);
+			console.log('Serving saved build from ' + output);
+			return serveOutput(output, base, values, port);
+		}
+		if (values['out-dir'] !== undefined)
+			throw new Error('No saved production build here. Use preview --review for a review site.');
+		console.log('No saved build yet. Starting live preview.');
+	} else if (!build && values['out-dir'] !== undefined)
+		throw new Error('Use --out-dir only when serving a saved build.');
 	if (values.legacy) {
 		const { inspectScaffold, printScaffold } = await import('./migrate.mjs');
 		printScaffold(await inspectScaffold(process.cwd()));
 	}
 	const project = await loadProject(values, positionals[0]);
+	console.log(describeInput(project));
+	const selected = nextSource(values, positionals[0]);
+	const previewHint =
+		selected === undefined
+			? 'Run npx mark-static dev with the same source and settings to preview the issues.'
+			: 'Preview the issues with npx mark-static dev' + selected;
 	const { content, root, config, autoRepair } = project;
 	let website;
 	if (values.website !== undefined) {
@@ -163,12 +238,7 @@ export async function runSite(command, args) {
 		const { trustedWebsite } = await import('./review-recovery.mjs');
 		website = trustedWebsite(values.website);
 	}
-	const serveBuild =
-		command === 'preview' &&
-		!values.legacy &&
-		!positionals.length &&
-		values.repository === undefined;
-	if (project.detected && !serveBuild) {
+	if (project.detected) {
 		reportMatch(project);
 		const hints = [...project.detected.frameworks, config.site.repositoryUrl];
 		if (config.includeRoots)
@@ -213,7 +283,6 @@ export async function runSite(command, args) {
 	if (build) await checkOutput(output, content, review);
 	const base = normalizeBase(values.base ?? process.env.BASE_PATH ?? config.site.basePath);
 
-	if (serveBuild) return serveOutput(output, base, values, port);
 	const cwd = process.cwd();
 	const workspace = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), 'mark-static-app-')));
 	let server;
@@ -238,25 +307,32 @@ export async function runSite(command, args) {
 		process.env.MARK_STATIC_PROJECT = root;
 		process.env.MARK_STATIC_OUTPUT = output;
 		process.env.BASE_PATH = base;
-		if (values['include-drafts']) process.env.INCLUDE_DRAFTS = 'true';
+		if (publishing) process.env.INCLUDE_DRAFTS = 'false';
+		else if (values['include-drafts']) process.env.INCLUDE_DRAFTS = 'true';
 		process.chdir(workspace);
 		const vite = await import('vite');
 		// Managed workspaces have a private, fixed ESM config. Node can load it
 		// directly without first bundling the compiler and its dependencies.
 		if (build) {
 			const builder = await vite.createBuilder({ configLoader: 'native', logLevel: 'warn' });
-			await builder.buildApp();
+			await buildManagedSite(builder);
 			await publishBuild(path.join(workspace, 'build'), output, content, review, base);
 			if (review) {
 				console.log(`Built review site in ${output}`);
 				console.log('Review report: ' + path.join(output, reportFile));
-				console.log(
-					values['out-dir'] === undefined
-						? 'Run mark-static preview --review to serve this snapshot locally.'
-						: 'Run mark-static preview --review with the same --out-dir to serve this snapshot locally.'
-				);
+				const command = previewCommand(values);
+				if (command) console.log('Serve the review with ' + command);
 				console.log('Check source filenames and unresolved targets before sharing this directory.');
-			} else console.log(`Built documentation in ${output}`);
+			} else if (!publishing) {
+				console.log(`Built documentation in ${output}`);
+				const command = previewCommand(values);
+				if (command) console.log('Preview the saved site with ' + command);
+				console.log(
+					'Publish the contents of ' +
+						output +
+						' to your static host or see https://havlli.github.io/mark-static/content/info/about-project/publishing'
+				);
+			}
 		} else {
 			server = await vite.createServer({
 				configLoader: 'native',
@@ -265,6 +341,11 @@ export async function runSite(command, args) {
 			watchTheme(server);
 			await server.listen();
 			server.printUrls();
+			if (selected !== undefined && !project.standalone) {
+				console.log('After Ctrl+C, build locally or save a ZIP for a static host.');
+				console.log('  npx mark-static build' + selected);
+				console.log('  npx mark-static publish' + selected + ' --zip site.zip');
+			}
 			await new Promise((resolve) => {
 				process.once('SIGINT', resolve);
 				process.once('SIGTERM', resolve);
@@ -273,10 +354,8 @@ export async function runSite(command, args) {
 	} catch (error) {
 		if (build && /documentation issue/.test(error.message)) {
 			console.error(previewHint);
-			if (!review)
-				console.error(
-					'Use mark-static build --review to share a static preview with unresolved links.'
-				);
+			if (!review && selected !== undefined)
+				console.error('Save a review copy with npx mark-static build' + selected + ' --review');
 		}
 		if (review && project.detected && !project.repository && /include/i.test(error.message))
 			console.error(

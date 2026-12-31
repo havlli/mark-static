@@ -42,17 +42,16 @@ export function repositoryOptions(value, subdir) {
 function bookDirectories(root) {
 	return ['src', 'guide/src'].filter(
 		(dir) =>
-			publicEntry(root, path.posix.join(path.posix.dirname(dir), 'book.toml'))?.isFile() &&
+			(publicEntry(root, path.posix.join(path.posix.dirname(dir), 'book.toml'))?.isFile() ||
+				publicEntry(root, dir + '/SUMMARY.md')?.isFile()) &&
 			directory(root, dir)
 	);
 }
 
 export function repositoryDocs({ root, subdir }) {
-	const name = subdir ?? relativeDir(root, defaultDirectory(root));
-	const docs = directory(root, name);
+	if (subdir === undefined) return defaultDirectory(root, true);
+	const docs = directory(root, subdir);
 	if (docs) return docs;
-	const books = bookDirectories(root);
-	if (books.length === 1) return directory(root, books[0]);
 	throw new Error('Cannot identify the documentation directory. Specify --repository-path.');
 }
 
@@ -86,7 +85,7 @@ function matchingSource(content, candidate, pages, automatic) {
 
 // A copied guide may be a subtree of a larger documentation site. Only try
 // these extra locations when comparing actual pages, never as defaults.
-const guideDirectories = ['doc', 'book', 'site/content', 'docs/guide', 'packages/guide'];
+const guideDirectories = ['docs/guide', 'packages/guide'];
 
 // Use the renderer's publication rules without loading config or plugins
 // from either project. Drafts never count as evidence.

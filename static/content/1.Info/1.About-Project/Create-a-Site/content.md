@@ -1,6 +1,6 @@
 ---
 title: Create a Site
-description: Preview a Markdown folder, build a static site or scaffold a standalone project.
+description: Preview a file or folder, move existing docs or scaffold a standalone project.
 order: 2
 ---
 
@@ -8,22 +8,83 @@ order: 2
 
 ## Start with Markdown
 
-Use Node.js 22.17 or newer. Run these commands from the parent of your Markdown folder.
+[Preview your own Markdown](https://havlli.github.io/mark-static/#try-files) in your browser. Paste text or choose files, a folder or a ZIP. Your files stay in the tab. Use **Edit Markdown** to revise pasted text and preview it again. Keep a copy of your source before clearing the preview or closing the tab.
+
+For a project ZIP, the preview starts in a common folder such as `docs/` when available. Check the folder and use **Choose pages** to leave out private notes. Only selected pages and the local images they reference enter the download. Review any missing links, headings or images before sharing. A link to a missing heading opens the top of its page.
+
+Choose **Download HTML** to open the searchable site offline or **Download site ZIP** to [publish it](../Publishing/content.md#get-a-link-from-a-zip).
+
+For live edits, themes, project navigation and link checks, use Node.js 22.17 or newer. Run the first command in your project and open the local URL. Press Ctrl+C to stop the preview.
 
 ```bash
-npx mark-static dev ./docs
-npx mark-static build ./docs
+npx mark-static dev
+
+# When you are ready to publish
+npx mark-static build
 ```
 
-The preview uses a temporary application directory. The source files stay where they are. Publish `build/` on a static host. For a deployment under `/my-docs`, use `--base /my-docs`. Select a different output directory with `--out-dir site`.
+The CLI looks for `docs/` and other common folders. Run `npx mark-static` to choose interactively or `npx mark-static sources` to list likely paths. Counts include drafts. Choose a specific folder when a project has several manuals, for example `npx mark-static dev ./handbook`. Use the same path for the build.
+
+For one page, use `npx mark-static dev README.md` and `npx mark-static build README.md`. This includes the selected page and referenced images in its directory tree. Other articles, downloads and file includes stay out. If a link needs another article, preview the folder containing both. Only choose `.` if the whole folder is intended for readers.
+
+The preview uses a temporary application directory. The source files stay where they are. [Publish your site](../Publishing/content.md) on GitHub Pages or another static host. For a deployment under `/my-docs`, use `--base /my-docs`. Select a different output directory with `--out-dir site`.
 
 The dev server reuses parsed Markdown and rendered pages between edits. It updates navigation and search, checks links and refreshes the preview. Use `npx mark-static check` to validate your content before building.
 
 Without a config, preview, checks and builds [repair common issues automatically](../Configuration-and-Theming/content.md#automatic-repairs). Run `npx mark-static import ./docs --json` to inspect the proposed settings and remaining issues.
 
+## Move existing docs
+
+Already have the files? Start in the original checkout. Run `npx mark-static import` to inspect the proposed settings without running project code or writing files. Use `npx mark-static dev` for a live preview in a trusted project. Pass a path and `--no-config` to skip project code, themes and automatic repairs.
+
+### Import from a URL
+
+Paste a public GitHub or docs URL into [Move existing docs](https://havlli.github.io/mark-static/#move-docs) to get a single command for import and preview. Run it in a terminal where `manual/` does not yet exist. Your browser prepares the command locally. The CLI downloads the files when you run it.
+
+To review the import before previewing it, choose one command below and replace the example URL. Use a new output directory. You need permission to reuse the content.
+
+```bash
+npx mark-static import https://github.com/owner/project --path docs --out-dir manual
+npx mark-static import https://docs.example.org/guide/ --out-dir manual
+```
+
+Open `manual/mark-static-import.json` to review the source, downloaded files and skipped content. Then run the preview in the new project.
+
+```bash
+cd manual
+npx mark-static dev
+```
+
+- GitHub imports take a snapshot at one commit. Use `--ref` for a branch, tag or commit. Omit `--path` to detect common folders, or use `--path .` for an entire docs repository. Choose a smaller folder if the import exceeds 250 files.
+- Website imports follow links within the starting HTTPS directory. Start with the guide's root URL. The importer attempts 25 pages by default. It records original paths relative to that directory as permalinks. When a linked heading is missing in the copy, the report flags the link and leaves it pointing to the original site. Choose 1 to 100 with `--max-pages`. Check the formatting and links in the converted Markdown. Dynamic content, forms, scripts and authenticated pages cannot be reproduced.
+- Both use public HTTPS without credentials. Each import allows two minutes and 32 MiB of downloads. Each article can be up to 2 MiB and each raster image up to 5 MiB. Simple SVGs up to 1 MiB are rebuilt without scripts, animation and external resources. Use a local checkout for large manuals, private projects, MDX and custom framework configuration.
+
+### Keep old bookmarks
+
+If you have the old site's XML sitemap, save it locally and run the first command below. You can omit `--sitemap sitemap.xml` to use only local evidence such as MkDocs settings and permalinks.
+
+```bash
+npx mark-static import --sitemap sitemap.xml
+npx mark-static import --sitemap sitemap.xml --accept-redirects --json
+```
+
+Look under `migration` for included pages, omitted files and reasons, remaining problems, URL mappings, conflicts and unmapped paths. The sitemap must be a local XML `urlset` up to 2 MiB and 10,000 URLs. Indexes and linked sitemaps are not fetched. A matching path cannot guarantee that every old heading still exists.
+
+Once you have reviewed the proposed redirects, save the settings and verify the site.
+
+```bash
+npx mark-static import --sitemap sitemap.xml --accept-redirects --write
+npx mark-static build --strict
+npx mark-static preview
+```
+
+Open old paths with their original section links. Check conflicts manually before switching traffic. The import creates a new `markstatic.config.js` and protects existing configs. To undo the import, remove the newly created config. If you already have one, merge the settings you want from the JSON report and review the diff in version control.
+
 ## Preview with unresolved links
 
 Run `npx mark-static preview ./docs` or `npx mark-static dev ./docs` to browse the source while you repair links. Missing pages, headings and files have a warning marker. Missing images show their alt text or file path.
+
+With automatic folder detection, choose **Review issues and suggested repairs** to see a live report. Select a suggested destination, download the selection and [check it before importing](#review-and-return-selected-repairs). The report updates as you edit and disappears once all issues are resolved.
 
 Open **Unresolved links and images** above the article. The panel is called **Content and link issues** when it also lists incomplete articles, template calls, visible MDX imports or unavailable includes. Select a link target to jump to its first occurrence, or select a source file to open another affected page. The preview counts repeated references and updates as you edit.
 
@@ -220,7 +281,7 @@ npx mark-static export ./handbook --out-dir ../handbook-app --deploy netlify
 
 ## Set up deployment
 
-Run setup at the repository root. Preview the configuration before writing it.
+Follow the [publishing guide](../Publishing/content.md) for a step-by-step walkthrough. Run setup at the repository root. Preview the configuration before writing it.
 
 ```bash
 npx mark-static setup github-pages --dry-run

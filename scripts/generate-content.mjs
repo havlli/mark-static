@@ -15,7 +15,7 @@ import { bookNavigation, orderChapters } from './summary.mjs';
 import { discoverNavigation, savedNavigation } from './navigation-config.mjs';
 import { sharedArticles } from './shared-markdown.mjs';
 import { mystIndex, mystNavigation, mystTitles } from './myst.mjs';
-import { assetDirectory } from './content-paths.mjs';
+import { assetDirectory, isPublicPath } from './content-paths.mjs';
 import { resolvePythonPackages } from './python-api.mjs';
 import { fileIncludes, resolveIncludeRoots, resolveRepositoryIncludes } from './includes.mjs';
 import { loadPlugins, runPlugins } from './plugins.mjs';
@@ -63,15 +63,6 @@ function toPosixPath(value) {
 
 function encodePathSegment(segment) {
 	return encodeURIComponent(segment);
-}
-
-async function exists(filePath) {
-	try {
-		await fs.access(filePath);
-		return true;
-	} catch {
-		return false;
-	}
 }
 
 async function readDirectory({ directories }, directory) {
@@ -195,7 +186,7 @@ async function readDocument(context, file) {
 	const body = skipped
 		? content
 		: applyGeneratedDocs(shared?.body ?? content, context.generatedDocs?.[source], source);
-	const includes = skipped ? undefined : fileIncludes(context, source, body);
+	const includes = skipped || context.singleFile ? undefined : fileIncludes(context, source, body);
 	const document = {
 		shared,
 		body,
@@ -636,14 +627,22 @@ async function projectNavigation(navigation, context, config, options) {
 
 export async function createContentManifest(options = {}) {
 	const projectRoot = path.resolve(options.rootDir || defaultProjectRoot);
-	const contentRoot = path.resolve(projectRoot, options.contentDir || DEFAULT_CONTENT_DIR);
+	const input = path.resolve(projectRoot, options.contentDir || DEFAULT_CONTENT_DIR);
 	const includeDrafts = options.includeDrafts ?? process.env.INCLUDE_DRAFTS === 'true';
-
-	if (!(await exists(contentRoot))) {
-		throw new Error(`Content directory does not exist: ${contentRoot}`);
-	}
-
 	const config = options.config ?? siteConfig;
+	const entry = await fs.lstat(input).catch((error) => {
+		if (error.code !== 'ENOENT') throw error;
+	});
+	// Recheck the selected file on every refresh. An editor can replace a
+	// watched path, and it must never become a symlink or an entire tree.
+	const singleFile = config.singleFile || entry?.isFile();
+	if (singleFile) {
+		if (!entry?.isFile() || !/\.md$/i.test(input) || !isPublicPath(path.basename(input)))
+			throw new Error('Expected a regular, non-hidden .md file: ' + input);
+	} else if (!entry) {
+		throw new Error(`Content directory does not exist: ${input}`);
+	}
+	const contentRoot = singleFile ? path.dirname(input) : input;
 	if (config.staticMdx !== undefined && typeof config.staticMdx !== 'boolean')
 		throw new Error('staticMdx must be true or false.');
 	if (
@@ -654,13 +653,14 @@ export async function createContentManifest(options = {}) {
 	)
 		throw new Error('generatedDocs must map Markdown source paths to generated content.');
 	const { editions: planned, excluded } = await planEditions(
-		config,
+		singleFile ? { site: config.site } : config,
 		contentRoot,
 		options.excludeDir
 	);
 	const context = {
 		rootDir: projectRoot,
 		contentRoot,
+		singleFile,
 		excluded,
 		includeRoots: resolveIncludeRoots(contentRoot, config.includeRoots),
 		snippetRoots: options.snippetRoots ?? {},
@@ -670,15 +670,17 @@ export async function createContentManifest(options = {}) {
 		pythonModules: new Map(),
 		pythonDirectories: new Map(),
 		staticMdx: config.staticMdx,
-		sharedArticle: sharedArticles(
-			contentRoot,
-			options.importProject ?? options.autoRepair,
-			config.sharedMarkdown
-		),
+		sharedArticle: singleFile
+			? undefined
+			: sharedArticles(
+					contentRoot,
+					options.importProject ?? options.autoRepair,
+					config.sharedMarkdown
+				),
 		generatedDocs: config.generatedDocs,
 		draftPaths: options.draftPaths,
 		fallbackTitles: normalizeFallbackTitles(config.fallbackTitles),
-		inferTitle: options.inferTitle,
+		inferTitle: options.inferTitle ?? (singleFile ? (_source, title) => title : undefined),
 		fragmentAliases: config.fragmentAliases ?? {},
 		unicodeSlugs: Boolean(config.locales),
 		plugins: await loadPlugins(config.plugins, options.pluginRoot ?? projectRoot),
@@ -702,12 +704,12 @@ export async function createContentManifest(options = {}) {
 		context.editionRoot = root;
 		// A flat preview (--no-config) may contain all translations in one tree.
 		context.keys = config.locales || config.versions ? new Map() : null;
-		const landing = await findLanding(context, root);
+		const landing = singleFile ? input : await findLanding(context, root);
 		context.bannerTitle = undefined;
 		const home =
 			landing && (await readNodeDescriptor(context, landing, path.basename(landing), 0, true));
 		context.bannerTitle = home?.document?.htmlTitle;
-		const rootDescriptors = await readChildDescriptors(context, root, landing);
+		const rootDescriptors = singleFile ? [] : await readChildDescriptors(context, root, landing);
 
 		if (home) rootDescriptors.unshift({ ...home, home: true });
 		const navigation = [];
@@ -738,7 +740,7 @@ export async function createContentManifest(options = {}) {
 			}
 			const ordered =
 				book ??
-				(await projectNavigation(navigation, context, config, options)) ??
+				(singleFile ? undefined : await projectNavigation(navigation, context, config, options)) ??
 				(myst && mystNavigation(navigation, context, myst));
 			const candidates = ordered?.candidates ?? context.candidates;
 			for (const { page, source, sections } of candidates) {
@@ -749,14 +751,16 @@ export async function createContentManifest(options = {}) {
 			editions.push({
 				...edition,
 				navigation: ordered?.navigation ?? navigation,
-				...planHomepage(candidates, edition, config)
+				...planHomepage(candidates, edition, singleFile ? { site: config.site } : config)
 			});
 		} else if (!edition.prefix) {
 			const hint =
 				!config.staticMdx && context.stats?.mdxFiles
 					? '. Set staticMdx to true or run mark-static import with --static-mdx to include MDX files.'
 					: '';
-			throw new Error('No Markdown content pages were found in ' + root + hint);
+			throw new Error(
+				'No Markdown content pages were found in ' + (singleFile ? input : root) + hint
+			);
 		}
 	}
 
@@ -789,6 +793,7 @@ export async function createContentManifest(options = {}) {
 
 	return {
 		generatedAt: new Date(0).toISOString(),
+		...(singleFile && { singleFile: true }),
 		contentDir: toPosixPath(path.relative(projectRoot, contentRoot)),
 		firstPageRoute: editions[0].firstPageRoute,
 		editions,

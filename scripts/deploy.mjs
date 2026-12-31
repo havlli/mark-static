@@ -200,7 +200,9 @@ async function projectPath(root, input, directory) {
 		relative.startsWith('../') ||
 		path.isAbsolute(relative) ||
 		/[\r\n]|\$\{\{/.test(relative) ||
-		!(directory ? entry.isDirectory() : entry.isFile())
+		!(directory
+			? entry.isDirectory() || (entry.isFile() && /\.md$/i.test(relative))
+			: entry.isFile())
 	)
 		throw new Error('Use a path inside the deployment project.');
 	const value = relative.startsWith('-') ? './' + relative : relative;

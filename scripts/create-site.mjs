@@ -162,20 +162,25 @@ function formatChoices(choices) {
 
 function helpText() {
 	return `Usage:
-  mark-static dev [directory] [--port 5173] [--host localhost]
-  mark-static build [directory] [--out-dir directory] [--base /docs] [--strict | --review [--website https://docs.example.org/]]
-  mark-static check [directory]
-  mark-static import [directory] [--guide] [--accept-repair id] [--dry-run | --write]
+  mark-static                         Choose a source interactively
+  mark-static dev [directory|file.md] [--port 5173] [--host localhost]
+  mark-static build [directory|file.md] [--out-dir directory] [--base /docs] [--strict | --review [--website https://docs.example.org/]]
+  mark-static publish [directory|file.md] [--dry-run | --zip site.zip | --site id] [--yes]
+  mark-static check [directory|file.md]
+  mark-static sources
+  mark-static import https://... --out-dir project [--ref branch --path docs | --max-pages 25] [--json]
+  mark-static import [directory|file.md] [--guide] [--accept-repair id] [--dry-run | --write]
+                     [--sitemap sitemap.xml] [--accept-redirects]
                      [--repository directory] [--repository-path subdirectory]
                      [--static-mdx] [--generated-docs directory] [--verify-api https://host]
                      [--accept-external-links] [--repair-link id=destination]
                      [--repair-group id=destination] [--review-file file] [--json]
                      [--website https://docs.example.org/] [--verify-website]
-  mark-static preview [directory] [--port number] [--host localhost] [--legacy]
+  mark-static preview [directory|file.md] [--out-dir directory] [--port number] [--host localhost] [--legacy]
   mark-static preview --review [--out-dir directory] [--port number] [--host localhost]
   mark-static migrate [project] [--dry-run | --apply | --rollback]
   mark-static override <header|sidebar|search> [--list]
-  mark-static setup <github-pages|netlify|vercel|static> [directory] [--dry-run]
+  mark-static setup <github-pages|netlify|vercel|static> [directory|file.md] [--dry-run]
   mark-static eject <target> [--from directory] [--deploy target]
   mark-static export [directory] --out-dir <target>
   mark-static <directory> [options]
@@ -183,8 +188,13 @@ function helpText() {
   mark-static init [directory] [options]
 
 Commands:
-  dev                Preview Markdown with live reload (defaults to ./docs).
-  build              Generate a static site from Markdown (defaults to ./docs).
+  dev                Preview Markdown with live reload. Pass README.md for one page.
+  sources            List possible documentation folders and file counts.
+  publish            Build fresh production files for the domain root. --dry-run lists files.
+                     --zip saves a local site. With NETLIFY_AUTH_TOKEN, confirm a public
+                     Netlify deploy or pass --yes. Use --site to update an existing site.
+                     Without a token, publish saves site.zip and explains how to upload it.
+  build              Generate a site from a file or detected Markdown folder.
                      Production writes build/. Use --strict to fail on all check warnings.
                      Use --review for a shareable static preview in build-review/ with
                      unresolved targets marked and a mark-static-review.html report.
@@ -198,7 +208,10 @@ Commands:
                      images, repository examples and redirects in memory.
                      Use --no-config to skip detection, repairs and project code.
   check              Validate content, assets and links.
-  import             Inspect Markdown and suggest a config without running project code.
+  import             Inspect local Markdown and suggest a config without running project code.
+                     Review old URLs with --sitemap and save --accept-redirects with --write.
+                     An HTTPS source downloads public GitHub docs or a documentation site
+                     to a new project. Use --ref and --path for GitHub, --max-pages for sites.
                      Review missing or unexpanded content in contentIssues with --json.
                      Review automatic heading and API repairs in fragmentAliases.
                      Use --guide to review grouped issues and choose repairs in a terminal.
@@ -217,7 +230,8 @@ Commands:
                      Use --generated-docs for rendered references and templates.
                      Use --static-mdx to include MDX as Markdown or --json for a full report.
   generate           Write the standalone content manifest.
-  preview            Serve the built site. Pass a directory or --repository for live preview
+  preview            Serve a saved build or start live preview if no build exists.
+                     Pass a file, directory or --repository for live preview
                      with unresolved links and images marked, just like dev.
                      Use --review without a source directory to serve the saved review.
                      Use --legacy to try a standalone site live.
@@ -260,6 +274,9 @@ Scaffold options:
   --help, -h                 Print this help and exit.
 
 Examples:
+  mark-static dev
+  mark-static dev README.md
+  mark-static publish ./docs --zip site.zip
   mark-static build ./docs --review
   mark-static preview --review
   mark-static preview ./docs --repository ../upstream
@@ -451,11 +468,73 @@ async function installDependencies(targetDir) {
 	await runProjectCommand('pnpm', ['install'], targetDir, 'pnpm install');
 }
 
+// Keep scaffolding explicit when the user already has documents. The chooser
+// inventories filenames only. A preview can still use a trusted project config.
+async function chooseSource(listOnly) {
+	const { discoverInputs, formatInput } = await import('./detect-import.mjs');
+	const choices = discoverInputs(process.cwd(), { samples: true });
+	const files = [];
+	let configured = false;
+	for await (const entry of await fs.opendir('.')) {
+		if (!entry.isFile() || entry.name.startsWith('.')) continue;
+		if (entry.name === 'markstatic.config.js') configured = true;
+		if (/\.md$/i.test(entry.name) && (files.length < 20 || /^readme\.md$/i.test(entry.name)))
+			files.push(entry.name);
+	}
+	const priority = (name) => (/^readme\.md$/i.test(name) ? 0 : 1);
+	for (const name of files
+		.sort((a, b) => priority(a) - priority(b) || a.localeCompare(b))
+		.slice(0, 20))
+		choices.push({ path: name, pages: 1 });
+	if (configured) choices.unshift({ path: undefined });
+	if (choices.length) {
+		console.log('Choose a source to preview with npx mark-static dev <path>');
+		choices.forEach((item, i) => {
+			console.log(
+				'  ' + (i + 1) + '. ' + (item.path ? formatInput(item) : 'Project configuration')
+			);
+			if (item.samples?.length) {
+				const sample = item.samples.join(' · ').replace(/[\p{Cc}\p{Bidi_Control}]/gu, ' ');
+				console.log('     ' + (sample.length > 110 ? sample.slice(0, 109) + '…' : sample));
+			}
+		});
+	} else
+		console.log(
+			'Start with npx mark-static dev <file.md or folder> or npx mark-static create my-docs.'
+		);
+	if (listOnly) return;
+	const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+	try {
+		const answer = (
+			await rl.question('Enter a number or path, or type create for a new project: ')
+		).trim();
+		if (!answer) return;
+		if (answer === 'create') return ['create'];
+		const picked = /^\d+$/.test(answer) ? choices[Number(answer) - 1] : { path: answer };
+		if (!picked) throw new Error('Choose a listed source or type a path.');
+		return picked.path ? ['dev', '--', picked.path] : ['dev'];
+	} finally {
+		rl.close();
+	}
+}
+
 export async function scaffold(argv = process.argv.slice(2)) {
+	if (!argv.length || (argv.length === 1 && argv[0] === 'sources')) {
+		const next = await chooseSource(
+			argv.length === 1 || !process.stdin.isTTY || !process.stdout.isTTY
+		);
+		if (!next) return;
+		argv = next;
+	}
 	const [action, ...args] = argv;
 	if (!args.some((arg) => ['--help', '-h', '-v', '--version'].includes(arg))) {
+		if (action === 'sources')
+			throw new Error('Run mark-static sources from your project directory without arguments.');
 		if (action === 'setup') return setup(args);
+		if (action === 'import' && /^https?:\/\//i.test(args[0]))
+			return (await import('./remote-import.mjs')).remoteImport(args);
 		if (action === 'import') return (await import('./import.mjs')).importDocs(args);
+		if (action === 'publish') return (await import('./publish.mjs')).publish(args);
 		if (action === 'eject' || action === 'export')
 			return (await import('./standalone.mjs')).eject(args);
 		if (action === 'migrate') return (await import('./migrate.mjs')).migrate(args);

@@ -1,0 +1,264 @@
+:root {
+	color-scheme: light dark;
+	--ink: #232323;
+	--muted: #625e5a;
+	--line: #e6e3df;
+	--paper: #fff;
+	--panel: #f8f7f5;
+	--accent: #bd370c;
+	font:
+		16px/1.65 system-ui,
+		sans-serif;
+	color: var(--ink);
+	background: var(--paper);
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		--ink: #f4f4f5;
+		--muted: #b7b7bb;
+		--line: #404042;
+		--paper: #212222;
+		--panel: #2b2c2d;
+		--accent: #ff916a;
+	}
+}
+* {
+	box-sizing: border-box;
+}
+body {
+	display: grid;
+	grid-template-rows: auto minmax(0, 1fr);
+	height: 100dvh;
+	margin: auto;
+	max-width: 1280px;
+}
+header,
+main {
+	display: flex;
+}
+header {
+	align-items: center;
+	gap: 16px;
+	border-bottom: 1px solid var(--line);
+	padding: 12px 20px;
+}
+header strong,
+small {
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	overflow: hidden;
+}
+header strong {
+	flex: 1;
+	letter-spacing: -0.03em;
+	font-size: 18px;
+}
+input,
+dialog button {
+	font: inherit;
+	color: inherit;
+	font-size: 14px;
+	padding: 7px 12px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--panel);
+}
+input {
+	width: min(45%, 250px);
+}
+nav,
+#content {
+	overflow: auto;
+	position: relative;
+}
+nav {
+	font-size: 14px;
+	flex: 0 0 clamp(184px, 26%, 300px);
+	padding: 14px;
+	border-right: 1px solid var(--line);
+}
+nav a:not([hidden]),
+small {
+	display: block;
+}
+nav a {
+	font-weight: 550;
+	text-decoration: none;
+	color: inherit;
+	border-radius: 8px;
+	padding: 9px 12px;
+	overflow-wrap: anywhere;
+}
+nav a:hover,
+nav a[aria-current] {
+	color: var(--accent);
+	background: color-mix(in srgb, currentColor 9%, transparent);
+}
+small {
+	color: var(--muted);
+	font-weight: normal;
+}
+.skip:not(:focus),
+[role='status'] {
+	position: absolute;
+	clip-path: inset(50%);
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+}
+.skip:focus {
+	position: absolute;
+	z-index: 1;
+	background: var(--paper);
+	padding: 8px;
+}
+#content {
+	flex: 1;
+}
+article {
+	overflow-wrap: anywhere;
+	margin: auto;
+	max-width: 800px;
+	padding: clamp(20px, 4vw, 52px);
+}
+article > :first-child {
+	margin-top: 0;
+}
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+	line-height: 1.2;
+	letter-spacing: -0.035em;
+	margin: 1.5em 0 0.5em;
+}
+h1 {
+	font-size: clamp(28px, 4vw, 40px);
+	letter-spacing: -0.05em;
+}
+p,
+ol,
+ul {
+	margin-block: 0.75em;
+}
+ul,
+ol {
+	padding-left: 1.5em;
+}
+a,
+.outside {
+	color: var(--accent);
+	text-underline-offset: 0.2em;
+}
+.outside {
+	border: none;
+	background: none;
+	font: inherit;
+	padding: 0;
+	text-decoration: underline;
+}
+button {
+	cursor: pointer;
+}
+:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+[tabindex='-1']:focus {
+	outline: none;
+}
+img {
+	max-width: 100%;
+	height: auto;
+	border-radius: 8px;
+}
+blockquote {
+	border-left: 3px solid var(--line);
+	margin-left: 0;
+	padding-left: 1em;
+}
+code,
+pre {
+	background: var(--panel);
+	border-radius: 5px;
+}
+code {
+	padding: 0.15em 0.3em;
+	font:
+		0.9em/1.55 ui-monospace,
+		monospace;
+}
+pre {
+	padding: 1em;
+}
+pre code {
+	padding: 0;
+}
+pre,
+table {
+	display: block;
+	overflow: auto;
+}
+table {
+	border-collapse: collapse;
+}
+th,
+td {
+	padding: 0.5em 0.8em;
+	border: 1px solid var(--line);
+}
+hr {
+	border: none;
+	border-top: 1px solid var(--line);
+}
+.missing {
+	font-size: 0.9em;
+	color: var(--muted);
+	text-decoration: underline dotted;
+}
+dialog {
+	background: var(--paper);
+	color: inherit;
+	width: min(90%, 420px);
+	padding: 22px;
+	border-radius: 12px;
+	border: 1px solid var(--line);
+	overflow-wrap: anywhere;
+}
+dialog::backdrop {
+	background: #0007;
+}
+dialog h2 {
+	margin: 0;
+	font-size: 20px;
+}
+dialog button {
+	margin-right: 10px;
+}
+@media (max-width: 600px) {
+	header {
+		padding: 10px 12px;
+	}
+	main {
+		flex-direction: column;
+	}
+	nav {
+		display: flex;
+		flex: none;
+		padding: 10px;
+		border: none;
+		border-bottom: 1px solid var(--line);
+	}
+	nav a {
+		flex: none;
+		white-space: nowrap;
+		overflow: hidden;
+		max-width: 75vw;
+		text-overflow: ellipsis;
+	}
+	nav p {
+		margin: 8px 12px;
+	}
+}

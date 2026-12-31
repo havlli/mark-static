@@ -170,7 +170,7 @@ export async function discoverNavigation(context, project, watch, warn) {
 			try {
 				const entry = lstatSync(file, { throwIfNoEntry: false });
 				if (entry && !entry.isFile()) continue;
-				watch?.(file);
+				watch?.(file, 'navigation');
 				if (!entry) continue;
 				if (entry.size > 1024 * 1024) {
 					warn(name, 'Navigation file exceeds 1 MiB.');

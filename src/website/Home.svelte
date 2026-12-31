@@ -3,29 +3,27 @@
 	import { homepage, site } from '#lib/site-config.js';
 	import PreviewIssues from '#lib/shared/PreviewIssues.svelte';
 	import Demo from './Demo.svelte';
+	import TryFiles from './TryFiles.svelte';
 	import Recovery from './Recovery.svelte';
 	import Command from './Command.svelte';
 	import Mark from './Mark.svelte';
+	import { importCommand } from './import-command.js';
 
 	let { data, firstPageRoute } = $props();
+	let address = $state('');
+	const migration = $derived(importCommand(address));
 	const steps = [
 		{
 			title: 'Preview locally',
 			description:
 				'Open the URL printed in your terminal. Edit a file to see the page reload. Press Ctrl+C to stop.',
-			command: 'npx mark-static dev ./docs'
-		},
-		{
-			title: 'Check your links',
-			description:
-				'Find broken links, missing images and references to missing headings. You can skip this step.',
-			command: 'npx mark-static check ./docs'
+			command: 'npx mark-static dev'
 		},
 		{
 			title: 'Build your site',
 			description:
 				'Upload the resulting build/ folder to any static host. Navigation and search are included.',
-			command: 'npx mark-static build ./docs'
+			command: 'npx mark-static build'
 		}
 	];
 </script>
@@ -60,17 +58,18 @@
 		<div class="hero">
 			<h1>Markdown in. <em>Docs out.</em></h1>
 			<p>
-				Turn your Markdown folder into a searchable static site.<br />No configuration required.
+				Turn a Markdown file or folder into a searchable site.<br />Preview it here or use the
+				command line.
 			</p>
 			<div class="actions">
-				<Command command={steps[0].command} />
-				<a class="start" href={resolve('content/info/about-project/create-a-site')}>
-					Get started {@render arrow()}
+				<a class="start" href="#try-files">
+					Preview my Markdown {@render arrow()}
 				</a>
+				<Command command={steps[0].command} />
 			</div>
 			<div class="invitation">
-				Broken links or missing images?
-				<a href="#guided-recovery">Try guided recovery {@render arrow()}</a>
+				Switching tools?
+				<a href="#move-docs">Move existing docs {@render arrow()}</a>
 			</div>
 		</div>
 		{#if import.meta.env.DEV && data.preview}
@@ -86,11 +85,114 @@
 			</figcaption>
 		</figure>
 	</div>
+	<section class="workflow" id="try-files" aria-labelledby="try-title">
+		<h2 id="try-title">Preview your Markdown.</h2>
+		<p>
+			Try a lightweight reader with navigation and search. Your files stay in this tab. Download the
+			site when you're ready to share it.
+		</p>
+		<noscript>Enable JavaScript for the file picker or use the commands below.</noscript>
+		<TryFiles />
+	</section>
+	<section class="workflow" aria-labelledby="workflow-title">
+		<h2 id="workflow-title">Build from your project.</h2>
+		<p>
+			Use Node.js 22.17 or newer for live edits, themes and link checks. The CLI finds common
+			folders like <code>docs/</code>. Add <code>README.md</code> to either command for a single page.
+		</p>
+		<ol>
+			{#each steps as step, i (step.command)}
+				<li>
+					<span class="number" aria-hidden="true">0{i + 1}</span>
+					<div>
+						<h3>{step.title}</h3>
+						<p>{step.description}</p>
+					</div>
+					<Command command={step.command} />
+				</li>
+			{/each}
+		</ol>
+		<div class="guide-links">
+			<a href={resolve('content/info/about-project/publishing#github-pages')}>
+				Publish with GitHub Pages {@render arrow()}
+			</a>
+			<a href={resolve('content/info/about-project/publishing')}>
+				More ways to publish {@render arrow()}
+			</a>
+		</div>
+	</section>
+	<section class="workflow" id="move-docs" aria-labelledby="move-title">
+		<h2 id="move-title">Move existing docs.</h2>
+		<p>
+			Preview a public site or GitHub project on your computer. You can also start with a local copy
+			and check which pages and bookmarks will carry over.
+		</p>
+		<div class="from-url">
+			<div class="address-label">
+				<label for="docs-url">GitHub repository, folder or docs URL</label>
+				<button
+					type="button"
+					onclick={() =>
+						(address = 'https://github.com/havlli/mark-static/tree/main/src/website/example/docs')}
+				>
+					Use example
+				</button>
+			</div>
+			<input
+				id="docs-url"
+				type="url"
+				autocomplete="off"
+				spellcheck="false"
+				placeholder="https://docs.example.org/guide/"
+				bind:value={address}
+				aria-invalid={Boolean(migration.error)}
+				aria-describedby="docs-help"
+			/>
+			<p class="note" id="docs-help" aria-live="polite">
+				{#if migration.error}
+					{migration.error}
+				{:else if migration.command}
+					{migration.github
+						? 'Copy a snapshot of the GitHub docs'
+						: 'Convert up to 25 linked pages of static HTML to Markdown'}
+					and start a local preview. Run this in a terminal with Node.js 22.17 or newer, where the
+					<code>manual</code> folder does not yet exist.
+				{:else}
+					Paste a public HTTPS address to get a command. The address stays in this tab.
+				{/if}
+			</p>
+			{#if migration.command}
+				{#key migration.command}
+					<Command command={migration.command} />
+				{/key}
+				<p class="note">
+					Open the local URL printed in your terminal. Review skipped files in
+					<code>manual/mark-static-import.json</code> before publishing.
+				</p>
+			{/if}
+		</div>
+		<div class="review">
+			<div>
+				<h3>Already have the files?</h3>
+				<p>
+					Run these read-only commands in your project. If several folders appear, add the path you
+					want to the import command.
+				</p>
+				<a href={resolve('content/info/about-project/create-a-site#move-existing-docs')}>
+					Follow the migration guide {@render arrow()}
+				</a>
+			</div>
+			<div class="commands">
+				<Command command="npx mark-static sources" />
+				<Command command="npx mark-static import" />
+			</div>
+		</div>
+	</section>
 	<section class="workflow" id="guided-recovery" aria-labelledby="recovery-title">
 		<h2 id="recovery-title">Guided recovery.</h2>
 		<p>
-			A trail page moved and its photo is missing. Select the repairs below to see what readers will
-			get. The original Markdown stays untouched.
+			In this example, a trail page moved and its photo is missing. Select repairs to see what
+			readers will get. The original Markdown stays untouched.
 		</p>
 		<Recovery example={data.home.recovery} />
 		<p class="note">
@@ -110,32 +212,10 @@
 				</a>
 			</div>
 			<div class="commands">
-				<Command command="npx mark-static build ./docs --review" />
+				<Command command="npx mark-static build --review" />
 				<Command command="npx mark-static preview --review" />
 			</div>
 		</div>
-	</section>
-	<section class="workflow" aria-labelledby="workflow-title">
-		<h2 id="workflow-title">Try it with your own files.</h2>
-		<p>
-			Run these commands from the parent of <code>docs/</code> with Node.js 22.17 or newer. Your Markdown
-			stays untouched.
-		</p>
-		<ol>
-			{#each steps as step, i (step.command)}
-				<li>
-					<span class="number" aria-hidden="true">0{i + 1}</span>
-					<div>
-						<h3>{step.title}</h3>
-						<p>{step.description}</p>
-					</div>
-					<Command command={step.command} />
-				</li>
-			{/each}
-		</ol>
-		<a href={resolve('content/info/about-project/publishing')}>
-			Read the publishing guide {@render arrow()}
-		</a>
 	</section>
 	<footer>
 		<span><Mark />{site.name}</span>
@@ -278,14 +358,65 @@
 	}
 	.workflow {
 		width: min(940px, 91%);
-		margin: 96px auto 120px;
-	}
-	#guided-recovery {
+		margin: 84px auto 104px;
 		scroll-margin-top: 32px;
+	}
+	.guide-links {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 12px 28px;
 	}
 	.workflow .note {
 		font-size: 14px;
 		letter-spacing: normal;
+		line-height: 1.55;
+		overflow-wrap: anywhere;
+	}
+	.from-url {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		margin-top: 28px;
+		gap: 12px;
+		padding: clamp(16px, 3vw, 26px);
+		background: var(--panel);
+		border: 1px solid var(--rule);
+		border-radius: 16px;
+	}
+	.address-label {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 6px 14px;
+		font-weight: 580;
+	}
+	.address-label button {
+		color: var(--accent);
+		font-size: 14px;
+		cursor: pointer;
+	}
+	.address-label button:hover {
+		text-decoration: underline;
+	}
+	.from-url input {
+		width: 100%;
+		min-width: 0;
+		background: var(--paper);
+		padding: 12px 14px;
+		border: 1px solid var(--rule);
+		border-radius: 9px;
+		font-size: 16px;
+		line-height: 1.5;
+	}
+	.from-url :focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 3px;
+	}
+	.from-url input[aria-invalid='true'] {
+		border-color: var(--accent);
+	}
+	.from-url input[aria-invalid='true'] + p {
+		color: var(--accent);
 	}
 	.review {
 		display: grid;

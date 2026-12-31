@@ -6,16 +6,18 @@ order: 1
 
 # Overview
 
-**mark-static** turns Markdown into a searchable static documentation site. Start with an existing folder and Node.js 22.17 or newer.
+**mark-static** turns Markdown into a searchable static documentation site. [Try your files in the browser](https://havlli.github.io/mark-static/#try-files) or start from your project with Node.js 22.17 or newer.
 
 ```bash
-npx mark-static dev ./docs
-npx mark-static build ./docs
+npx mark-static dev
+
+# When you are ready to publish
+npx mark-static build
 ```
 
-The preview reloads as you edit. The build writes a static site to `build/`. Install `mark-static` as a development dependency to pin the renderer in your project's lockfile.
+For a single page, add `README.md` to both commands. The preview reloads as you edit. The build writes a static site to `build/`. Install `mark-static` as a development dependency to pin the renderer in your project's lockfile.
 
-You can [set up deployment](../Create-a-Site/content.md#set-up-deployment) at any time. To own the full SvelteKit app, [export your current site](../Create-a-Site/content.md#export-your-current-site) or run `pnpm dlx mark-static@latest init` in an empty directory for a fresh scaffold.
+You can [move existing docs](../Create-a-Site/content.md#move-existing-docs) or [set up deployment](../Publishing/content.md) at any time. To own the full SvelteKit app, [export your current site](../Create-a-Site/content.md#export-your-current-site) or run `pnpm dlx mark-static@latest init` in an empty directory for a fresh scaffold.
 
 ## What Gets Generated
 

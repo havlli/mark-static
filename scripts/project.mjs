@@ -4,7 +4,8 @@ import { findPackageJSON } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { inspect, parseArgs } from 'node:util';
-import { defaultDirectory } from './detect-import.mjs';
+import { countInput, defaultDirectory, formatInput, relativeDir } from './detect-import.mjs';
+import { isPublicPath } from './content-paths.mjs';
 import {
 	detectRepository,
 	matchRepository,
@@ -77,17 +78,39 @@ export async function resolveContent(dir) {
 	return content;
 }
 
+async function resolveInput(input) {
+	const entry = await fs.lstat(input).catch((error) => {
+		if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error;
+	});
+	if (entry?.isFile() || (/\.md$/i.test(input) && !entry?.isDirectory())) {
+		if (!entry) throw new Error('Markdown file not found: ' + input);
+		if (!entry.isFile() || !/\.md$/i.test(input) || !isPublicPath(path.basename(input)))
+			throw new Error('Expected a regular, non-hidden .md file or a Markdown directory: ' + input);
+		return { content: await fs.realpath(input), singleFile: true };
+	}
+	return { content: await resolveContent(input), singleFile: false };
+}
+
+export function describeInput({ root, content, singleFile }) {
+	const count = singleFile ? { pages: 1 } : countInput(content);
+	return 'Using ' + formatInput({ ...count, path: relativeDir(root, content) }) + '.';
+}
+
 export async function resolveRepositoryContent(root, directory, values) {
 	const checkout = repositoryOptions(values.repository, values['repository-path']);
-	const content = await resolveContent(
+	const input = await resolveInput(
 		directory !== undefined
 			? path.resolve(directory)
 			: checkout
 				? repositoryDocs(checkout)
 				: defaultDirectory(root)
 	);
-	const repository = await matchRepository(content, checkout, root, values['static-mdx']);
-	return { content, repository };
+	if (input.singleFile) {
+		if (checkout) throw new Error('--repository requires a Markdown directory, not a single file.');
+		return input;
+	}
+	const repository = await matchRepository(input.content, checkout, root, values['static-mdx']);
+	return { ...input, repository };
 }
 
 export async function loadProject(values, directory) {
@@ -104,11 +127,17 @@ export async function loadProject(values, directory) {
 	if (!config || typeof config !== 'object' || Array.isArray(config))
 		throw new Error('The project config must export a default object.');
 	const configuredContent = path.resolve(root, config.content?.dir ?? 'docs');
-	const { content, repository } = auto
+	const { content, repository, singleFile } = auto
 		? await resolveRepositoryContent(root, directory, values)
-		: { content: await resolveContent(path.resolve(directory ?? configuredContent)) };
-	const detected = auto && detectRepository(content, repository);
+		: await resolveInput(path.resolve(directory ?? configuredContent));
+	const detected = auto && !singleFile && detectRepository(content, repository);
 	if (detected) config = detected.config;
+	// A file has one route. Keep trusted presentation and plugin settings,
+	// without mounting any directories from a folder-oriented project.
+	if (singleFile) {
+		const { site, theme, strict, plugins } = config;
+		config = { site, theme, strict, plugins };
+	}
 	const theme = {
 		preset: values.theme ?? config.theme?.preset ?? 'default',
 		background: values.background ?? config.theme?.background ?? 'none',
@@ -127,10 +156,12 @@ export async function loadProject(values, directory) {
 			.filter((name) => name.endsWith('.css'))
 			.map((name) => name.slice(0, -4))
 	);
-	const site = { ...config.site, name: values.name || config.site?.name || path.basename(content) };
+	const name = singleFile ? path.parse(content).name : path.basename(content);
+	const site = { ...config.site, name: values.name || config.site?.name || name };
 	if (site.language && !/^[a-zA-Z0-9-]+$/.test(site.language))
 		throw new Error('Invalid site language.');
 	const standalone =
+		!singleFile &&
 		!!useConfig &&
 		existsSync(path.join(root, 'scripts/generate-content.mjs')) &&
 		existsSync(path.join(root, 'src/routes'));
@@ -146,6 +177,7 @@ export async function loadProject(values, directory) {
 	return {
 		root,
 		content,
+		singleFile,
 		detected,
 		repository,
 		autoRepair,
@@ -153,6 +185,7 @@ export async function loadProject(values, directory) {
 		standalone,
 		themeDir: values['no-config'] ? null : path.join(root, 'theme'),
 		config: {
+			...(singleFile && { singleFile }),
 			site,
 			theme,
 			homepage: config.homepage,

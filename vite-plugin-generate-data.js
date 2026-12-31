@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { watchFile, unwatchFile } from 'node:fs';
 import fs from 'node:fs/promises';
 import { findPackageJSON } from 'node:module';
 import path from 'node:path';
@@ -129,7 +130,16 @@ export default function dataGenerator(options) {
 	// A checkout may contain the build, dependencies and unrelated work.
 	// Watch individual companion files, including missing images, only.
 	const images = new Set();
-	const references = reviewBuild && collectReferences();
+	const menus = new Set();
+	// Live recovery reuses the current compiler pass and is never written to disk.
+	const liveReview = Boolean(
+		options.preview &&
+		options.pluginRoot &&
+		config.autoRepair &&
+		process.env.INCLUDE_DRAFTS !== 'true'
+	);
+	const reports = new Map();
+	const references = (reviewBuild || liveReview) && collectReferences();
 	const warningKinds = reviewBuild && new Map();
 	const compile = createDocsCompiler({
 		...options,
@@ -142,9 +152,12 @@ export default function dataGenerator(options) {
 			: options.onDiagnostic,
 		preview: options.preview || reviewBuild,
 		autoRepair: config.autoRepair,
-		watchImage: options.preview ? (file) => images.add(file) : undefined
+		watchImage: options.preview
+			? (file, kind) => (kind === 'navigation' ? menus : images).add(file)
+			: undefined
 	});
 	let watcher;
+	let syncMenus;
 	let previous;
 	let searchFiles = new Set();
 	let modules;
@@ -154,6 +167,14 @@ export default function dataGenerator(options) {
 	let legacyPages = new Map();
 	async function refresh(changed = []) {
 		images.clear();
+		menus.clear();
+		if (liveReview) {
+			reports.clear();
+			for (const value of Object.values(references.evidence)) {
+				if (Array.isArray(value)) value.length = 0;
+				else value.clear();
+			}
+		}
 		const {
 			manifest,
 			html,
@@ -168,6 +189,7 @@ export default function dataGenerator(options) {
 			contentIssues
 		} = await compile(changed);
 		if (images.size) watcher?.add([...images]);
+		syncMenus?.();
 		const summary = repairReport(repairs);
 		if (summary !== lastRepairs) {
 			if (summary) console.log(summary);
@@ -190,11 +212,11 @@ export default function dataGenerator(options) {
 		}
 
 		const reset = await stageAssets(rootDir, contentRoot, assets, previous, changed);
-		if (reviewBuild) {
+		if (reviewBuild || (liveReview && unresolved.size)) {
 			// Link and content warnings have richer per-page entries. Keep the
 			// remaining checks (titles, duplicate headings, alt text) separate.
 			const covered = new Set(linkWarnings);
-			const otherWarnings = warnings
+			const otherWarnings = (reviewBuild ? warnings : [])
 				.filter((message) => !covered.has(message))
 				.map((message) => ({ message, kind: warningKinds.get(message) }));
 			const { evidence } = references;
@@ -208,29 +230,30 @@ export default function dataGenerator(options) {
 				config.recovery?.websites?.length ||
 				links.some((link) => link.suggestion)
 			) {
-				await fs.copyFile(
-					path.join(rootDir, 'src/lib/review-website.js'),
-					path.join(rootDir, publicDir, 'review-website.js'),
-					fs.constants.COPYFILE_EXCL
-				);
-				await fs.copyFile(
-					path.join(rootDir, 'src/lib/review-selection.js'),
-					path.join(rootDir, publicDir, selectionFile),
-					fs.constants.COPYFILE_EXCL
-				);
+				for (const [source, file] of [
+					['review-website.js', 'review-website.js'],
+					['review-selection.js', selectionFile]
+				]) {
+					const asset = path.join(rootDir, 'src/lib', source);
+					if (liveReview) reports.set('/' + file, await fs.readFile(asset));
+					else
+						await fs.copyFile(
+							asset,
+							path.join(rootDir, publicDir, file),
+							fs.constants.COPYFILE_EXCL
+						);
+				}
 			}
-			await fs.writeFile(
-				path.join(rootDir, publicDir, reportFile),
-				reviewHtml(
-					unresolved,
-					options.basePath,
-					site?.name || 'Documentation',
-					otherWarnings,
-					links,
-					config.recovery
-				),
-				{ flag: 'wx' }
+			const html = reviewHtml(
+				unresolved,
+				options.basePath,
+				site?.name || 'Documentation',
+				otherWarnings,
+				links,
+				config.recovery
 			);
+			if (liveReview) reports.set('/' + reportFile, html);
+			else await fs.writeFile(path.join(rootDir, publicDir, reportFile), html, { flag: 'wx' });
 		}
 		const next = new Map();
 		for (const [route, redirect] of redirects) {
@@ -271,7 +294,13 @@ export const unresolved = new Map(${JSON.stringify([...unresolved])});`
 			order: 'pre',
 			async handler() {
 				await refresh();
-				return { define: { 'import.meta.env.MARK_STATIC_REVIEW': JSON.stringify(reviewBuild) } };
+				return {
+					define: {
+						'import.meta.env.MARK_STATIC_REVIEW': JSON.stringify(reviewBuild),
+						'import.meta.env.MARK_STATIC_LIVE_REVIEW': JSON.stringify(liveReview),
+						'import.meta.env.MARK_STATIC_SINGLE_FILE': JSON.stringify(Boolean(config.singleFile))
+					}
+				};
 			}
 		},
 		buildStart() {
@@ -287,6 +316,15 @@ export const unresolved = new Map(${JSON.stringify([...unresolved])});`
 		},
 		configureServer(server) {
 			server.middlewares.use((request, response, next) => {
+				const file = request.url.split('?')[0];
+				if (reports.has(file)) {
+					response.setHeader(
+						'Content-Type',
+						file.endsWith('.js') ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8'
+					);
+					response.setHeader('Cache-Control', 'no-store');
+					return response.end(reports.get(file));
+				}
 				if (!legacyPages.size) return next();
 				let route;
 				try {
@@ -329,8 +367,7 @@ export const unresolved = new Map(${JSON.stringify([...unresolved])});`
 			if (imageRoot) roots.push(imageRoot);
 			watcher = server.watcher;
 			watcher.add([...roots, ...images]);
-			server.watcher.on('all', (event, file) => {
-				if (!images.has(file) && !roots.some((root) => inside(root, file))) return;
+			function schedule(file) {
 				if (inside(path.join(rootDir, '.svelte-kit'), file)) return;
 				if (options.excludeDir && inside(options.excludeDir, file)) return;
 				pending.add(file);
@@ -340,8 +377,34 @@ export const unresolved = new Map(${JSON.stringify([...unresolved])});`
 					pending.clear();
 					queue = queue.then(() => update(changed));
 				}, 75);
+			}
+			server.watcher.on('all', (event, file) => {
+				if (images.has(file) || roots.some((root) => inside(root, file))) schedule(file);
 			});
-			server.httpServer?.once('close', () => clearTimeout(timeout));
+			// Vite can miss creation of absent files outside its watched directories.
+			// Poll only the exact candidate menus, never the entire parent checkout.
+			const listeners = new Map();
+			syncMenus = () => {
+				for (const [file, listener] of listeners) {
+					if (menus.has(file)) continue;
+					unwatchFile(file, listener);
+					listeners.delete(file);
+				}
+				for (const file of menus) {
+					if (listeners.has(file) || roots.some((root) => inside(root, file))) continue;
+					const listener = (now, before) => {
+						if (now.nlink || before.nlink) schedule(file);
+					};
+					watchFile(file, { interval: 250, persistent: false }, listener);
+					listeners.set(file, listener);
+				}
+			};
+			syncMenus();
+			server.httpServer?.once('close', () => {
+				syncMenus = undefined;
+				clearTimeout(timeout);
+				for (const [file, listener] of listeners) unwatchFile(file, listener);
+			});
 		}
 	};
 }

@@ -160,6 +160,34 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		nodeModulesLinkType
 	);
 	const cli = path.join(packageDir, 'scripts/create-site.mjs');
+	await t.test('previews a fresh folder and serves the saved site after building', async () => {
+		const cwd = path.join(fixture, 'first preview');
+		await fs.mkdir(path.join(cwd, 'documentation'), { recursive: true });
+		const page = path.join(cwd, 'documentation/index.md');
+		await fs.writeFile(page, '# First guide');
+		await withServer(cli, cwd, ['preview'], async (request, waitFor, logs) => {
+			assert.equal((await request('/')).status, 200);
+			assert.match(logs(), /live preview/i);
+			await fs.writeFile(page, '# Updated guide');
+			await waitFor('/', 'id="updated-guide"');
+			await fs.writeFile(page, '# Work in progress\n\n[Moved](v1/guide.md)');
+			await fs.writeFile(path.join(cwd, 'documentation/guide.md'), '# New guide');
+			await waitFor('/', 'Review issues and suggested repairs');
+			const report = await waitFor('/mark-static-review.html', 'Suggested destination');
+			assert.match(report, /Download selection/);
+			assert.equal((await request('/mark-static-review.js')).status, 200);
+			await fs.writeFile(page, '# Updated guide');
+			await waitFor('/', 'id="updated-guide"');
+			assert.equal((await request('/mark-static-review.html')).status, 404);
+		});
+		const { stdout } = await runNode([cli, 'build', '--base', '/guide'], { cwd });
+		assert.doesNotMatch(stdout, /npm run preview/);
+		assert.match(stdout, /npx mark-static preview/);
+		await fs.rename(path.join(cwd, 'documentation'), path.join(cwd, 'archived'));
+		await withServer(cli, cwd, ['preview'], async (request) => {
+			assert.match(await (await request('/guide/')).text(), /id="updated-guide"/);
+		});
+	});
 	await t.test(
 		'preserves project menus through live edits, import and standalone export',
 		async () => {

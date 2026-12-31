@@ -1,32 +1,40 @@
 # mark-static
 
-**mark-static** turns a folder of Markdown files into a static SvelteKit documentation site.
+**mark-static** turns a Markdown file or folder into a searchable static documentation site.
+
+[Preview my Markdown](https://havlli.github.io/mark-static/#try-files) · [Move existing docs](#import-existing-documentation) · [Publish a site](#deployment)
+
+Paste Markdown or drop files, a folder or a ZIP into the browser preview. Your files stay in the tab. Edit pasted text, choose which pages to share and review missing links or images. Download the searchable site as a single HTML file or a ZIP. Use the CLI for live edits, themes, project navigation and production checks.
 
 [Interactive demo](https://havlli.github.io/mark-static/) · [Example Markdown files](https://github.com/havlli/mark-static/tree/main/src/website/example/docs)
 
-## Preview an existing folder
+## Preview your Markdown
 
 Use Node.js 22.17 or newer. Run this command from a project with a `docs` folder.
 
 ```bash
-npx mark-static dev ./docs
+npx mark-static dev
 ```
 
 Open the local URL printed by the CLI. Edit a Markdown file to reload the preview. The CLI runs SvelteKit in a temporary directory and leaves your project files untouched. Stop the preview with Ctrl+C.
+
+For one page, run `npx mark-static dev README.md`. Only that file and the local images it references below its directory are included. File includes and downloads are disabled in this mode. To include linked pages, choose their shared folder instead.
+
+Run `npx mark-static` to choose a source interactively or `npx mark-static sources` to list likely folders and root Markdown files. Counts include drafts. Run `npx mark-static create my-docs` for a new standalone project.
 
 With no config, preview and build [repair common issues automatically](#automatic-repairs). You can start with the original Markdown and review any remaining issues as you go.
 
 ## Build a static site
 
 ```bash
-npx mark-static build ./docs
+npx mark-static build
 ```
 
-Publish the resulting `build/` directory on a [static host](#deployment). Run `npx mark-static preview` to serve the last build locally. With a folder, `npx mark-static preview ./docs` starts a live preview just like `dev`.
+Publish the resulting `build/` directory on a [static host](#deployment). Run `npx mark-static preview` to serve the last build locally. With no saved site, `preview` starts a live preview. Pass a source path for live edits even after building. To open a custom output directory, use `npx mark-static preview --out-dir public-docs`.
 
 To share a snapshot while links still need work, use [`build --review`](#share-a-static-preview).
 
-Both `dev` and `build` default to `./docs`. Pass `.` explicitly to use the current directory. This example builds a handbook for a GitHub Pages project at `/handbook`.
+Use the same file or folder for `build` as for `dev`, for example `npx mark-static build README.md`. Pass `.` only to include the whole current directory. This example builds a handbook for a GitHub Pages project at `/handbook`.
 
 ```bash
 npx mark-static build ./handbook --name "Team handbook" --base /handbook --out-dir public-docs
@@ -48,9 +56,31 @@ Run `npx mark-static check ./docs` to catch errors and warnings before building.
 
 ## Import existing documentation
 
-Run `npx mark-static dev` from the project root. With no configuration file, the managed CLI prefers `docs/`. If it's missing, the CLI looks for a single `documentation/`, `website/docs/`, `src/content/docs/`, `packages/docs/` or `static/content/` directory. Pass a folder explicitly to resolve a tie or select another location.
+Run `npx mark-static dev` from a trusted project root. With no configuration file, the CLI looks for `docs/`, `documentation/`, `src/docs/`, mdBook sources and other common layouts. With several manuals, choose an explicit path such as `npx mark-static dev docs/framework/react`.
 
 The CLI recognizes common documentation frameworks by their files and package metadata. It looks for a GitHub origin or a package repository and derives the repository path for nested docs. An existing mark-static configuration takes precedence over detection. Use `--no-config` to skip detection, automatic repairs, configuration, plugins and theme overrides.
+
+### Import a public repository or website
+
+Paste a public address into [Move existing docs](https://havlli.github.io/mark-static/#move-docs) to get a command that imports your manual and starts a local preview. To import only, choose one HTTPS source and a new output directory below. Use a source you have permission to reuse.
+
+```bash
+npx mark-static import https://github.com/owner/project --path docs --out-dir manual
+npx mark-static import https://docs.example.org/guide/ --out-dir manual
+```
+
+Review `manual/mark-static-import.json` for copied pages, images and skipped content. Run `cd manual` and `npx mark-static dev`. GitHub imports use one commit and accept `--ref`, `--path` or a tree URL. Static websites are converted to Markdown within the starting HTTPS directory. They default to 25 page attempts (`--max-pages 1` through `100`). Both modes limit downloads to 32 MiB. Use a local checkout for private sources, larger sites, MDX, custom navigation or content generated by scripts.
+
+### Review a migration
+
+Run `npx mark-static import --json` on local docs. The `migration` inventory lists included and omitted sources, diagnostics, old paths, redirects, conflicts and unmatched URLs. If available, supply a local XML sitemap with up to 10,000 URLs (2 MiB). MkDocs URL settings and page permalinks also provide evidence.
+
+```bash
+npx mark-static import --sitemap sitemap.xml
+npx mark-static import --sitemap sitemap.xml --accept-redirects --dry-run
+```
+
+Review the proposals, then replace `--dry-run` with `--write` to save unambiguous redirects in a new config. Remove that new file to undo the import. Existing configs are protected. Build, preview and test old links including fragments before switching hosts.
 
 ### Automatic repairs
 
@@ -1344,6 +1374,10 @@ Development and builds use a live in-memory manifest. For the repository snapsho
 `pnpm check:generated` regenerates content data and fails if the committed generated manifest is stale.
 
 ## Deployment
+
+Run `npx mark-static publish --zip site.zip` for a fresh local production archive. Unzip it and drop the folder containing `index.html` at [Netlify Drop](https://app.netlify.com/drop) to get a public URL. Use `publish --dry-run` to see the file list without saving or uploading. The optional source path works like `build`.
+
+With `NETLIFY_AUTH_TOKEN` set in a trusted project, `npx mark-static publish` asks for confirmation, creates a public Netlify site and checks the deployed homepage. Keep the site ID and use `--site YOUR_SITE_ID` for updates. Use `--yes` only for intentional unattended deployment. Without a token, the command saves `site.zip`. For sites over 100 MiB uncompressed or under a URL prefix, deploy `build/` directly.
 
 When pages and assets share a directory, the build uses the page route's casing for both. For example, `Guides/Install.md` and its image `Guides/Logo.svg` produce `content/guides/install.html` and `content/guides/Logo.svg`. This keeps links working on case-sensitive hosts. The source paths stay unchanged.
 

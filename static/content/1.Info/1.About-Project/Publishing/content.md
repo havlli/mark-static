@@ -1,65 +1,71 @@
 ---
 title: Publishing
-description: Release checks and npm publishing workflow for mark-static.
+description: Publish your Markdown site on GitHub Pages, Netlify, Vercel or another static host.
 order: 5
 ---
 
-# Publishing
+# Publish your documentation
 
-The package is published on npm as `mark-static`. The public install path is:
+Check which pages and images readers will get before making your site public. In the [browser preview](https://havlli.github.io/mark-static/#try-files), use **Choose pages** to exclude private files and **Download HTML** to review the site offline. For a CLI project, run `npx mark-static dev` in your project folder.
 
-```bash
-pnpm dlx mark-static@latest init
-```
+## Get a link from a ZIP
 
-## Release Check
-
-Before publishing a new version, update `package.json` and `CHANGELOG.md`, then run the full release gate:
+In the browser preview, choose **Download site ZIP**. For the full CLI site, run the following command. Append a folder or file such as `README.md` to limit the source.
 
 ```bash
-pnpm release:check
+npx mark-static publish --zip site.zip
 ```
 
-This runs:
+Unzip the file and drag the folder containing `index.html` to [Netlify Drop](https://app.netlify.com/drop). Follow Netlify's sign-in steps and open the link it provides. The ZIP is local until you upload it. Choose a new filename if one already exists.
 
-- `pnpm package:check`
-- `pnpm test`
-- `pnpm test:smoke`
-- `pnpm lint`
-- `pnpm docs:check`
-- `pnpm check:generated`
-- `pnpm build`
-- `pnpm pack:check`
+## Publish directly to Netlify
 
-The same gate runs automatically through `prepublishOnly`.
-
-`pnpm package:check` validates the npm metadata, public publish config, CLI bin, package file allowlist, and release scripts. `pnpm pack:check` runs the package dry run, which also triggers `prepack`. The `prepack` lifecycle repeats the package metadata check, documentation check, and generated-manifest drift check whenever the package is packed or published.
-
-To create an inspectable local tarball without publishing:
+Set `NETLIFY_AUTH_TOKEN` in your environment using a Netlify personal access token. Keep it out of your repository. Use a trusted project, since local configuration and plugins can run during the build.
 
 ```bash
-pnpm release:dry-run
+npx mark-static publish --dry-run
+npx mark-static publish
 ```
 
-The tarball is written to the ignored `package` directory after the full release gate passes.
+The dry run lists every production file without saving or uploading it. Confirm the second command to create a public site. The CLI waits for deployment, checks the homepage and prints the URL. Save the site ID. On the next release, run `npx mark-static publish --site YOUR_SITE_ID` to replace that site. A command without a site ID creates a new site. Check your Netlify plan and usage limits before deploying. Only use `--yes` for intentional, unattended deployments.
 
-## Publish
+Without a token, `publish` saves `site.zip` locally. Both ZIP and direct deployment rebuild for the domain root, with a 100 MiB limit before compression. For larger sites or a URL under a subdirectory, use the [static build](#any-static-host).
 
-Verify the npm account, then publish:
+## GitHub Pages
+
+For a project on GitHub, you can publish every time you update the `main` branch.
+
+1. In the repository, open **Settings → Pages** and choose **GitHub Actions** as the source.
+2. Run the following command at the root of your checkout.
+
+   ```bash
+   npx mark-static setup github-pages
+   ```
+
+3. Review the new `.github/workflows/deploy.yml` file. Commit it with your documentation and push to `main`.
+4. In **Actions**, open **Deploy to GitHub Pages**. When the deployment finishes, open the link in the deployment summary. Test a nested page and an image.
+
+The workflow builds your Markdown and handles the project URL prefix. You can skip the local build. If your docs live in a custom folder, append the path to the setup command, for example `npx mark-static setup github-pages ./handbook`. If your primary branch has another name, update the workflow before committing it.
+
+## Netlify or Vercel
+
+Run `npx mark-static setup netlify` or `npx mark-static setup vercel`. Review and commit the generated file. Connect the repository in your host's dashboard and select Node.js 24. The host builds your site and provides a link after deployment.
+
+Setup only writes local configuration. Add `--dry-run` to see the file first. If you already have a different configuration, merge the relevant settings yourself.
+
+## Any static host
+
+Build a copy and open it locally.
 
 ```bash
-npm whoami
-pnpm publish --access public
+npx mark-static build
+npx mark-static preview
 ```
 
-After publishing, verify the public package flow in an empty directory:
+Upload the contents of `build/` so that `index.html` sits at the root of your site. If the site lives at `https://example.org/manual/`, use `npx mark-static build --base /manual` before uploading. The local preview remembers that path. Rebuild after each edit.
 
-```bash
-pnpm dlx mark-static@latest init
-pnpm install
-pnpm dev
-```
+## Troubleshooting
 
-## Release Contents
-
-Version `0.1.0` was the first public release. It includes the scaffold CLI, app template, presets, static assets, generated content system, docs validation, theme token layer, and deployment targets.
+- If the build stops on broken links, run `npx mark-static dev` and inspect the marked links. A [review snapshot](../Create-a-Site/content.md#share-a-static-preview) can contain unresolved links and source filenames. Keep it separate from production.
+- If the homepage loads without styling, check the deployment prefix and upload the full output, including the `_app/` directory.
+- If a deep link returns 404, check that your host resolves clean paths such as `/content/setup` to the corresponding `.html` file.

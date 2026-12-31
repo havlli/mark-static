@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { lstatSync, opendirSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { URL } from 'node:url';
 import { isPublicPath, projectDocument } from './content-paths.mjs';
@@ -15,11 +15,12 @@ function stat(file) {
 	}
 }
 
-function directory(root, name) {
+function directory(root, name, stayInCheckout = false) {
 	let current = root;
 	for (const segment of name.split('/')) {
 		current = path.join(current, segment);
-		if (!stat(current)?.isDirectory()) return false;
+		if (!stat(current)?.isDirectory() || (stayInCheckout && stat(path.join(current, '.git'))))
+			return false;
 	}
 	return true;
 }
@@ -68,18 +69,185 @@ export const docsDirectories = [
 	'website/docs',
 	'src/content/docs',
 	'packages/docs',
-	'static/content'
+	'static/content',
+	'src/docs',
+	'doc',
+	'book',
+	'guide',
+	'manual',
+	'handbook',
+	'exercises',
+	'site/content'
 ];
 
-export function defaultDirectory(root) {
-	const docs = path.join(root, 'docs');
-	if (stat(docs)) return docs;
-	const found = docsDirectories.slice(1).filter((name) => directory(root, name));
-	if (found.length > 1)
-		throw new Error(
-			'Multiple documentation directories found. Pass one explicitly: ' + found.join(', ')
-		);
-	return found.length ? path.join(root, found[0]) : docs;
+// Discovery only inventories names. Even one huge folder must not force a
+// full listing, and all candidates share the same traversal budget.
+function budget() {
+	return { entries: 16000, directories: 1024 };
+}
+
+function scan(dir, remaining, visit) {
+	if (--remaining.directories < 0 || remaining.entries <= 0) return false;
+	let handle;
+	try {
+		handle = opendirSync(dir);
+		let entry;
+		while ((entry = handle.readSync())) {
+			if (--remaining.entries < 0) return false;
+			if (isPublicPath(entry.name)) visit(entry);
+		}
+		return true;
+	} catch (error) {
+		if (!error.code) throw error;
+		return false;
+	} finally {
+		handle?.closeSync();
+	}
+}
+
+export function countInput(root, remaining = budget(), onDirectory, depth = 0) {
+	let pages = 0;
+	let mdx = 0;
+	const samples = [];
+	function sample(file) {
+		if (!remaining.samples || samples.length >= 3) return;
+		samples.push(file);
+	}
+	let truncated = false;
+	const complete =
+		depth < 12 &&
+		scan(root, remaining, (entry) => {
+			if (entry.isFile()) {
+				if (/\.md$/i.test(entry.name)) pages++;
+				if (/\.mdx$/i.test(entry.name)) mdx++;
+				if (/\.mdx?$/i.test(entry.name)) sample(entry.name);
+			} else if (entry.isDirectory()) {
+				const child = path.join(root, entry.name);
+				if (stat(path.join(child, '.git'))) {
+					truncated = true;
+					return;
+				}
+				const count = countInput(child, remaining, onDirectory, depth + 1);
+				pages += count.pages;
+				mdx += count.mdx;
+				if (remaining.samples) for (const file of count.samples) sample(entry.name + '/' + file);
+				truncated ||= count.truncated;
+			}
+		});
+	const result = {
+		pages,
+		mdx,
+		truncated: truncated || !complete,
+		...(remaining.samples && { samples })
+	};
+	if (pages || mdx) onDirectory?.(root, result);
+	return result;
+}
+
+const languages = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' });
+function language(name) {
+	return /^[a-z]{2}(?:-[a-zA-Z]{2}|-[a-zA-Z]{4})?$/.test(name) && languages.of(name);
+}
+
+function nestedManual(base, part, dir) {
+	if (/^frameworks?\/[^/]+$/.test(part) || /^source\/(?:user-)?guide$/.test(part)) return true;
+	if (/(?:^|\/)(?:docs|manual|handbook)$/.test(part)) return true;
+	if (part === 'src' && /^(?:guide|book)$/.test(base)) return true;
+	if (path.basename(dir) === 'src' && stat(path.join(dir, 'SUMMARY.md'))?.isFile()) return true;
+	return /^(?:(?:guide|languages|locales)\/)?[^/]+$/.test(part) && language(path.basename(dir));
+}
+
+export function discoverInputs(root, { samples = false } = {}) {
+	const remaining = { ...budget(), samples };
+	const local = (name) => directory(root, name, true);
+	const roots = new Set(docsDirectories.filter(local));
+	// A source tree needs mdBook evidence, including in translated books.
+	function book(prefix) {
+		const src = prefix + 'src';
+		if (
+			local(src) &&
+			(stat(path.join(root, prefix, 'book.toml'))?.isFile() ||
+				stat(path.join(root, src, 'SUMMARY.md'))?.isFile())
+		)
+			roots.add(src);
+	}
+	book('');
+	scan(root, remaining, (entry) => {
+		if (entry.isDirectory() && language(entry.name)) book(entry.name + '/');
+	});
+	// Look one level into known collections only. A workspace's top-level
+	// README is not enough to make that workspace a documentation folder.
+	for (const group of ['packages', 'apps', 'manuals', 'books', 'posts', 'locales', 'i18n']) {
+		if (!local(group)) continue;
+		scan(path.join(root, group), remaining, (entry) => {
+			if (!entry.isDirectory()) return;
+			const child = group + '/' + entry.name;
+			if (roots.has(child)) return;
+			if (group === 'packages' || group === 'apps') {
+				if (local(child + '/docs')) roots.add(child + '/docs');
+			} else if (group === 'manuals' || group === 'books' || language(entry.name)) {
+				if (local(child)) roots.add(child);
+			}
+		});
+	}
+	const choices = new Map();
+	for (const base of roots) {
+		const nested = [];
+		const count = countInput(path.join(root, base), remaining, (dir, result) => {
+			const name = relativeDir(root, dir);
+			if (name === base) return;
+			const part = name.slice(base.length + 1);
+			if (nestedManual(base, part, dir)) nested.push({ path: name, ...result });
+		});
+		if (!count.pages && !count.mdx && !count.truncated) continue;
+		// Prefer a focused manual over a wrapper with exactly the same files.
+		// Keep the wider scope as a choice when it has other pages of its own.
+		for (const item of [{ path: base, ...count }, ...nested]) {
+			if (
+				!item.truncated &&
+				nested.some(
+					(other) =>
+						other.path.startsWith(item.path + '/') &&
+						other.pages === item.pages &&
+						other.mdx === item.mdx
+				)
+			)
+				continue;
+			choices.set(item.path, item);
+		}
+	}
+	return [...choices.values()].sort((a, b) => a.path.localeCompare(b.path, 'en'));
+}
+
+export function formatInput({ path: name, pages, mdx, truncated }) {
+	const counts = [pages + ' Markdown file' + (pages === 1 ? '' : 's')];
+	if (mdx) counts.push(mdx + ' MDX');
+	if (truncated) counts.push('partial count');
+	return (name + ' (' + counts.join(', ') + ')').replace(/[\p{Cc}\p{Bidi_Control}]/gu, ' ');
+}
+
+export function defaultDirectory(root, repository = false) {
+	const choices = discoverInputs(root);
+	if (choices.length === 1 && !choices[0].truncated) return path.join(root, choices[0].path);
+	const hint = repository ? 'Specify --repository-path' : 'Pass a Markdown directory explicitly';
+	if (choices.length) {
+		const reason =
+			choices.length > 1
+				? 'Multiple documentation directories found.'
+				: 'Documentation discovery stopped before checking the whole tree.';
+		const list = choices.slice(0, 20).map(formatInput).join(', ');
+		throw new Error(reason + ' ' + hint + ': ' + list + (choices.length > 20 ? ', …' : ''));
+	}
+	// Keep an empty docs/ usable while the first page is being written.
+	if (!repository && directory(root, 'docs', true)) return path.join(root, 'docs');
+	const readme =
+		!repository &&
+		['README.md', 'readme.md', 'Readme.md'].find((name) => stat(path.join(root, name))?.isFile());
+	throw new Error(
+		'Cannot identify the documentation directory. ' +
+			hint +
+			(readme ? ' or run mark-static dev ' + readme + ' to preview only that file.' : '.')
+	);
 }
 
 function github(value, shorthand = false) {
@@ -288,6 +456,8 @@ export function detectImport(content, boundary) {
 			const python = pythonPackages(parent, content);
 			if (Object.keys(python).length) config.pythonPackages = python;
 		}
+		if (path.basename(content) === 'src' && stat(path.join(content, 'SUMMARY.md'))?.isFile())
+			frameworks.add('mdBook');
 		if (path.basename(content) === 'src' && stat(path.join(parent, 'book.toml'))?.isFile()) {
 			frameworks.add('mdBook');
 			for (const name of ['listings', 'examples']) {

@@ -19,7 +19,8 @@
 			"1b2b839fe91df93736c8",
 			"ff293308bec3dc72052b",
 			"36a905930dbb9f3fce1c",
-			"0adea938f9c2273b521a"
+			"0adea938f9c2273b521a",
+			"be217a6124f6010a3041"
 		],
 		"scripts/generate-content.mjs": [
 			"5b431ca131ac4cb7acf1",
@@ -31,7 +32,8 @@
 			"fde7bc5a1dea0921ec9a",
 			"f2380fe09019256fb728",
 			"6bc2d11251ced6aa6b7d",
-			"4aad2c40f187accb1e99"
+			"4aad2c40f187accb1e99",
+			"6fe5bb3bbe8c2b28f58d"
 		],
 		"src/app.css": [
 			"8f493f682471246a58d6",
@@ -150,7 +152,8 @@
 			"f3db37008ed0d218e3fc",
 			"60af1534239feda380cb",
 			"e46338283fcc196b3d5e",
-			"812bea7b98bc9f1289c3"
+			"812bea7b98bc9f1289c3",
+			"e6439d7f8e90a0a4a6b5"
 		],
 		"vite.config.js": ["0524f6a285f43b70908a", "4eb37a7ca1bc92f82e32", "2fa177cfb2eff8c5e571"]
 	},
@@ -183,7 +186,7 @@
 		],
 		"src/lib/server/article.js": ["d76e70a942b289c97032"],
 		"src/lib/shared/DocsHome.svelte": ["cff3ef3b1164b869caf8", "eded6b0137193b8f6498"],
-		"src/lib/shared/PreviewIssues.svelte": ["975594b6e69d81363d8e"],
+		"src/lib/shared/PreviewIssues.svelte": ["975594b6e69d81363d8e", "9cfe450725042357b62d"],
 		"src/lib/server/review.js": [
 			"6eec99bff6215f2f519f",
 			"ad97cfa971c619d99668",
@@ -230,11 +233,16 @@
 		"src/lib/shared/ArticleOutline.svelte": ["54b56d638251eda3330d"],
 		"src/lib/markdown/homepage.js": ["77b93cb228b9d9126464"],
 		"src/lib/shared/ArticleNavigation.svelte": ["4d53ed4ab5d4f0983b65"],
-		"scripts/detect-import.mjs": ["ccdb0555269f97421a54", "2c6dfc2176f8cc15fa1c"],
+		"scripts/detect-import.mjs": [
+			"ccdb0555269f97421a54",
+			"2c6dfc2176f8cc15fa1c",
+			"c5a02f101be81903c7b4"
+		],
 		"scripts/summary.mjs": ["231ef5f0aee5e8314428"],
 		"scripts/myst.mjs": ["57d1495f9a9411d0a2cf"],
 		"src/lib/markdown/myst-directives.js": ["4d69ed00d745b6829c18"],
-		"src/lib/markdown/myst.js": ["f1c67923f4b8c049945d"]
+		"src/lib/markdown/myst.js": ["f1c67923f4b8c049945d"],
+		"scripts/navigation-config.mjs": ["ccad9885b91ac216848e"]
 	},
 	"dependencies": {
 		"dom-serializer": "^3.1.1",
