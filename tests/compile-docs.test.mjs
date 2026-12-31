@@ -1070,6 +1070,33 @@ test('MyST reports unsupported roles, preserves escaped arguments and keeps cycl
 	assert.equal(first.html.get('/content/a'), again.html.get('/content/a'));
 });
 
+test('Sphinx version notices, literal roles, PEP links and MyST tabs preserve nested links and examples', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Manual',
+			'```{versionadded} 2.0\nSee {pep}`440` and {file}`config.ini`.{sup}`1`\n```',
+			':::{deprecated} 4.0\nUse {doc}`new`.\n:::',
+			'```{tab} Unix\nType {kbd}`Ctrl+C`\n```',
+			'```{tab} Windows\nSee [setup](new.md)\n```',
+			'::::{tab-set}\n:::{tab-item} JS\nOne\n:::\n:::{tab-item} Python\n:selected:\n:sync: py\n\nTwo\n:::\n::::'
+		].join('\n\n'),
+		'new.md': '# Current release'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	const html = result.html.get('/');
+	assert.match(html, /Added in version 2\.0/);
+	assert.match(html, /Deprecated since version 4\.0/);
+	assert.match(html, /href="https:\/\/peps.python.org\/pep-0440\/"/);
+	assert.match(html, /<code>config.ini<\/code>\.<sup>1<\/sup>/);
+	assert.match(html, /<kbd>Ctrl\+C<\/kbd>/);
+	assert.equal(html.match(/data-ms-tabs\b/g).length, 2);
+	assert.equal(html.match(/data-ms-panel=/g).length, 4);
+	assert.equal(html.match(/href="\/manual\/content\/new"/g).length, 2);
+	assert.match(html, /data-ms-panel="py" data-ms-default="true"/);
+	assert.match(result.manifest.pages[0].searchText, /Windows/);
+});
+
 test('shared Markdown merges framework sections before indexing, rendering and live updates', async (t) => {
 	const marker = "[//]: # 'Example'";
 	const empty = "[//]: # 'Remove'";

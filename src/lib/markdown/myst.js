@@ -37,6 +37,25 @@ export const mystRole = {
 			/^(?:\{([a-zA-Z][\w:.-]*)\}|:(?:std:)?(doc|ref):)\x60([^\x60\n]+)\x60(?!\x60)/.exec(src);
 		if (!match) return;
 		const role = (match[1] || match[2]).replace(/^std:/, '');
+		if (['file', 'command', 'code', 'literal', 'program', 'samp'].includes(role))
+			return { type: 'codespan', raw: match[0], text: match[3] };
+		if (['kbd', 'sup', 'sub', 'strong', 'emphasis'].includes(role))
+			return {
+				type: 'mystText',
+				raw: match[0],
+				tag: role === 'emphasis' ? 'em' : role,
+				text: match[3]
+			};
+		if (role === 'pep' && /^\d{1,5}$/.test(match[3])) {
+			const text = 'PEP ' + match[3];
+			return {
+				type: 'link',
+				raw: match[0],
+				href: 'https://peps.python.org/pep-' + match[3].padStart(4, '0') + '/',
+				text,
+				tokens: [{ type: 'text', raw: text, text }]
+			};
+		}
 		if (!['doc', 'ref'].includes(role)) {
 			// Preserve the literal argument without importing Sphinx domains.
 			return { type: 'codespan', raw: match[0], text: match[3], mystRoleIssue: match[1] };
@@ -101,6 +120,12 @@ export function mystMarkup(titles) {
 		unsupportedRoles: [],
 		trees: [],
 		extensions: [
+			{
+				name: 'mystText',
+				renderer({ tag, text }) {
+					return '<' + tag + '>' + escapeHtml(text) + '</' + tag + '>';
+				}
+			},
 			{
 				name: 'mystTree',
 				renderer({ tree }) {

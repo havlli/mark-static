@@ -4,6 +4,12 @@ import { mystLabel, mystTarget } from './myst.js';
 const opening = /^( {0,3})(\x60{3,}|~{3,}|:{3,})[ \t]*\{([a-zA-Z][\w:.-]*)\}([^\n]*)(?:\n|$)/;
 const notice =
 	/^(?:admonition|attention|caution|danger|error|hint|important|info|note|seealso|tip|warning)$/;
+const versions = new Map([
+	['versionadded', 'Added in version'],
+	['versionchanged', 'Changed in version'],
+	['deprecated', 'Deprecated since version'],
+	['versionremoved', 'Removed in version']
+]);
 
 // A malformed or unfinished directive is inert. Never let a delimiter in
 // a nested code example close a colon fence and activate the following text.
@@ -46,8 +52,47 @@ function optionsFor(text) {
 	return { options, body: lines.slice(i).join('\n') };
 }
 
+// Consecutive tab directives share one accessible tab list, including
+// tab-item panels inside a longer tab-set fence.
+function tabs(lexer, src, name) {
+	let end = 0;
+	const tokens = [];
+	while (true) {
+		const gap = /^(?:[ \t]*\n)*/.exec(src.slice(end))[0].length;
+		const rest = src.slice(end + gap);
+		const match = opening.exec(rest);
+		if (!match || match[3] !== name || !match[4].trim()) break;
+		const fence = readFence(rest, match);
+		const parsed = fence && optionsFor(fence.body);
+		if (!parsed || [...parsed.options.keys()].some((key) => key !== 'selected' && key !== 'sync'))
+			break;
+		tokens.push({
+			type: 'panel',
+			label: match[4].trim(),
+			value: parsed.options.get('sync'),
+			selected: parsed.options.has('selected'),
+			tokens: blocks(lexer, parsed.body + '\n')
+		});
+		end += gap + fence.raw.length;
+	}
+	if (tokens.length) return { type: 'docsBlock', kind: 'tabs', tokens, raw: src.slice(0, end) };
+}
+
 function staticBlock(lexer, name, argument, body, options, include, raw) {
 	const only = (...keys) => [...options.keys()].every((key) => keys.includes(key));
+	if (name === 'tab-set' && !argument && only('class'))
+		return { type: 'docsBlock', kind: 'plain', tokens: blocks(lexer, body + '\n'), raw };
+	if (versions.has(name) && argument && only('class')) {
+		const warning = name === 'deprecated' || name === 'versionremoved';
+		return {
+			type: 'docsBlock',
+			raw,
+			kind: 'notice',
+			noticeKind: warning ? 'warning' : 'info',
+			title: lexer.inline(versions.get(name) + ' ' + argument),
+			tokens: blocks(lexer, body + '\n')
+		};
+	}
 	if (
 		name === 'toctree' &&
 		!argument &&
@@ -196,7 +241,10 @@ export function mystDirective(include) {
 			const anchor = label && mystLabel.tokenizer('(' + label + ')=');
 			if (label && !anchor) return unsupported();
 			depth++;
-			const token = staticBlock(this.lexer, name, match[4].trim(), body, options, include, raw);
+			const token =
+				name === 'tab' || name === 'tab-item'
+					? tabs(this.lexer, src, name)
+					: staticBlock(this.lexer, name, match[4].trim(), body, options, include, raw);
 			depth--;
 			if (!token) return unsupported();
 			return anchor ? { type: 'docsBlock', raw, kind: 'plain', tokens: [anchor, token] } : token;
