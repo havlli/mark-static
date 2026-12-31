@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.4.20 - 2026-12-31
 
 - Recover missing example directory links from the matching framework in a local GitHub checkout. Saved imports and standalone exports keep the links without copying example code.
 - Keep explicit link repairs when the compiler adds automatic source links.
