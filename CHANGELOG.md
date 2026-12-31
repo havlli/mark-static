@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- Recover shared Markdown articles from frontmatter `ref` during preview, checks, builds and import. Preserve local metadata, text replacements and named section overrides in rendered articles and search.
+- Resolve inherited links against the current framework first. Keep confirmed GitHub fallbacks in `linkRepairs` and report missing sources or malformed overrides for review.
+- Preserve shared articles in saved imports and standalone exports. Recognize original 0.4.20 standalone templates during migration.
+
 ## 0.4.20 - 2026-12-31
 
 - Recover missing example directory links from the matching framework in a local GitHub checkout. Saved imports and standalone exports keep the links without copying example code.

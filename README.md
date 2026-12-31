@@ -281,6 +281,50 @@ The CLI recognizes `framework/<name>` and `frameworks/<name>` in the original pa
 
 The report counts these as repository links. A saved import or standalone export keeps each source page and URL together in `linkRepairs`. The CLI never runs or copies the example directory to create a link.
 
+#### Share Markdown across framework guides
+
+A guide can borrow an article from another framework and supply its own examples. Suppose `docs/framework/react/start.md` contains the following Markdown.
+
+```md
+## Install React Query
+
+Install `@tanstack/react-query`.
+
+[//]: # 'Example'
+
+Call `useQuery` inside a React component.
+
+[//]: # 'Example'
+```
+
+In `docs/framework/vue/start.md`, point `ref` at that file and override just the example.
+
+```md
+---
+title: Get started with Vue
+ref: docs/framework/react/start.md
+replace:
+  react-query: vue-query
+  React: Vue
+---
+
+[//]: # 'Example'
+
+Call `useQuery` in the Vue component's `setup()` function.
+
+[//]: # 'Example'
+```
+
+Run `npx mark-static preview docs` to see both guides. The Vue page keeps its own title, slug and metadata. Its headings, table of contents and search entry use the merged Markdown. An empty marker pair removes the corresponding section. Markers in fenced code are ordinary code. Extra local prose outside the pairs is appended once.
+
+The CLI applies up to 64 ordered text replacements to inherited content only. Keys are literal, with support for escaped punctuation, single brackets such as `[(]` and an unambiguous two-part version written as `\d+\.\d+`. The CLI never runs arbitrary regular expressions from frontmatter.
+
+For a copied guide, use `npx mark-static import ./copy --repository ../upstream --repository-path docs/framework/vue --json`. Review `config.sharedMarkdown` and `config.linkRepairs`. A saved import or standalone export keeps local sources editable and stores a snapshot of each referenced body outside the selected folder. Run the import again to refresh those snapshots. Live preview watches the original files while automatic detection is active.
+
+Use an exact public `.md` or `.markdown` path relative to the content root or a repository path within the same `docs/` or `documentation/` tree. Shared files must be UTF-8, at most 1 MiB and free of further `ref` declarations. Drafts, hidden paths, symlinks and nested checkouts are excluded. A missing source or invalid override leaves the local text available and produces a review warning.
+
+Local pages, examples and explicit repairs take priority. For a relative link inherited from another guide, the CLI can use that guide's published page or a verified source file or example directory on GitHub. It checks the destination offline. Links introduced by local overrides stay with the current guide.
+
 ### Work through import issues
 
 ```bash
