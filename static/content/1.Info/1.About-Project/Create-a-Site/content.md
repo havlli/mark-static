@@ -139,6 +139,18 @@ For a VuePress manual next to `snippets/` and `assets/`, check the recovered cod
 
 Use `import` with `--json` to review `repositoryRecovery`, the proposed image and example directories, and any GitHub links. Add `--write` to save a new configuration. The saved settings refer to local files. Keep the checkout available when you build or export a standalone site while the files are present.
 
+### Link to examples for the current framework
+
+Suppose your project has both `examples/react/basic` and `examples/vue/basic`. A link to `../examples/basic` from `docs/framework/react/guides/start.md` can open the React example directory on GitHub. The same link from the Vue guide opens the Vue example.
+
+To try this with a copy of the React guide, give the CLI its original path in the checkout.
+
+```bash
+npx mark-static import ./copy --repository ../upstream --repository-path docs/framework/react --json
+```
+
+Look for the original page, link and GitHub destination in `config.linkRepairs`. The CLI checks the directory offline and keeps any query or fragment. Local pages take priority. If only the Vue example exists, the React link stays unresolved. Saving or exporting the links leaves the example code in the repository.
+
 ## Upgrade a standalone site
 
 From the root of an existing pnpm scaffold, inspect the migration plan and preview the packaged renderer.
