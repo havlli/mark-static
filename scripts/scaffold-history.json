@@ -17,7 +17,8 @@
 			"357580edf8cdb0166cbc",
 			"681b7386c4e8445dad62",
 			"1b2b839fe91df93736c8",
-			"ff293308bec3dc72052b"
+			"ff293308bec3dc72052b",
+			"36a905930dbb9f3fce1c"
 		],
 		"scripts/generate-content.mjs": [
 			"5b431ca131ac4cb7acf1",
@@ -27,7 +28,8 @@
 			"8499f840cedd9723f5ce",
 			"c5f0a0573acbb12afc63",
 			"fde7bc5a1dea0921ec9a",
-			"f2380fe09019256fb728"
+			"f2380fe09019256fb728",
+			"6bc2d11251ced6aa6b7d"
 		],
 		"src/app.css": [
 			"8f493f682471246a58d6",
@@ -38,7 +40,7 @@
 		"src/app.d.ts": ["1ade2607df55c9a4f3d8"],
 		"src/app.html": ["5b970f73415c6bce4dfe", "ed82585538bea0ee78d4", "e7bddaa5f040cd1581dd"],
 		"src/lib/editions.js": ["cd3f09fd55657ed82760", "6a841dab9fcf449bb23a", "675c14d54ed5cca1c0fc"],
-		"src/lib/markdown/metadata.js": ["6ede403dc1305553ba43"],
+		"src/lib/markdown/metadata.js": ["6ede403dc1305553ba43", "88ee5f56ee37e16d5c0a"],
 		"src/lib/markdown/render-content.js": [
 			"6d7f8f708e8b2bfc97fa",
 			"45b747ee04ac4db4d223",
@@ -46,7 +48,8 @@
 			"b5af9b28ffad46ea3088",
 			"5f44bf577c3b1377ee82",
 			"d609a9545791bea4b80e",
-			"2f1b1b850b4d3e6c2c1f"
+			"2f1b1b850b4d3e6c2c1f",
+			"1b2fd724779cba880485"
 		],
 		"src/lib/messages.js": ["068b8392014b6894dbea", "669195aa6ebecd32d4af"],
 		"src/lib/shared/BaseAnchor.svelte": ["c6e303bc50d19586b84a", "f87f72b8507ed32009a7"],
@@ -164,14 +167,16 @@
 		"scripts/includes.mjs": [
 			"edbd347109da4044737d",
 			"1465ffa073bc80148faa",
-			"f8972697e17395801198"
+			"f8972697e17395801198",
+			"e133bde6182e2015e61d"
 		],
 		"scripts/content-paths.mjs": [
 			"3dc40fb3b771e41d0b55",
 			"70b857d9b87d5f21447b",
 			"0d5d55c79c0fb6f9ca88",
 			"1d0bc98c67e36aeba5f6",
-			"2f80fd94c50aab914603"
+			"2f80fd94c50aab914603",
+			"7b25df57f4e368a97137"
 		],
 		"src/lib/server/article.js": ["d76e70a942b289c97032"],
 		"src/lib/shared/DocsHome.svelte": ["cff3ef3b1164b869caf8", "eded6b0137193b8f6498"],
@@ -192,7 +197,8 @@
 			"c709a4c3831cf479514f",
 			"4d696345bcc4909cba19",
 			"b01e14070872c528830a",
-			"864b54c9a096f6c7e01c"
+			"864b54c9a096f6c7e01c",
+			"c90a58cb4fdd329624cc"
 		],
 		"src/lib/review-selection.js": [
 			"725184edca21349e637e",
@@ -204,14 +210,14 @@
 		"src/lib/review-website.js": ["144a5548322188fc399d", "9a5c8f204e0374dbbcd9"],
 		"scripts/heading-repairs.mjs": ["e1974c63b44f687ea2b6"],
 		"scripts/pymdown-snippets.mjs": ["2b7da9d16a805508fb72"],
-		"src/lib/preview.js": ["c86846304665ba7640fe", "1a938cc19a7c67adeaa6"],
+		"src/lib/preview.js": ["c86846304665ba7640fe", "1a938cc19a7c67adeaa6", "bdaaca4215d1a25eb300"],
 		"src/hooks.server.js": ["0cae2ef16af9431c33cc"],
 		"src/lib/markdown/article.css": ["4c6bbb5eb4dab5eb00a3", "512ed9d9d3a4a73bc329"],
 		"src/lib/markdown/blocks.css": ["de75963482916bef3d22", "efe7e0ae72fdd517993d"],
 		"src/lib/shared/ArticleOutline.svelte": ["54b56d638251eda3330d"],
 		"src/lib/markdown/homepage.js": ["77b93cb228b9d9126464"],
 		"src/lib/shared/ArticleNavigation.svelte": ["4d53ed4ab5d4f0983b65"],
-		"scripts/detect-import.mjs": ["ccdb0555269f97421a54"],
+		"scripts/detect-import.mjs": ["ccdb0555269f97421a54", "2c6dfc2176f8cc15fa1c"],
 		"scripts/summary.mjs": ["231ef5f0aee5e8314428"]
 	},
 	"dependencies": {
