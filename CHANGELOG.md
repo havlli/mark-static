@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.4.21 - 2026-12-31
 
 - Recover shared Markdown articles from frontmatter `ref` during preview, checks, builds and import. Preserve local metadata, text replacements and named section overrides in rendered articles and search.
 - Resolve inherited links against the current framework first. Keep confirmed GitHub fallbacks in `linkRepairs` and report missing sources or malformed overrides for review.
