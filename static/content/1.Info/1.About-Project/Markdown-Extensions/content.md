@@ -477,6 +477,8 @@ guides/index
 
 Use backticks, tildes or colon fences. Put options before the body, one per line or in a flat block between `---` lines. Callouts such as `{warning}`, `{tip}` and `{admonition}` accept Markdown, including links. Use `:name:` for a label. The renderer also supports `{rubric}`, `{image}` and `{code-block}`.
 
+Group adjacent `{tab}` blocks or put `{tab-item}` panels inside a longer `{tab-set}` fence. Give each panel a title after its directive. Use `{versionadded}`, `{versionchanged}`, `{deprecated}` or `{versionremoved}` followed by a version number for a release note. Inline roles can show a filename with `` {file}`config.ini` ``, a key with `` {kbd}`Enter` `` or a Python proposal with `` {pep}`440` ``.
+
 ````md
 ```{include} partials/install.markdown
 :start-after: <!-- begin -->
@@ -493,7 +495,7 @@ Include paths start beside the file that contains the directive. Use `:start-lin
 
 With a matching checkout, a page in `docs/` can include a recognized project document such as `../AUTHORS.md`, `../CHANGES.md` or `../LICENSE`. For a copy, pass `--repository ../upstream` and review `repositoryIncludes` before saving. Missing files get a placeholder. Hidden files, symlinks, arbitrary parent paths and remote includes are unavailable.
 
-Run `npx mark-static import ./docs --json` and inspect `contentIssues` for `myst-label`, `myst-reference`, `myst-directive` and `myst-role`. Replace generated targets such as Sphinx's `genindex` with real pages or links. Generate command output separately and include the result as text. The renderer leaves unsupported directives visible as code and never runs Python configuration, plugins from the imported Sphinx site or command directives. Use `build --strict` to block publication on warnings.
+Run `npx mark-static import ./docs --json` and inspect `contentIssues` for `myst-label`, `myst-reference`, `myst-directive` and `myst-role`. For mixed projects, convert any required reStructuredText pages to Markdown or link to their published URLs. Replace generated targets such as Sphinx's `genindex` with real pages or links. Generate command output separately and include the result as text. The renderer leaves unsupported directives visible as code and never runs Python configuration, plugins from the imported Sphinx site or command directives. Use `build --strict` to block publication on warnings.
 
 (guide/includes)=
 ## File includes
