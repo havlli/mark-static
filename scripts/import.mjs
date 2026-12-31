@@ -460,6 +460,7 @@ function printContentIssues(issues) {
 	if (!issues.length) return;
 	const labels = {
 		'myst-label': 'ambiguous MyST label',
+		'myst-role': 'unsupported MyST role',
 		'myst-directive': 'unsupported MyST directive',
 		'myst-reference': 'unresolved MyST reference',
 		'removed-link': 'removed link',

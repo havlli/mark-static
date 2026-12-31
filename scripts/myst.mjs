@@ -7,13 +7,14 @@ import { orderChapters } from './summary.mjs';
 export function mystIndex(candidates, root) {
 	const labels = new Map();
 	const documents = new Map();
+	const stems = new Map();
 	for (const { prepared, source, page } of candidates) {
 		const { route, title } = page;
 		const file = path.posix.relative(root, source);
 		const stem = file.replace(/\.mdx?$/i, '');
 		const document = { route, title, source, file, trees: prepared.mystTrees };
 		documents.set(file, document);
-		documents.set(stem, documents.has(stem) ? null : document);
+		stems.set(stem, stems.has(stem) ? null : document);
 		for (const { label, id, title } of prepared.mystTargets) {
 			const key = labelKey(label);
 			labels.set(key, !id || labels.has(key) ? null : { route, id, title });
@@ -26,7 +27,7 @@ export function mystIndex(candidates, root) {
 		const file = path.posix.normalize(
 			target.startsWith('/') ? target.slice(1) : path.posix.join(base, target)
 		);
-		return documents.get(file);
+		return documents.get(file) ?? stems.get(file);
 	}
 	return { labels, resolve };
 }

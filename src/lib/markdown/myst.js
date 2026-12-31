@@ -19,7 +19,7 @@ export const mystLabel = {
 };
 
 export function mystTarget(value) {
-	const titled = /^(.+?)\s*<([^<>]+)>$/.exec(value.trim());
+	const titled = /^(.+)<([^<>]+)>$/.exec(value.trim());
 	const target = (titled?.[2] ?? value).trim();
 	const caption = titled?.[1].trim();
 	return { target, caption, text: caption || target };
@@ -29,16 +29,20 @@ export const mystRole = {
 	name: 'mystRole',
 	level: 'inline',
 	start(src) {
-		return src.search(/(?:\{(?:std:)?(?:doc|ref)\}|:(?:std:)?(?:doc|ref):)\x60/);
+		return src.search(/(?:\{[a-zA-Z][\w:.-]*\}|:(?:std:)?(?:doc|ref):)\x60/);
 	},
 	tokenizer(src) {
 		if (this.lexer.state.inLink || this.lexer.state.inRawBlock) return;
 		const match =
-			/^(?:\{(?:std:)?(doc|ref)\}|:(?:std:)?(doc|ref):)\x60([^\x60\n]+)\x60(?!\x60)/.exec(src);
+			/^(?:\{([a-zA-Z][\w:.-]*)\}|:(?:std:)?(doc|ref):)\x60([^\x60\n]+)\x60(?!\x60)/.exec(src);
 		if (!match) return;
+		const role = (match[1] || match[2]).replace(/^std:/, '');
+		if (!['doc', 'ref'].includes(role)) {
+			// Preserve the literal argument without importing Sphinx domains.
+			return { type: 'codespan', raw: match[0], text: match[3], mystRoleIssue: match[1] };
+		}
 		const value = mystTarget(match[3]);
-		if (value.target)
-			return { type: 'mystRole', raw: match[0], role: match[1] || match[2], ...value };
+		if (value.target) return { type: 'mystRole', raw: match[0], role, ...value };
 	}
 };
 
@@ -84,6 +88,7 @@ function contents(node, { title, local, depth }, elements, index) {
 // arbitrary HTML, or let a label displace an authored ID or a heading slug.
 export function mystMarkup(titles) {
 	const markers = new Map();
+	const issues = [];
 	let prefix;
 	function marker(value) {
 		prefix ??= globalThis.crypto.randomUUID();
@@ -92,7 +97,8 @@ export function mystMarkup(titles) {
 		return ' data-ms-myst="' + key + '"';
 	}
 	return {
-		issues: [],
+		issues,
+		unsupportedRoles: [],
 		trees: [],
 		extensions: [
 			{
@@ -135,14 +141,18 @@ export function mystMarkup(titles) {
 			const targets = [];
 			const roles = new Map();
 			const labels = new Map();
+			let contentsCount = 0;
 			for (const [index, node] of elements.entries()) {
 				const key = node.attribs['data-ms-myst'];
 				if (key === undefined) continue;
 				delete node.attribs['data-ms-myst'];
 				const entry = markers.get(key);
 				if (!entry) continue;
-				if (entry.contents) contents(node, entry.contents, elements, index);
-				else if (entry.label) labels.set(node, entry.label);
+				if (entry.contents) {
+					// Each generated outline may repeat all the article's headings.
+					if (++contentsCount <= 16) contents(node, entry.contents, elements, index);
+					else issues.push('contents');
+				} else if (entry.label) labels.set(node, entry.label);
 				else {
 					roles.set(node.attribs, entry);
 					node.name = 'a';
@@ -157,7 +167,8 @@ export function mystMarkup(titles) {
 			for (const [node, label] of labels) {
 				const next = following.get(node);
 				const heading = /^h[1-6]$/.test(next?.name) && next;
-				const title = heading && innerText(heading).replace(/\s+/g, ' ').trim();
+				const caption = heading || (next?.attribs['data-ms-notice'] && next.children[0]);
+				const title = caption && innerText(caption).replace(/\s+/g, ' ').trim();
 				let id = label.replace(/ +/g, '-');
 				if (!anchors.has(id)) {
 					node.attribs.id = id;

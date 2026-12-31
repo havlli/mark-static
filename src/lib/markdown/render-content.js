@@ -292,6 +292,7 @@ function createParser(
 		],
 		walkTokens(token) {
 			if (token.mystIssue) myst.issues.push(token.mystIssue);
+			if (token.mystRoleIssue) myst.unsupportedRoles.push(token.mystRoleIssue);
 			if (token.type === 'mystTree') myst.trees.push(token.tree);
 			// Capture the original block before highlighting mutates its text.
 			// Keep multiple selections in a single fence attached to their block.
@@ -741,6 +742,7 @@ export async function prepareMarkdown(
 		anchors,
 		mystTargets,
 		mystIssues: myst.issues,
+		mystUnsupportedRoles: myst.unsupportedRoles,
 		mystTrees: myst.trees,
 		mystTitles,
 		article: inspectArticle(document, escapedApis, escapedSnippets),

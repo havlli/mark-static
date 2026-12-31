@@ -35,7 +35,7 @@ function optionsFor(text) {
 	for (; i < lines.length; i++) {
 		const match = yaml
 			? /^([\w-]+):(?:[ \t]+(.*))?$/.exec(lines[i])
-			: /^:([\w-]+):[ \t]*(.*)$/.exec(lines[i]);
+			: /^:([\w-]+):(?:[ \t]+(.*))?$/.exec(lines[i]);
 		if (!match) break;
 		const [, key, value = ''] = match;
 		if (options.has(key)) return;

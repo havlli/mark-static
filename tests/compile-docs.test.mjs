@@ -1050,6 +1050,26 @@ test('missing Sphinx toctree entries are reported even in hidden trees', async (
 	);
 });
 
+test('MyST reports unsupported roles, preserves escaped arguments and keeps cyclic titles stable', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Manual\n\n{py:func}`<script>unsafe()</script>` {py:func}`second`\n\n```markdown\n{py:func}`literal`\n```',
+		'a.md': '# A\n\n(left)=\n## See {ref}`right`',
+		'b.md': '# B\n\n(right)=\n## See {ref}`left`',
+		'c.md': '# C\n\n:::{note}\n:doc:`index`\n:::'
+	});
+	const compile = createDocsCompiler(options);
+	const first = await compile();
+	assert.deepEqual(first.contentIssues, [
+		{ source: 'index.md', kind: 'myst-role', target: 'py:func', occurrences: 2 }
+	]);
+	assert.match(first.html.get('/'), /&lt;script&gt;unsafe\(\)&lt;\/script&gt;/);
+	assert.match(first.html.get('/content/c'), /href="\/manual\/">Manual/);
+	const again = await compile();
+	assert.equal(again.stats.rendered, 0);
+	assert.equal(first.html.get('/content/a'), again.html.get('/content/a'));
+});
+
 test('shared Markdown merges framework sections before indexing, rendering and live updates', async (t) => {
 	const marker = "[//]: # 'Example'";
 	const empty = "[//]: # 'Remove'";

@@ -1761,6 +1761,19 @@ function resolvePages(
 				file
 			);
 		const result = prepared.get(source);
+		for (const name of result.mystUnsupportedRoles) {
+			record(source, 'myst-role', name);
+			report(
+				'linkWarning',
+				'myst-role',
+				source +
+					': unsupported MyST role: {' +
+					name +
+					'}. Replace it with static text or a Markdown link.',
+				source,
+				name
+			);
+		}
 		for (const tree of result.mystTrees) {
 			if (!tree.hidden) continue;
 			for (const entry of tree.entries) {

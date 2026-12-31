@@ -594,7 +594,9 @@ async function resolveMyst(context) {
 			context.apiSymbols,
 			titles
 		);
-		context.prepared?.set(source, { body, includes, ...result });
+		// Keep the initial, unexpanded captions as the lookup source. Two
+		// headings can reference each other across incremental rebuilds.
+		context.prepared?.set(source, { body, includes, ...result, mystTargets: prepared.mystTargets });
 		page.headings = result.headings;
 		page.searchText = searchBody(result.sections);
 		item.sections = result.sections;
