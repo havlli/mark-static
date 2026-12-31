@@ -1761,6 +1761,19 @@ function resolvePages(
 				file
 			);
 		const result = prepared.get(source);
+		for (const name of result.mystIssues) {
+			record(source, 'myst-directive', name);
+			report(
+				'linkWarning',
+				'myst-directive',
+				source +
+					': unsupported or incomplete MyST directive: {' +
+					name +
+					'}. Render it as static Markdown or check its options and closing fence.',
+				source,
+				name
+			);
+		}
 		for (const { label } of result.mystTargets) {
 			if (mystEditions.get(page.edition).labels.get(labelKey(label)) !== null) continue;
 			record(source, 'myst-label', label);

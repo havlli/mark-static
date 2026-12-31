@@ -13,6 +13,7 @@ import { parseArticle } from './component-anchors.js';
 import { addArticleControls } from './controls.js';
 import { apiDirective, apiMarkup, symbolicReference } from './api-links.js';
 import { mystMarkup } from './myst.js';
+import { mystDirective } from './myst-directives.js';
 
 export function isExternalUrl(url) {
 	return /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(url);
@@ -279,9 +280,11 @@ function createParser(
 			},
 			{ name: 'blockquote', renderer: renderQuote },
 			...myst.extensions,
-			...(includeExtension ? [includeExtension] : [])
+			...(includeExtension ? [includeExtension] : []),
+			mystDirective(includeExtension?.expandMyst)
 		],
 		walkTokens(token) {
+			if (token.mystIssue) myst.issues.push(token.mystIssue);
 			// Capture the original block before highlighting mutates its text.
 			// Keep multiple selections in a single fence attached to their block.
 			if (token.snippets) {
@@ -729,6 +732,7 @@ export async function prepareMarkdown(
 	return {
 		anchors,
 		mystTargets,
+		mystIssues: myst.issues,
 		mystTitles,
 		article: inspectArticle(document, escapedApis, escapedSnippets),
 		incompleteSnippets: checkSnippets(elements, snippets),

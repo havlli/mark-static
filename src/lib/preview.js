@@ -2,6 +2,7 @@ export const reportFile = 'mark-static-review.html';
 
 export const labels = {
 	'myst-label': 'Ambiguous MyST label',
+	'myst-directive': 'Unsupported or incomplete MyST directive',
 	'myst-reference': 'Unresolved MyST reference',
 	'shared-markdown': 'Check shared Markdown source or overrides',
 	'empty-article': 'Empty article after rendering',

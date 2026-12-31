@@ -5,9 +5,10 @@ import { Marked, Tokenizer } from 'marked';
 import sanitizeHtml from 'sanitize-html';
 import { docsBlock } from './blocks.js';
 import { mystLabel, mystRole } from './myst.js';
+import { mystDirective } from './myst-directives.js';
 
 const extensions = [docsBlock, mystLabel, mystRole];
-const markdownLexer = new Marked({ extensions });
+const markdownLexer = new Marked({ extensions: [...extensions, mystDirective()] });
 
 // Metadata and rendered headings need the same inline URL boundaries.
 export class MarkdownTokenizer extends Tokenizer {
@@ -293,8 +294,9 @@ function flattenIncludes(tokens) {
 }
 
 export function extractMetadata(markdown, includes) {
-	const lexer = includes
-		? new Marked({ extensions: [...extensions, includes.extension()] })
+	const include = includes?.extension();
+	const lexer = include
+		? new Marked({ extensions: [...extensions, include, mystDirective(include.expandMyst)] })
 		: markdownLexer;
 	const tokens = lexer.lexer(markdown, { ...lexer.defaults, tokenizer: new MarkdownTokenizer() });
 	const headings = includes ? flattenIncludes(tokens) : tokens;

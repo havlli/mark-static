@@ -57,6 +57,7 @@ export function mystMarkup(titles) {
 		return ' data-ms-myst="' + key + '"';
 	}
 	return {
+		issues: [],
 		extensions: [
 			{
 				...mystLabel,

@@ -887,6 +887,123 @@ test('MyST roles do not link drafts, unsafe targets, duplicate names or another 
 	assert.equal(result.contentIssues.filter((i) => i.kind === 'myst-label').length, 2);
 });
 
+test('MyST directives render nested Markdown, named admonitions and code without activating examples', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Manual',
+			'::::{admonition} Read **first**\n:class: warning\n:name: message\n\n{doc}`license`\n\n```{note}\nA [link](license.md) in a note\n```\n::::',
+			'```{rubric} Further _reading_\n```',
+			'~~~{image} logo.png\n:alt: The logo\n:width: 75px\n:target: license.md\n~~~',
+			'````{code-block} markdown\n```{include} ../README.md\n```\n````',
+			'```{tip}\n---\nname: hint\n---\n\nUse {ref}`Message <message>`.\n```',
+			'```markdown\n:::{include} ../README.md\n:::\n```',
+			'    ```{program-output} whoami\n    ```'
+		].join('\n\n'),
+		'logo.png': 'logo',
+		'license.md': '# License'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	const html = result.html.get('/');
+	assert.match(html, /data-ms-notice="warning"><strong>Read <strong>first/);
+	assert.match(html, /data-ms-notice="note"/);
+	assert.equal(html.match(/href="\/manual\/content\/license"/g).length, 3);
+	assert.match(html, /href="#message">Message/);
+	assert.match(html, /id="hint"/);
+	assert.match(html, /src="\/manual\/content\/logo.png" alt="The logo" width="75"/);
+	assert.match(html, /Further <em>reading/);
+	assert.match(html, /program-output/);
+	assert.match(result.manifest.pages[0].searchText, /A link in a note/);
+});
+
+test('MyST includes respect selectors, update search and keep literal includes inert', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'```{include} ./partials/page.markdown\n:start-after: BEGIN\n:end-before: END\n```',
+			'```{literalinclude} src/main.py\n:language: python\n:lines: 2,4-5\n```',
+			':::{include} excerpt.txt\n:literal:\n:start-line: 1\n:end-line: 2\n:::'
+		].join('\n\n'),
+		'partials/page.markdown':
+			'Preamble\nBEGIN\n# Guide\n\n```{include} inner.markdown\n```\nEND\nPrivate epilogue',
+		'partials/inner.markdown': '## Welcome\n\nRead {doc}`other`',
+		'other.md': '# Installation',
+		'src/main.py': 'secret\nprint("ok")\nsecret\n{ref}`fake`\n```{include} private.md',
+		'excerpt.txt': 'skip\nverbatim\nskip'
+	});
+	const compile = createDocsCompiler(options);
+	const result = await compile();
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	const html = result.html.get('/');
+	assert.equal(result.manifest.pages.find((p) => p.route === '/').title, 'Guide');
+	assert.match(html, /href="\/manual\/content\/other">Installation/);
+	assert.match(html, /verbatim/);
+	assert.doesNotMatch(html, /secret|skip|Private|Preamble/);
+	assert.match(
+		innerText(parseDocument(html)),
+		/print\("ok"\)\n\{ref\}`fake`\n```\{include\} private.md/
+	);
+	const file = path.join(options.rootDir, 'docs/partials/inner.markdown');
+	await fs.writeFile(file, '## Changed\n\nNew information');
+	const next = await compile([file]);
+	assert.match(next.html.get('/'), /id="changed"/);
+	assert.match(next.manifest.pages.find((p) => p.route === '/').searchText, /New information/);
+});
+
+test('MyST directives guard file boundaries and report inert or unsupported content', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Start',
+			...[
+				'../private.md',
+				'../../README.md',
+				'../readme.md',
+				'hidden.markdown',
+				'loop.markdown',
+				'.env',
+				'linked/file.md',
+				'nested/file.txt',
+				'https://example.com/data.md',
+				'../README.md\n:start-after: missing'
+			].map((name) => '```{include} ' + name + '\n```'),
+			'~~~{literalinclude} binary.py\n~~~',
+			'```{include} ../README.md\n:unsupported: option\n```',
+			'```{program-output} rm something\n```',
+			':::{program-output} echo something\n:::',
+			'```{include} ../README.md'
+		].join('\n\n'),
+		'../README.md': 'secret',
+		'../private.md': 'secret',
+		'../outside/file.md': 'secret',
+		'loop.markdown': ':::{include} loop.markdown\n:::',
+		'hidden.markdown': '---\ndraft: true\n---\nsecret',
+		'.env': 'secret',
+		'nested/.git/config': '',
+		'nested/file.txt': 'secret',
+		'binary.py': 'secret\0'
+	});
+	await fs.symlink('../outside', path.join(options.rootDir, 'docs/linked'));
+	const result = await compileDocs({
+		...options,
+		config: { repositoryIncludes: { dir: '..', files: ['README.md'] } }
+	});
+	assert.match(result.errors.join(), /cannot include a draft/);
+	assert.match(result.errors.join(), /unsupported include path/);
+	assert.match(result.errors.join(), /circular include/);
+	assert.match(result.errors.join(), /invalid include range/);
+	assert.match(result.errors.join(), /expected a UTF-8/);
+	assert.doesNotMatch(result.html.get('/'), /secret/);
+	assert.equal(
+		result.contentIssues.find((i) => i.kind === 'myst-directive' && i.target === 'program-output')
+			.occurrences,
+		2
+	);
+	assert.equal(
+		result.contentIssues.find((i) => i.kind === 'myst-directive' && i.target === 'include')
+			.occurrences,
+		2
+	);
+});
+
 test('shared Markdown merges framework sections before indexing, rendering and live updates', async (t) => {
 	const marker = "[//]: # 'Example'";
 	const empty = "[//]: # 'Remove'";

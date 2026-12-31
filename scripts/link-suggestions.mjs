@@ -7,6 +7,8 @@ import { isLandingFile, stripOrderPrefix } from './generate-content.mjs';
 
 export const actions = {
 	'myst-label': 'Give each MyST label a unique name in this edition.',
+	'myst-directive':
+		'Check the options and closing fence or replace the directive with static Markdown. No Sphinx commands are executed.',
 	'myst-reference':
 		'Publish the referenced document or label in this edition. Replace Sphinx-generated targets with links to published pages.',
 	'shared-markdown':

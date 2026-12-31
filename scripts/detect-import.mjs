@@ -195,6 +195,7 @@ function pythonPackages(root, content) {
 
 export function detectImport(content, boundary) {
 	const frameworks = new Set();
+	if (stat(path.join(content, 'conf.py'))?.isFile()) frameworks.add('Sphinx');
 	const homepages = new Set();
 	const majors = new Set();
 	const packages = new Map();

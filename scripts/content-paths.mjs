@@ -14,7 +14,7 @@ export function projectDocument(name) {
 	return (
 		typeof name === 'string' &&
 		(isLicense(name) ||
-			/^(?:readme|changelog|changes|history|contributing|code_of_conduct|security|licen[cs]e|copying|notice)\.(?:md|markdown)$/i.test(
+			/^(?:readme|authors|changelog|changes|history|contributing|code_of_conduct|security|licen[cs]e|copying|notice)\.(?:md|markdown)$/i.test(
 				name
 			))
 	);

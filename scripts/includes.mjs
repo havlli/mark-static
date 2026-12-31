@@ -16,6 +16,7 @@ import {
 	absent,
 	isLicense,
 	isPublicPath,
+	literalEntries,
 	projectDocument,
 	publicEntry,
 	resolveDirectory
@@ -35,7 +36,7 @@ const exampleFile =
 const markdown = /\.(?:md|markdown)$/i;
 const term = /^\{\{%\s*glossary-term\s+(?:"([\w -]+)"|([\w-]+))\s*%\}\}(?=\s|$)/;
 const includeStart =
-	/\{\{(?:#(?:include|playground|rustdoc_include)|[<%]\s*(?:include|glossary-term))\s|\{\*\s|@\[code\]\(@snippets\//;
+	/\{\{(?:#(?:include|playground|rustdoc_include)|[<%]\s*(?:include|glossary-term))\s|\{\*\s|@\[code\]\(@snippets\/|\{(?:literal)?include\}/;
 const nextInclude = new RegExp('\\n {0,3}(?=' + includeStart.source + '|;*-+8<-+|#{1,6}:::)');
 
 export function resolveRepositoryIncludes(contentRoot, setting) {
@@ -113,6 +114,44 @@ function select(text, selector, rust) {
 	return lines.join('\n');
 }
 
+// MyST uses zero-based, end-exclusive line bounds. Sphinx literalinclude
+// uses one-based inclusive ranges. Invalid selectors must never reveal the
+// entire file, even when the requested start or end marker disappeared.
+function selectMyst(text, options) {
+	const lines = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
+	const ranges = options.get('lines');
+	if (ranges !== undefined) {
+		if (options.size > 1 + Number(options.has('language')) || !ranges) return;
+		const selected = [];
+		let last = 0;
+		for (const part of ranges.split(',')) {
+			const match = /^(\d+)(?:-(\d+))?$/.exec(part.trim());
+			if (!match) return;
+			const start = Number(match[1]);
+			const end = Number(match[2] ?? start);
+			if (start <= last || start > end || end > lines.length) return;
+			selected.push(lines.slice(start - 1, end).join('\n'));
+			last = end;
+		}
+		return selected.join('\n');
+	}
+	const start = options.get('start-line') ?? '0';
+	const end = options.get('end-line') ?? String(lines.length);
+	if (!/^\d+$/.test(start) || !/^\d+$/.test(end) || +start > +end || +end > lines.length) return;
+	text = lines.slice(+start, +end).join('\n');
+	for (const selector of ['start-after', 'end-before']) {
+		if (!options.has(selector)) continue;
+		const marker = options.get(selector);
+		const index = text.indexOf(marker);
+		if (!marker || index < 0) return;
+		text =
+			selector === 'start-after'
+				? text.slice(index + marker.length).replace(/^\n/, '')
+				: text.slice(0, index).replace(/\n$/, '');
+	}
+	return text;
+}
+
 // Scan the original fence only. Code pulled in by one dialect must never
 // turn into a live directive or a closing fence in another dialect.
 function expandFence(fence, expand) {
@@ -170,6 +209,7 @@ export function fileIncludes(context, source, body) {
 	const snippetRequests = [];
 	// Metadata extraction and HTML rendering must see the same inputs.
 	const inputs = new Map();
+	const mystRoots = new Map();
 	function definition(line) {
 		const match = term.exec(line);
 		if (!match) return;
@@ -220,13 +260,20 @@ export function fileIncludes(context, source, body) {
 				return unavailable();
 			}
 			if (spec.problem) return unavailable(spec.problem, false);
+			if (
+				spec.myst &&
+				(!isPublicPath(file.replace(/^(?:\.\.?\/)+/, '')) ||
+					/[%?#\p{Cc}\p{Bidi_Control}]/u.test(file))
+			)
+				return unavailable('unsupported include path');
 			if (spec.vuepress && (!isPublicPath(file) || /[%?#\p{Cc}\p{Bidi_Control}]/u.test(file)))
 				return unavailable('unsupported include path');
 			const svg = spec.pymdown && /\.svg$/i.test(file);
 			const example =
 				codeFile.test(file) ||
 				(spec.vuepress && /\.nu$/i.test(file)) ||
-				(spec.pymdown && (exampleFile.test(file) || isLicense(file)));
+				(spec.pymdown && (exampleFile.test(file) || isLicense(file))) ||
+				(spec.myst && (exampleFile.test(file) || isLicense(path.posix.basename(file))));
 			if (/^(?:\/|\w+:)/.test(file) || /[\\\0]/.test(file))
 				return unavailable('unsupported include path');
 			if (stack.length > 12 || ++count > 256) return unavailable('include limit exceeded');
@@ -279,6 +326,17 @@ export function fileIncludes(context, source, body) {
 				if (absent(contentRoot, first)) relative = name = file.slice(repositoryPath.length + 1);
 			}
 			let repositoryFile;
+			// Only the precise path from this manual to an allowlisted checkout
+			// document can leave the Markdown tree. Its actual directory may
+			// have been relocated by a copied import or standalone export.
+			if (spec.myst && !prefix && repositoryIncludes) {
+				const document = path.posix.basename(name);
+				const depth = isPublicPath(repositoryPath) ? repositoryPath.split('/').length : 1;
+				if (repositoryIncludes.files.has(document) && name === '../'.repeat(depth) + document) {
+					dir = repositoryIncludes.root;
+					repositoryFile = relative = name = document;
+				}
+			}
 			if (
 				spec.pymdown &&
 				!base &&
@@ -309,6 +367,11 @@ export function fileIncludes(context, source, body) {
 				return unavailable('unsupported include path');
 			const absolute = path.join(dir, relative);
 			files.set(identity, { absolute, prefix, relative, repositoryFile });
+			if (spec.myst) {
+				if (!mystRoots.has(dir)) mystRoots.set(dir, literalEntries(dir));
+				if (!mystRoots.get(dir).entry(relative)?.isFile())
+					return unavailable('missing or unsafe include', false);
+			}
 			let input = inputs.get(absolute);
 			if (!input) {
 				// Explicit roots can point to a trusted checkout of their own.
@@ -341,7 +404,11 @@ export function fileIncludes(context, source, body) {
 				if (parsed.data.draft && !includeDrafts) return unavailable('cannot include a draft');
 				text = parsed.content;
 			}
-			text = spec.pymdown ? selectSnippet(text, selector) : select(text, selector, rust);
+			text = spec.myst
+				? selectMyst(text, spec.myst)
+				: spec.pymdown
+					? selectSnippet(text, selector)
+					: select(text, selector, rust);
 			if (text === undefined) return unavailable('invalid include range or anchor');
 			files.get(identity).included = true;
 			if (!fenced && svg && !selector) return snippetImage(raw, name, text);
@@ -359,11 +426,12 @@ export function fileIncludes(context, source, body) {
 				raw,
 				text,
 				snippets: [{ target, empty: !text.trim() }],
-				lang: highlight ? lang + ' hl[' + highlight + ']' : lang
+				lang: spec.language || (highlight ? lang + ' hl[' + highlight + ']' : lang)
 			};
 		}
 		return {
 			name: 'fileInclude',
+			expandMyst: expand,
 			level: 'block',
 			start(src) {
 				const index = src.search(nextInclude);
