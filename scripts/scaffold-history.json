@@ -16,7 +16,8 @@
 			"641bd06156738fa43688",
 			"357580edf8cdb0166cbc",
 			"681b7386c4e8445dad62",
-			"1b2b839fe91df93736c8"
+			"1b2b839fe91df93736c8",
+			"ff293308bec3dc72052b"
 		],
 		"scripts/generate-content.mjs": [
 			"5b431ca131ac4cb7acf1",
@@ -25,7 +26,8 @@
 			"50f01943b846c782afa3",
 			"8499f840cedd9723f5ce",
 			"c5f0a0573acbb12afc63",
-			"fde7bc5a1dea0921ec9a"
+			"fde7bc5a1dea0921ec9a",
+			"f2380fe09019256fb728"
 		],
 		"src/app.css": [
 			"8f493f682471246a58d6",
@@ -151,9 +153,10 @@
 		"scripts/automatic-repairs.mjs": [
 			"aa7eb8c349cf81ea52b7",
 			"e6f2ac80c5689a5de26d",
-			"cbfcfc6f2293d05f1c37"
+			"cbfcfc6f2293d05f1c37",
+			"1ced06957a1218313755"
 		],
-		"scripts/sibling-docs.mjs": ["dee13298bc70eb548f84"],
+		"scripts/sibling-docs.mjs": ["dee13298bc70eb548f84", "b3ac82f7941ba8b1e6fb"],
 		"scripts/url-prefixes.mjs": ["318d7672bd96835830c2"],
 		"scripts/plugins.mjs": ["0d56b85b20f281aac57e"],
 		"src/routes/+page.server.js": ["55a7bf3d179ef411b7d7"],
@@ -167,7 +170,8 @@
 			"3dc40fb3b771e41d0b55",
 			"70b857d9b87d5f21447b",
 			"0d5d55c79c0fb6f9ca88",
-			"1d0bc98c67e36aeba5f6"
+			"1d0bc98c67e36aeba5f6",
+			"2f80fd94c50aab914603"
 		],
 		"src/lib/server/article.js": ["d76e70a942b289c97032"],
 		"src/lib/shared/DocsHome.svelte": ["cff3ef3b1164b869caf8", "eded6b0137193b8f6498"],
@@ -187,7 +191,8 @@
 			"59bff4e226daad2816fc",
 			"c709a4c3831cf479514f",
 			"4d696345bcc4909cba19",
-			"b01e14070872c528830a"
+			"b01e14070872c528830a",
+			"864b54c9a096f6c7e01c"
 		],
 		"src/lib/review-selection.js": [
 			"725184edca21349e637e",
@@ -199,7 +204,7 @@
 		"src/lib/review-website.js": ["144a5548322188fc399d", "9a5c8f204e0374dbbcd9"],
 		"scripts/heading-repairs.mjs": ["e1974c63b44f687ea2b6"],
 		"scripts/pymdown-snippets.mjs": ["2b7da9d16a805508fb72"],
-		"src/lib/preview.js": ["c86846304665ba7640fe"],
+		"src/lib/preview.js": ["c86846304665ba7640fe", "1a938cc19a7c67adeaa6"],
 		"src/hooks.server.js": ["0cae2ef16af9431c33cc"],
 		"src/lib/markdown/article.css": ["4c6bbb5eb4dab5eb00a3", "512ed9d9d3a4a73bc329"],
 		"src/lib/markdown/blocks.css": ["de75963482916bef3d22", "efe7e0ae72fdd517993d"],
