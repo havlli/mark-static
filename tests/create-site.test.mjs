@@ -158,6 +158,9 @@ test('published package contains the scaffold CLI template payload', async () =>
 	assert.equal(files.has('scripts/automatic-repairs.mjs'), true);
 	assert.equal(files.has('scripts/sibling-docs.mjs'), true);
 	assert.equal(files.has('scripts/shared-markdown.mjs'), true);
+	assert.equal(files.has('scripts/myst.mjs'), true);
+	assert.equal(files.has('src/lib/markdown/myst.js'), true);
+	assert.equal(files.has('src/lib/markdown/myst-directives.js'), true);
 	assert.equal(files.has('scripts/snippet-roots.mjs'), true);
 	assert.equal(files.has('scripts/link-suggestions.mjs'), true);
 	assert.equal(files.has('scripts/import-repairs.mjs'), true);
@@ -1305,6 +1308,36 @@ test('checkout recovery confirms outside directory and example links before expo
 	await assert.rejects(run('check', ...args), /Found 8 documentation issue/);
 	await fs.rename(path.join(cwd, 'repo'), path.join(cwd, 'gone'));
 	await runCli(['check'], { cwd: exported });
+});
+
+test('Sphinx imports, checks and exports keep only referenced project documents without running conf.py', async (t) => {
+	const home =
+		'# Manual\n\n[Details](labels/details)\n\n```{note}\nRead {doc}`authors`\n```\n\n```{toctree}\n:hidden:\n\nauthors\n```';
+	const authors = '```{include} ../AUTHORS.md\n```';
+	const { cwd, inspect, run } = await importFixture(t, {
+		'copy/index.md': home,
+		'copy/authors.md': authors,
+		'upstream/docs/index.md': home,
+		'upstream/docs/authors.md': authors,
+		'upstream/docs/conf.py': 'raise RuntimeError("do not evaluate")',
+		'upstream/AUTHORS.md': '# Authors\n\n(labels/details)=\n\n## Details\n\nThe contributors',
+		'upstream/README.md': 'unreferenced',
+		'upstream/.git/config': '[remote "origin"]\nurl = https://github.com/acme/manual.git'
+	});
+	const detached = await inspect('copy');
+	assert.ok(detached.contentIssues.some((i) => i.kind === 'unavailable-include'));
+	const args = ['copy', '--repository', 'upstream'];
+	const plan = await inspect(...args, '--write');
+	assert.deepEqual(plan.frameworks, ['Sphinx']);
+	assert.deepEqual(plan.config.repositoryIncludes, { dir: '../upstream', files: ['AUTHORS.md'] });
+	assert.deepEqual([...plan.errors, ...plan.warnings, ...plan.contentIssues], []);
+	await run('check');
+	await run('eject', 'exported');
+	const site = path.join(cwd, 'exported');
+	assert.deepEqual(await fs.readdir(path.join(site, 'includes/repository')), ['AUTHORS.md']);
+	assert.equal(await fs.readFile(path.join(site, 'static/content/authors.md'), 'utf8'), authors);
+	await fs.rename(path.join(cwd, 'upstream'), path.join(cwd, 'gone'));
+	await runCli(['check'], { cwd: site });
 });
 
 test('shared Markdown survives import and standalone export without the checkout', async (t) => {
