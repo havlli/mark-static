@@ -1,3 +1,4 @@
+import { Lexer } from 'marked';
 import { blocks, escapeHtml } from './blocks.js';
 import { mystLabel, mystTarget } from './myst.js';
 
@@ -78,8 +79,89 @@ function tabs(lexer, src, name) {
 	if (tokens.length) return { type: 'docsBlock', kind: 'tabs', tokens, raw: src.slice(0, end) };
 }
 
+// Validate the full two-level list with a plain block lexer first. An
+// invalid table must not register definitions, expand includes or run any
+// other document extensions. Keep the de-indented cell sources, including
+// nested lists, blank cells and literal fences, for the document lexer.
+function listTable(lexer, raw, argument, body, options) {
+	const [list, extra] = new Lexer({ gfm: false })
+		.blockTokens(body)
+		.filter((token) => token.type !== 'space');
+	if (extra || list?.type !== 'list' || list.ordered) return;
+	const rows = [];
+	for (const item of list.items) {
+		const [row, extra] = item.tokens.filter((token) => token.type !== 'space');
+		if (extra || row?.type !== 'list' || row.ordered) return;
+		if (rows.length && row.items.length !== rows[0].length) return;
+		rows.push(row.items.map((cell) => cell.text));
+	}
+	const columns = rows[0].length;
+	const headers = options.get('header-rows') ?? '0';
+	const stubs = options.get('stub-columns') ?? '0';
+	if (!/^\d+$/.test(headers) || Number(headers) >= rows.length) return;
+	if (!/^\d+$/.test(stubs) || Number(stubs) > columns) return;
+	const align = options.get('align');
+	const width = options.get('width');
+	if (align !== undefined && !/^(?:left|center|right)$/.test(align)) return;
+	if (width !== undefined && !/^[1-9]\d*(?:px|%)?$/.test(width)) return;
+	const sizes = options.get('widths') ?? 'auto';
+	let widths;
+	if (sizes !== 'auto') {
+		const parts = sizes.split(/\s*,\s*|\s+/);
+		if (parts.length !== columns || !parts.every((s) => /^[1-9]\d{0,8}$/.test(s))) return;
+		const total = parts.reduce((sum, size) => sum + Number(size), 0);
+		widths = parts.map((size) => Math.round((Number(size) * 10000) / total) / 100);
+	}
+	return {
+		type: 'mystTable',
+		raw,
+		headers: Number(headers),
+		stubs: Number(stubs),
+		align,
+		width: width?.replace(/px$/, ''),
+		widths,
+		caption: lexer.inline(argument),
+		rows: rows.map((row) => row.map((cell) => blocks(lexer, cell + '\n')))
+	};
+}
+
+export const mystTable = {
+	name: 'mystTable',
+	childTokens: ['caption', 'rows'],
+	renderer({ caption, rows, headers, stubs, align, width, widths }) {
+		const { parser } = this;
+		const alignment = align ? ' data-ms-align="' + align + '"' : '';
+		const size = width ? ' width="' + width + '"' : '';
+		let html = '<table' + alignment + size + '>';
+		if (caption.length) html += '<caption>' + parser.parseInline(caption) + '</caption>';
+		if (widths)
+			html += '<colgroup>' + widths.map((n) => '<col width="' + n + '%">').join('') + '</colgroup>';
+		if (headers) html += '<thead>';
+		for (const [i, row] of rows.entries()) {
+			if (i === headers) html += headers ? '</thead><tbody>' : '<tbody>';
+			html += '<tr>';
+			for (const [j, cell] of row.entries()) {
+				const scope = i < headers ? 'col' : j < stubs ? 'row' : '';
+				html += scope ? '<th scope="' + scope + '">' : '<td>';
+				html +=
+					cell.length === 1 && cell[0].type === 'paragraph'
+						? parser.parseInline(cell[0].tokens)
+						: parser.parse(cell);
+				html += scope ? '</th>' : '</td>';
+			}
+			html += '</tr>';
+		}
+		return html + '</tbody></table>\n';
+	}
+};
+
 function staticBlock(lexer, name, argument, body, options, include, raw) {
 	const only = (...keys) => [...options.keys()].every((key) => keys.includes(key));
+	if (
+		name === 'list-table' &&
+		only('header-rows', 'stub-columns', 'widths', 'width', 'align', 'class')
+	)
+		return listTable(lexer, raw, argument, body, options);
 	if (name === 'tab-set' && !argument && only('class'))
 		return { type: 'docsBlock', kind: 'plain', tokens: blocks(lexer, body + '\n'), raw };
 	if (versions.has(name) && argument && only('class')) {

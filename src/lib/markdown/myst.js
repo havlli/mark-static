@@ -223,7 +223,10 @@ export function mystMarkup(titles) {
 			for (const [node, label] of labels) {
 				const next = following.get(node);
 				const heading = /^h[1-6]$/.test(next?.name) && next;
-				const caption = heading || (next?.attribs['data-ms-notice'] && next.children[0]);
+				const caption =
+					heading ||
+					(next?.attribs['data-ms-notice'] && next.children[0]) ||
+					(next?.name === 'table' && next.children[0]?.name === 'caption' && next.children[0]);
 				const title = caption && innerText(caption).replace(/\s+/g, ' ').trim();
 				let id = label.replace(/ +/g, '-');
 				if (!anchors.has(id)) {

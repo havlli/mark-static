@@ -13,7 +13,7 @@ import { parseArticle } from './component-anchors.js';
 import { addArticleControls } from './controls.js';
 import { apiDirective, apiMarkup, symbolicReference } from './api-links.js';
 import { mystMarkup } from './myst.js';
-import { mystDirective } from './myst-directives.js';
+import { mystDirective, mystTable } from './myst-directives.js';
 
 export function isExternalUrl(url) {
 	return /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(url);
@@ -67,8 +67,10 @@ const sanitizeRenderedMarkdown = (html) =>
 				'data-ms-default',
 				'data-ms-myst'
 			],
+			table: ['width', 'data-ms-align'],
+			col: ['width'],
 			td: ['align'],
-			th: ['align']
+			th: ['align', 'scope']
 		},
 		allowedSchemes: ['http', 'https', 'mailto', 'tel'],
 		allowProtocolRelative: false,
@@ -287,6 +289,7 @@ function createParser(
 			},
 			{ name: 'blockquote', renderer: renderQuote },
 			...myst.extensions,
+			mystTable,
 			...(includeExtension ? [includeExtension] : []),
 			mystDirective(includeExtension?.expandMyst)
 		],

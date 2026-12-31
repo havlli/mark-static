@@ -1034,6 +1034,137 @@ test('MyST directives render nested Markdown, named admonitions and code without
 	assert.match(result.manifest.pages[0].searchText, /A link in a note/);
 });
 
+test('MyST list tables render captions, scoped headers, named targets and nested Markdown', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Topics',
+			'See [](guide:options).',
+			'::::{list-table} Available **options**',
+			':name: guide:options',
+			':width: 100%',
+			':widths: 1, 3',
+			':align: center',
+			':header-rows: 1',
+			':stub-columns: 1',
+			'',
+			'*   - Key',
+			'    - Details',
+			'*   - `theme`',
+			'    - See [](theme:settings) or {doc}`theme`.',
+			'',
+			'      Second paragraph with [a **link**][more] and ![Logo](logo.png).',
+			'*   - Tools',
+			'    - - First | second',
+			'      - Third',
+			'*   - Empty',
+			'    -',
+			'::::',
+			'',
+			'[more]: theme.md'
+		].join('\n'),
+		'theme.md': '# Configure\n\n(theme:settings)=\n## Color palette\n\nSee {ref}`guide:options`.',
+		'logo.png': 'logo'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	const html = result.html.get('/');
+	assert.match(html, /href="#guide:options">Available options<\/a>/);
+	assert.match(
+		result.html.get('/content/theme'),
+		/href="\/manual\/#guide:options">Available options/
+	);
+	assert.match(
+		html,
+		/<table data-ms-align="center" width="100%"><caption>Available <strong>options<\/strong><\/caption>/
+	);
+	assert.match(html, /<colgroup><col width="25%"><col width="75%"><\/colgroup>/);
+	assert.match(
+		html,
+		/<thead><tr><th scope="col">Key<\/th><th scope="col">Details<\/th><\/tr><\/thead>/
+	);
+	assert.match(html, /<tbody><tr><th scope="row"><code>theme<\/code><\/th><td><p>See /);
+	assert.match(html, /href="\/manual\/content\/theme#theme:settings">Color palette/);
+	assert.match(
+		html,
+		/<p>Second paragraph with <a href="\/manual\/content\/theme">a <strong>link<\/strong>/
+	);
+	assert.match(html, /<img src="\/manual\/content\/logo.png" alt="Logo"/);
+	assert.match(html, /<li>First \| second<\/li>/);
+	assert.match(html, /<th scope="row">Empty<\/th><td><\/td>/);
+	assert.match(
+		result.manifest.pages.find((p) => p.route === '/').searchText,
+		/Key Details theme See Color palette or Configure\. Second paragraph/
+	);
+});
+
+test('MyST list tables retain literal code, include checks and missing links inside cells', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Examples',
+			'`````{list-table}',
+			'---',
+			'widths: auto',
+			'---',
+			'- * ````md',
+			'    ```{include} missing.txt',
+			'    ```',
+			'    [](made:up)',
+			'    ````',
+			'  * ```{include} partial.markdown',
+			'    ```',
+			'- * [Bad link](missing.md)',
+			'  * <script>alert(1)</script><b onclick="bad()">Safe</b>',
+			'`````'
+		].join('\n'),
+		'partial.markdown': 'Included *text* with [](guide.md).',
+		'guide.md': '# A real page'
+	});
+	const result = await compileDocs({ ...options, preview: true });
+	assert.equal(result.errors.length, 1);
+	assert.match(result.errors[0], /missing.md/);
+	assert.deepEqual(result.warnings, []);
+	const html = result.html.get('/');
+	assert.match(html, /<table><tbody><tr><td><pre><code class="hljs language-md">/);
+	assert.match(html, /missing.txt/);
+	assert.match(html, /Included <em>text<\/em> with <a href="\/manual\/content\/guide">A real page/);
+	assert.match(html, /data-ms-unresolved="link"/);
+	assert.doesNotMatch(html, /<thead>|<script|onclick|alert\(1\)|Include unavailable/);
+});
+
+test('malformed MyST list tables stay literal without activating links, includes or labels', async (t) => {
+	const invalid = [
+		'* - One\n  - Two\n* - ```{include} missing.txt\n    ```',
+		'* - [Link](missing.md)\n\nTrailing text',
+		'* Only one list level',
+		'1. - Ordered',
+		':header-rows: 1\n* - Just a header',
+		':stub-columns: -1\n* - Text',
+		':widths: 10 20\n* - Text',
+		':width: 1" onclick="alert(1)\n* - Text',
+		':unknown: option\n* - Text'
+	];
+	const options = await fixture(t, {
+		'index.md': [
+			'# Bad tables',
+			...invalid.map((body) => '````{list-table}\n:name: invalid\n' + body + '\n````'),
+			'````md\n```{list-table}\n* - [](missing.md)\n```\n````',
+			':::{list-table}\n* - Unfinished'
+		].join('\n\n')
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual(result.errors, []);
+	assert.deepEqual(result.contentIssues, [
+		{
+			source: 'index.md',
+			kind: 'myst-directive',
+			target: 'list-table',
+			occurrences: invalid.length + 1
+		}
+	]);
+	assert.doesNotMatch(result.html.get('/'), /<table|<a |id="invalid"|Include unavailable/);
+	assert.match(result.html.get('/'), /Trailing text/);
+});
+
 test('MyST includes respect selectors, update search and keep literal includes inert', async (t) => {
 	const options = await fixture(t, {
 		'index.md': [
