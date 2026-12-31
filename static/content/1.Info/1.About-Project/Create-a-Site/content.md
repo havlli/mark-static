@@ -151,6 +151,38 @@ npx mark-static import ./copy --repository ../upstream --repository-path docs/fr
 
 Look for the original page, link and GitHub destination in `config.linkRepairs`. The CLI checks the directory offline and keeps any query or fragment. Local pages take priority. If only the Vue example exists, the React link stays unresolved. Saving or exporting the links leaves the example code in the repository.
 
+### Reuse an article across frameworks
+
+Suppose `docs/framework/react/start.md` explains how to install `@tanstack/react-query`. It marks the start and end of an example with the same line, `[//]: # 'Example'`. You can reuse the article in `docs/framework/vue/start.md` with a different title, package name and example.
+
+```md
+---
+title: Get started with Vue
+ref: docs/framework/react/start.md
+replace:
+  react-query: vue-query
+  React: Vue
+---
+
+[//]: # 'Example'
+
+Call `useQuery` inside the Vue component's `setup()` function.
+
+[//]: # 'Example'
+```
+
+Run `npx mark-static preview docs`. Edit the shared article to see both pages update. Text replacements apply to the shared Markdown before the local example goes in. To remove an example, put the matching marker lines together with nothing between them.
+
+For a copy of the Vue guide, inspect the recovered articles and links before you save the import.
+
+```bash
+npx mark-static import ./copy --repository ../upstream --repository-path docs/framework/vue --json
+```
+
+Look in `config.sharedMarkdown` for editable local file paths and snapshots of shared articles outside your folder. Repeat the import to refresh those snapshots. Check `config.linkRepairs` for links that use the original framework's GitHub files or examples when your guide has no matching destination.
+
+Use the exact path to a public Markdown file. The CLI skips drafts, symlinks and chains of references. If the file is missing or a local section has no matching pair, the review report points to the affected page and the local text stays available.
+
 ## Upgrade a standalone site
 
 From the root of an existing pnpm scaffold, inspect the migration plan and preview the packaged renderer.
