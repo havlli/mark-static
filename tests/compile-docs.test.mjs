@@ -909,6 +909,7 @@ test('MyST implicit links keep real local pages, external links, linked images a
 		'index.md': [
 			'# Manual',
 			'[](topic) [](<a file.md>) [](https://example.org/) [Mail](mailto:me@example.com)',
+			'[](logo.png) [](other.md#topic-extra)',
 			'[![Logo](logo.png)](topic.md) [![More](logo.png)](topic:extra)',
 			'`[](topic:fake)` \\[](topic:fake)',
 			'```md\n[](topic:fake)\n(topic:fake)=\n```',
@@ -918,7 +919,7 @@ test('MyST implicit links keep real local pages, external links, linked images a
 		'topic.md': '# Actual page',
 		'a file.md': '# Reading & writing',
 		'logo.png': 'logo',
-		'other.md': '# Other\n\n(topic)=\n(javascript:alert)=\n(topic:extra)=\n## Extra'
+		'other.md': '# Other\n\n(topic)=\n(logo.png)=\n(javascript:alert)=\n(topic:extra)=\n## Extra'
 	});
 	const result = await compileDocs(options);
 	assert.deepEqual(result.errors, []);
@@ -927,6 +928,8 @@ test('MyST implicit links keep real local pages, external links, linked images a
 	assert.match(html, />Reading &amp; writing<\/a>/);
 	assert.match(html, /rel="noopener noreferrer">https:\/\/example.org\/<\/a>/);
 	assert.match(html, /href="mailto:me@example.com">Mail/);
+	assert.match(html, /href="\/manual\/content\/logo.png">logo.png<\/a>/);
+	assert.match(html, /href="\/manual\/content\/other#topic-extra">Extra<\/a>/);
 	assert.match(html, /href="\/manual\/content\/topic"><img /);
 	assert.match(html, /href="\/manual\/content\/other#topic:extra"><img /);
 	assert.match(html, /<code>\[\]\(topic:fake\)<\/code>/);

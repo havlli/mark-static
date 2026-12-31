@@ -575,7 +575,11 @@ async function resolveMyst(context) {
 		)
 	)
 		return;
-	const index = mystIndex(candidates, toPosixPath(path.relative(contentRoot, editionRoot)));
+	const index = mystIndex(
+		candidates,
+		toPosixPath(path.relative(contentRoot, editionRoot)),
+		contentRoot
+	);
 	context.mystEditions?.set(context.edition.prefix, index);
 	for (const item of candidates) {
 		const { prepared, source, page } = item;

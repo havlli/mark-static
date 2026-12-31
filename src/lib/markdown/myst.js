@@ -188,7 +188,6 @@ export function mystMarkup(titles) {
 			}
 		],
 		collect(elements, anchors) {
-			const targets = [];
 			const roles = new Map();
 			const implicit = new Set();
 			let emptyLinks = 0;
@@ -217,7 +216,7 @@ export function mystMarkup(titles) {
 					// Each generated outline may repeat all the article's headings.
 					if (++contentsCount <= 16) contents(node, entry.contents, elements, index);
 					else issues.push('contents');
-				} else if (entry.label) labels.set(node, entry.label);
+				} else if (entry.label) labels.set(node, entry);
 				else {
 					roles.set(node.attribs, entry);
 					node.name = 'a';
@@ -229,7 +228,7 @@ export function mystMarkup(titles) {
 				const sibling = nextElementSibling(node);
 				following.set(node, labels.has(sibling) ? following.get(sibling) : sibling);
 			}
-			for (const [node, label] of labels) {
+			for (const [node, target] of labels) {
 				const next = following.get(node);
 				const heading = /^h[1-6]$/.test(next?.name) && next;
 				const caption =
@@ -237,16 +236,17 @@ export function mystMarkup(titles) {
 					(next?.attribs['data-ms-notice'] && next.children[0]) ||
 					(next?.name === 'table' && next.children[0]?.name === 'caption' && next.children[0]);
 				const title = caption && innerText(caption).replace(/\s+/g, ' ').trim();
-				let id = label.replace(/ +/g, '-');
+				let id = target.label.replace(/ +/g, '-');
 				if (!anchors.has(id)) {
 					node.attribs.id = id;
 					anchors.add(id);
 				} else if (heading?.attribs.id !== id) id = undefined;
-				targets.push({ label, id, title });
+				target.id = id;
+				target.title = title;
 			}
 			// Sphinx normalizes punctuation in published bookmarks.
 			const aliases = new Map();
-			for (const [node, label] of labels) {
+			for (const [node, { label }] of labels) {
 				const alias = labelKey(label)
 					.replace(/[^\p{L}\p{M}\p{N}]+/gu, '-')
 					.replace(/-$/, '');
@@ -257,9 +257,10 @@ export function mystMarkup(titles) {
 				const alias = node.cloneNode();
 				alias.attribs.id = id;
 				prepend(node, alias);
+				labels.get(node).alias = id;
 				anchors.add(id);
 			}
-			return { targets, roles, implicit, emptyLinks };
+			return { targets: [...labels.values()], roles, implicit, emptyLinks };
 		}
 	};
 }

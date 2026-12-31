@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { labelKey } from '../src/lib/markdown/myst.js';
 import { resolveFragment } from '../src/lib/markdown/render-content.js';
+import { publicEntry } from './content-paths.mjs';
 import { orderChapters } from './summary.mjs';
 
 // Read the first pass, before captions are substituted. A heading can
@@ -12,8 +13,9 @@ function section(document, hash) {
 	if (!id) return;
 	if (!document.captions) {
 		document.captions = new Map(mystHeadings.map(({ id, title }) => [id, title]));
-		for (const { id, title } of mystTargets) {
+		for (const { id, alias, title } of mystTargets) {
 			if (id && title) document.captions.set(id, title);
+			if (alias && title) document.captions.set(alias, title);
 		}
 	}
 	return { route, id, title: document.captions.get(id) };
@@ -21,7 +23,7 @@ function section(document, hash) {
 
 // Only published documents in this edition can supply a role's title or URL.
 // Resolve Sphinx document names relative to the source file, never to its slug.
-export function mystIndex(candidates, root) {
+export function mystIndex(candidates, root, contentRoot) {
 	const labels = new Map();
 	const documents = new Map();
 	const stems = new Map();
@@ -64,7 +66,18 @@ export function mystIndex(candidates, root) {
 		}
 		const document = lookup(source, file);
 		if (document) return hash ? section(document, hash) : document;
-		if (document === undefined && !hash && !/^[./]/.test(file)) return labels.get(labelKey(file));
+		if (document === undefined && !hash && !/^[./]/.test(file)) {
+			const label = labels.get(labelKey(file));
+			// A download wins over a same-named label during URL resolution.
+			// Don't show the unrelated heading as the download's caption.
+			if (
+				label &&
+				role === 'link' &&
+				publicEntry(contentRoot, path.posix.join(path.posix.dirname(source), file))?.isFile()
+			)
+				return;
+			return label;
+		}
 	}
 	return { labels, resolve, lookup };
 }
