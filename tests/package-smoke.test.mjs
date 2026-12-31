@@ -382,6 +382,9 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 				'upstream/docs/index.md': home,
 				'upstream/docs/reference.md': '# Reference',
 				'upstream/docs/guide.md': '# Upstream',
+				'upstream/docs/framework/react/start.md': '# Start\n\n[Try](./examples/basic)',
+				'upstream/examples/react/basic/run.js': 'privateReactExample',
+				'upstream/examples/vue/basic/run.js': 'privateVueExample',
 				'upstream/commands/docs/explore.md': '# Explore\n\n## Usage\n\nSeparate manual body',
 				'upstream/website/static/chart.png': 'chart',
 				'upstream/website/static/unused.png': 'unused',
@@ -391,6 +394,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 					'privateStart\n# --8<-- [start:run]\nprint("initialCode")\n# --8<-- [end:run]',
 				'copy/index.md': home,
 				'copy/reference.md': '# Reference',
+				'copy/framework/react/start.md': '# Start\n\n[Try](./examples/basic)',
 				'copy/guide.md': '# Local edits'
 			};
 			for (const [file, text] of Object.entries(files)) {
@@ -401,6 +405,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			await fs.writeFile(config, 'throw new Error("never execute")');
 			const link = 'https://github.com/acme/manual/blob/HEAD/README.md';
 			const command = 'https://github.com/acme/manual/blob/HEAD/commands/docs/explore.md#usage';
+			const example = 'https://github.com/acme/manual/tree/HEAD/examples/react/basic';
 			await withServer(
 				cli,
 				cwd,
@@ -422,6 +427,13 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 					assert.match(logs(), /Using repository files from upstream\/docs/);
 					assert.equal(await (await request('/content/chart.png')).text(), 'chart');
 					assert.match(await (await request('/content/guide')).text(), /Local edits/);
+					const route = '/content/framework/react/start';
+					const folder = path.join(upstream, 'examples/react/basic');
+					assert.ok((await (await request(route)).text()).includes(example));
+					await fs.rename(folder, folder + '-old');
+					await waitFor(route, 'data-ms-unresolved="link"');
+					await fs.rename(folder + '-old', folder);
+					await waitFor(route, example);
 					await fs.writeFile(
 						path.join(upstream, 'examples/demo.js'),
 						'console.log("secondExample")'
@@ -450,10 +462,15 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 			assert.match(built, /src="\/manual\/content\/chart.png"/);
 			assert.ok(!built.includes(cwd));
 			assert.match(await read('content/guide.html'), /New paragraph/);
+			const article = await read('content/framework/react/start.html');
+			assert.ok(article.includes(example));
+			assert.doesNotMatch(article, /privateReactExample|privateVueExample|examples\/vue/);
 			assert.equal(await read('content/chart.png'), 'updated');
 			const published = await fs.readdir(output, { recursive: true });
 			assert.ok(!published.some((file) => file.endsWith('.py')));
-			assert.ok(!published.some((file) => /unused\.png|private\.js|demo\.js|explore\./.test(file)));
+			assert.ok(
+				!published.some((file) => /unused\.png|private\.js|demo\.js|run\.js|explore\./.test(file))
+			);
 			assert.equal(await exists(config), false);
 			assert.equal(await exists(path.join(cwd, 'markstatic.config.js')), false);
 			assert.equal(await fs.readFile(path.join(upstream, 'docs/guide.md'), 'utf8'), '# Upstream');

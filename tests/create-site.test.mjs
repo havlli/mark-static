@@ -1306,6 +1306,79 @@ test('checkout recovery confirms outside directory and example links before expo
 	await runCli(['check'], { cwd: exported });
 });
 
+test('framework example repairs survive a detached import and export without copying source code', async (t) => {
+	const dir = 'docs/framework/react';
+	const start = '# Guide\n\n[Try](./examples/basic) [Again](./examples/basic)';
+	const guide = '# Guide\n\n[Example](../examples/basic/?tab=readme#usage)';
+	const { cwd, run, inspect } = await importFixture(t, {
+		'copy/start.md': start,
+		'copy/guides/setup.md': guide,
+		['repo/' + dir + '/start.md']: start,
+		['repo/' + dir + '/guides/setup.md']: guide,
+		'repo/examples/react/basic/run.js': 'private',
+		'repo/examples/vue/basic/other.js': 'other',
+		'repo/.git/config': '[remote "origin"]\nurl = git@github.com:acme/manual.git'
+	});
+	const args = ['copy', '--repository', 'repo', '--repository-path', dir];
+	const url = 'https://github.com/acme/manual/tree/HEAD/examples/react/basic';
+	const expected = [
+		{
+			source: 'guides/setup.md',
+			kind: 'link',
+			from: '../examples/basic/?tab=readme#usage',
+			to: url + '?tab=readme#usage'
+		},
+		{ source: 'start.md', kind: 'link', from: './examples/basic', to: url }
+	];
+	for (const plan of [await inspect('repo/' + dir), await inspect(...args)]) {
+		assert.deepEqual(plan.errors, []);
+		assert.equal(plan.repositoryRecovery.links, 3);
+		assert.equal(plan.repositoryRecovery.examples, 0);
+		assert.deepEqual(plan.config.linkRepairs, expected);
+		assert.equal(plan.config.repositoryLinks, undefined);
+		assert.equal(plan.config.includeRoots, undefined);
+	}
+	await assert.rejects(run('check', 'copy', '--no-config'), /link target not found/);
+	assert.match((await run('check', ...args)).stdout, /2 source links/);
+	await run('export', ...args, '--out-dir', 'portable');
+	const exported = path.join(cwd, 'portable');
+	const files = await fs.readdir(exported, { recursive: true });
+	assert.ok(!files.some((file) => /(?:run|other)\.js$/.test(file)));
+	await run('import', ...args, '--write');
+	await fs.rename(path.join(cwd, 'repo'), path.join(cwd, 'moved'));
+	await run('check');
+	await runCli(['check'], { cwd: exported });
+	assert.equal(await fs.readFile(path.join(cwd, 'copy/start.md'), 'utf8'), start);
+});
+
+test('a framework example needs a verified remote and cannot replace an omitted document', async (t) => {
+	const page = '# Start\n\n[Try](./examples/basic)';
+	const { cwd, inspect } = await importFixture(t, {
+		'copy/start.md': page,
+		'repo/docs/framework/react/start.md': page,
+		'repo/.git/config': '',
+		'repo/examples/react/basic/run.js': 'private'
+	});
+	const args = ['copy', '--repository', 'repo', '--repository-path', 'docs/framework/react'];
+	async function unresolved() {
+		const plan = await inspect(...args);
+		assert.equal(plan.config.linkRepairs, undefined);
+		assert.equal(plan.errors.length, 1);
+	}
+	await unresolved();
+	await fs.writeFile(
+		path.join(cwd, 'repo/.git/config'),
+		'[remote "origin"]\nurl = git@github.com:acme/manual.git'
+	);
+	const local = path.join(cwd, 'repo/docs/framework/react/examples');
+	await fs.mkdir(local);
+	await fs.writeFile(path.join(local, 'basic.md'), '# Original');
+	await unresolved();
+	await fs.unlink(path.join(local, 'basic.md'));
+	await fs.writeFile(path.join(cwd, 'repo/examples/react/.git'), 'gitdir: ../nested');
+	await unresolved();
+});
+
 test('checkout recovery preserves local examples and skips unsafe and unused companions', async (t) => {
 	const page =
 		'# Start\n\n{* docs_src/demo.py *}\n\n![Logo](/logo.png) ![Hidden](/bad.png) ![SVG](/file.svg)';
