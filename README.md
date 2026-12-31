@@ -260,6 +260,27 @@ PyMdown snippets can also load [project documents and their images](#include-pro
 
 No checkout is downloaded. The saved settings use relative paths, so keep the checkout available for builds and CI. To work independently, run `npx mark-static eject ../docs-app` after saving a config, or `npx mark-static export ./docs --repository ../upstream --out-dir ../docs-app` without one. The export copies referenced documents, examples and images.
 
+#### Link to examples for the current framework
+
+Some projects keep a separate set of runnable examples for each framework. Given this checkout, `[Try it](../examples/basic)` in the React guide links to the React example directory on GitHub. The same link in the Vue guide opens the Vue directory.
+
+```text
+docs/framework/react/guides/start.md
+docs/framework/vue/guides/start.md
+examples/react/basic/package.json
+examples/vue/basic/package.json
+```
+
+Run `npx mark-static build docs` for the whole manual or `npx mark-static build docs/framework/react` for one framework. To inspect the proposed links for a copied guide, point the importer at the original directory.
+
+```bash
+npx mark-static import ./copy --repository ../upstream --repository-path docs/framework/react --json
+```
+
+The CLI recognizes `framework/<name>` and `frameworks/<name>` in the original path. It checks relative links to `examples/<example>` at the root of that guide, including links with a trailing slash. Framework and example names can contain letters, digits, underscores and hyphens. The matching directory must be nonempty and spelled exactly as it is in the checkout. Local pages and explicit repairs take priority. If a shared `examples/basic` also exists or only another framework has that example, the CLI leaves the link for review.
+
+The report counts these as repository links. A saved import or standalone export keeps each source page and URL together in `linkRepairs`. The CLI never runs or copies the example directory to create a link.
+
 ### Work through import issues
 
 ```bash

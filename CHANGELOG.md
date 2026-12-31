@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- Recover missing example directory links from the matching framework in a local GitHub checkout. Saved imports and standalone exports keep the links without copying example code.
+- Keep explicit link repairs when the compiler adds automatic source links.
+- Recognize original 0.4.19 standalone templates during migration.
+
 ## 0.4.19 - 2026-12-31
 
 - Preserve nested chapter order, labels and section landing pages from MkDocs, Zensical and Docusaurus JSON sidebars during preview, checks and builds.
