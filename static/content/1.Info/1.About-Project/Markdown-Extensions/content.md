@@ -433,6 +433,69 @@ Class bases and simple type annotations link through local declarations and expl
 
 To add a linked member list to a directive, set `summary: true` under `options`. To list only specific groups, set `summary: { classes: true, functions: true }`. The available groups are `modules`, `classes`, `functions` (including methods) and `attributes`. Only rendered members appear in the list.
 
+(guide/myst)=
+## MyST and Sphinx Markdown
+
+Use MyST directly in Markdown. The note below uses a document title from another file and the next section's label.
+
+```{note}
+Start with {doc}`../Create-a-Site/content`. For a working example, see {ref}`guide/includes`.
+```
+
+````md
+```{note}
+Start with {doc}`../Create-a-Site/content`. For a working example, see {ref}`guide/includes`.
+```
+
+(guide/includes)=
+## File includes
+````
+
+Put a label such as `(guide/includes)=` on its own line above a heading or paragraph. Link with `[examples](guide/includes)` or give a role an explicit caption such as `` {ref}`examples <guide/includes>` ``. Real page paths and assets take priority over bare Markdown labels. Keep names unique within each language and version.
+
+For `{doc}`, omit the file extension or use the exact Markdown filename. A path beginning with `/` starts at the current language and version. Links follow the final page URL even when the slug or site base changes. The compiler can also read Sphinx's `` :doc:`intro` `` and `` :ref:`guide/includes` `` forms.
+
+### Chapters and local outlines
+
+Put a `{toctree}` on the homepage. Its local entries and their nested trees order the sidebar, breadcrumbs and article navigation. A `SUMMARY.md` or existing navigation configuration takes priority. Use `:hidden:` to keep the entries in navigation without displaying a second list in the article. Visible lists show direct entries. Use `{contents}` for links to headings in the current article.
+
+````md
+```{toctree}
+:caption: Learn
+
+First steps <getting_started>
+guides/index
+```
+
+```{contents} In this section
+:local:
+:depth: 2
+```
+````
+
+### Directives and local includes
+
+Use backticks, tildes or colon fences. Put options before the body, one per line or in a flat block between `---` lines. Callouts such as `{warning}`, `{tip}` and `{admonition}` accept Markdown, including links. Use `:name:` for a label. The renderer also supports `{rubric}`, `{image}` and `{code-block}`.
+
+````md
+```{include} partials/install.markdown
+:start-after: <!-- begin -->
+:end-before: <!-- end -->
+```
+
+```{literalinclude} example.js
+:language: javascript
+:lines: 1-3
+```
+````
+
+Include paths start beside the file that contains the directive. Use `:start-line:` and `:end-line:` for zero-based bounds with an exclusive end. The `:lines:` option on a literal include counts from one and includes both ends. A standalone export copies the complete referenced file. Check for private content outside the excerpt before sharing.
+
+With a matching checkout, a page in `docs/` can include a recognized project document such as `../AUTHORS.md`, `../CHANGES.md` or `../LICENSE`. For a copy, pass `--repository ../upstream` and review `repositoryIncludes` before saving. Missing files get a placeholder. Hidden files, symlinks, arbitrary parent paths and remote includes are unavailable.
+
+Run `npx mark-static import ./docs --json` and inspect `contentIssues` for `myst-label`, `myst-reference`, `myst-directive` and `myst-role`. Replace generated targets such as Sphinx's `genindex` with real pages or links. Generate command output separately and include the result as text. The renderer leaves unsupported directives visible as code and never runs Python configuration, plugins from the imported Sphinx site or command directives. Use `build --strict` to block publication on warnings.
+
+(guide/includes)=
 ## File includes
 
 Keep a working example beside your article and include it on a separate line. This example reads `example.js` from the directory containing this page.

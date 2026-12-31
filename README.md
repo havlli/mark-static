@@ -710,6 +710,24 @@ Python-Markdown headings can use `## Setup { #setup }` or `## Setup {: #setup .g
 
 Search and link checks cover every tab. Readers can use arrow keys, Home and End. Without JavaScript, all panels remain visible. See the [Markdown extensions guide](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md) for examples.
 
+### MyST and Sphinx Markdown
+
+Give a section a stable label, then link to it from another page. Put each label on its own line.
+
+<!-- prettier-ignore -->
+````md
+(guide/install)=
+## Installation
+
+```{note}
+Read {doc}`the introduction <intro>` before following [these steps](guide/install).
+```
+````
+
+Use `` {ref}`guide/install` `` for the section title. Document names in `{doc}` start beside the source page or at the current edition's root with a leading slash. A homepage `{toctree}` orders chapters, including hidden trees. An existing summary or configured menu takes priority.
+
+The [MyST guide](static/content/1.Info/1.About-Project/Markdown-Extensions/content.md#myst-and-sphinx-markdown) covers callouts, local tables of contents, file includes and portable exports. Run `npx mark-static import ./docs --json` to check unsupported directives, roles and missing destinations. The compiler never loads Sphinx's Python configuration or executes commands.
+
 ### Template directives and file includes
 
 The renderer understands paired Hugo notices, tabs, steps, glossary entries and literal `ref` and `relref` destinations. PyMdown slash blocks such as `/// note`, `/// details` and consecutive `/// tab | Label` blocks work too. These forms render as static Markdown without running a template engine.
