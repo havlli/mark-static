@@ -203,6 +203,7 @@ export async function copyApp(workspace) {
 		'scripts/detect-import.mjs',
 		'scripts/content-paths.mjs',
 		'scripts/includes.mjs',
+		'scripts/myst.mjs',
 		'scripts/pymdown-snippets.mjs',
 		'scripts/snippet-roots.mjs',
 		'scripts/api-references.mjs',

@@ -799,6 +799,94 @@ test('sibling discovery rejects unsafe paths, drafts, nested checkouts and compe
 	assert.equal(result.assets.size, 0);
 });
 
+test('MyST labels, document roles and automatic captions follow the current edition and live edits', async (t) => {
+	const start = [
+		'# Start',
+		'[See policy](labels/policy) {ref}`labels/policy` :ref:`Details <LABELS/Policy>`',
+		'{doc}`./guide/topic` {doc}`Explicit title </guide/topic>`'
+	].join('\n\n');
+	const topic =
+		'# Chapter\n\n(labels/policy)=\n(second)=\n\n## _Right_ place\n\n{ref}`second` {doc}`../index`';
+	const options = await fixture(t, {
+		'index.md': start,
+		'guide/topic.md': topic,
+		'fr/index.md': start,
+		'fr/guide/topic.md': topic.replace('_Right_ place', 'Détails')
+	});
+	const compile = createDocsCompiler({ ...options, config: { locales: ['en', 'fr'] } });
+	const first = await compile();
+	assert.deepEqual([...first.errors, ...first.warnings], []);
+	const html = first.html.get('/');
+	assert.equal(html.match(/href="\/manual\/content\/guide\/topic#labels\/policy"/g).length, 3);
+	assert.match(html, /href="\/manual\/content\/guide\/topic">Chapter<\/a>/);
+	assert.match(html, />Explicit title<\/a>/);
+	assert.match(first.html.get('/content/guide/topic'), /id="labels-policy"/);
+	assert.match(first.html.get('/content/guide/topic'), /id="labels\/policy"/);
+	assert.match(first.html.get('/content/guide/topic'), /href="#second">Right place<\/a>/);
+	assert.match(
+		first.html.get('/content/fr'),
+		/href="\/manual\/content\/fr\/guide\/topic#labels\/policy">D&#233;tails/
+	);
+	assert.match(first.manifest.pages.find((p) => p.route === '/').searchText, /Right place Details/);
+	const file = path.join(options.rootDir, 'docs/guide/topic.md');
+	await fs.writeFile(file, topic.replace('Chapter', 'Renamed').replace('_Right_', 'New'));
+	const second = await compile([file]);
+	assert.match(second.html.get('/'), />Renamed<\/a>/);
+	assert.match(second.html.get('/'), />New place<\/a>/);
+	assert.doesNotMatch(second.html.get('/'), /Right place|data-ms-myst/);
+	assert.equal(second.stats.parsed, 1);
+	assert.match(second.manifest.pages.find((p) => p.route === '/').searchText, /New place/);
+	assert.equal((await compile()).stats.rendered, 0);
+});
+
+test('MyST roles do not link drafts, unsafe targets, duplicate names or another edition', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Start',
+			'[Real page](guide) {ref}`guide` {ref}`conflict`',
+			'{ref}`genindex` {ref}`genindex` {ref}`secret` {doc}`javascript:alert(1)`',
+			'{doc}`../outside` {doc}`/fr/some` {ref}`foreign`',
+			'<span data-ms-myst="not-real" id="secret"></span>',
+			'```markdown\n(example)=\n{doc}`example`\n```',
+			'    (fake)=\n    {ref}`indented`',
+			'\\{doc}`escaped` and ``{ref}`literal` ``'
+		].join('\n\n'),
+		'guide.md': '# Guide',
+		'one.md': '# One\n\n(guide)=\n\n## A different target\n\n(conflict)=\n\nhello',
+		'two.md': '# Two\n\n(Conflict)=\n\n## Another',
+		'hidden.md': '---\ndraft: true\n---\n(secret)=\n# Hidden',
+		'fr/some.md': '(foreign)=\n# Other edition'
+	});
+	const result = await compileDocs({
+		...options,
+		config: { locales: ['en', 'fr'] },
+		preview: true
+	});
+	assert.deepEqual(result.errors, []);
+	const html = result.html.get('/');
+	assert.match(html, /href="\/manual\/content\/guide">Real page/);
+	assert.match(html, /href="\/manual\/content\/one#guide">A different target/);
+	assert.doesNotMatch(
+		html,
+		/data-ms-myst|href="javascript:|href="[^"]*#conflict|href="[^"]*\/fr\//
+	);
+	assert.deepEqual(
+		result.contentIssues
+			.filter((i) => i.kind === 'myst-reference')
+			.map((i) => [i.target, i.occurrences]),
+		[
+			['{ref} conflict', 1],
+			['{ref} genindex', 2],
+			['{ref} secret', 1],
+			['{doc} javascript:alert(1)', 1],
+			['{doc} ../outside', 1],
+			['{doc} /fr/some', 1],
+			['{ref} foreign', 1]
+		]
+	);
+	assert.equal(result.contentIssues.filter((i) => i.kind === 'myst-label').length, 2);
+});
+
 test('shared Markdown merges framework sections before indexing, rendering and live updates', async (t) => {
 	const marker = "[//]: # 'Example'";
 	const empty = "[//]: # 'Remove'";

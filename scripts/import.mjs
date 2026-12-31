@@ -128,7 +128,8 @@ export async function planImport(
 	let compiled = await validateImport({
 		...options,
 		onPage({ resources }) {
-			for (const { key, url } of resources) {
+			for (const { key, url, myst } of resources) {
+				if (myst) continue;
 				if (key === 'href' && /^https:\/\//i.test(url)) hosted.add(url);
 			}
 		}
@@ -458,6 +459,8 @@ export async function planReview({ root, content, repository }) {
 function printContentIssues(issues) {
 	if (!issues.length) return;
 	const labels = {
+		'myst-label': 'ambiguous MyST label',
+		'myst-reference': 'unresolved MyST reference',
 		'removed-link': 'removed link',
 		'page-fallback': 'page fallback',
 		'ambiguous-snippet': 'ambiguous snippet',

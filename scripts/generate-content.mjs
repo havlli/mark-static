@@ -14,6 +14,7 @@ import { planEditions } from './editions.mjs';
 import { bookNavigation, orderChapters } from './summary.mjs';
 import { discoverNavigation, savedNavigation } from './navigation-config.mjs';
 import { sharedArticles } from './shared-markdown.mjs';
+import { mystIndex, mystTitles } from './myst.mjs';
 import { assetDirectory } from './content-paths.mjs';
 import { resolvePythonPackages } from './python-api.mjs';
 import { fileIncludes, resolveIncludeRoots, resolveRepositoryIncludes } from './includes.mjs';
@@ -531,6 +532,7 @@ async function readNavigationNode(descriptor, context, parent) {
 			);
 		context.keys?.set(page.translationKey, sourceContentPath);
 		context.candidates.push({
+			prepared,
 			node,
 			page,
 			document,
@@ -558,6 +560,42 @@ async function readNavigationNode(descriptor, context, parent) {
 	node.firstPageRoute = findFirstPageRoute(node);
 
 	return node.route || node.children.length > 0 ? node : null;
+}
+
+// Titles can come from later documents. Re-lex only an article whose implicit
+// captions changed, keeping cached search text and rendered links in sync.
+async function resolveMyst(context) {
+	const { candidates, contentRoot, editionRoot } = context;
+	if (
+		!candidates.some(
+			({ prepared }) => prepared.mystTargets.length || prepared.resources.some((r) => r.myst)
+		)
+	)
+		return;
+	const index = mystIndex(candidates, toPosixPath(path.relative(contentRoot, editionRoot)));
+	context.mystEditions?.set(context.edition.prefix, index);
+	for (const item of candidates) {
+		const { prepared, source, page } = item;
+		const titles = mystTitles(index, source, prepared.resources);
+		const previous = prepared.mystTitles;
+		if (
+			titles.size === (previous?.size ?? 0) &&
+			[...titles].every(([key, title]) => previous.get(key) === title)
+		)
+			continue;
+		const { body, includes } = prepared;
+		const result = await prepareMarkdown(
+			body,
+			(alias) => !Object.hasOwn(context.fragmentAliases, source + '#' + alias),
+			includes,
+			context.apiSymbols,
+			titles
+		);
+		context.prepared?.set(source, { body, includes, ...result });
+		page.headings = result.headings;
+		page.searchText = searchBody(result.sections);
+		item.sections = result.sections;
+	}
 }
 
 async function projectNavigation(navigation, context, config, options) {
@@ -635,6 +673,7 @@ export async function createContentManifest(options = {}) {
 		documentsByRoute: options.documentsByRoute,
 		rendered: options.cache?.rendered,
 		prepared: options.prepared,
+		mystEditions: options.mystEditions,
 		searchIndex: [],
 		pages: []
 	};
@@ -665,6 +704,7 @@ export async function createContentManifest(options = {}) {
 		}
 
 		if (context.candidates.length) {
+			await resolveMyst(context);
 			// A book is scoped to the current language and version. Keep its
 			// summary article available at its original URL for links and checks.
 			const summaryFile = toPosixPath(path.relative(contentRoot, path.join(root, 'SUMMARY.md')));

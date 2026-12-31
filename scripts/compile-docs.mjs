@@ -10,6 +10,7 @@ import { createContentManifest, isLandingFile, stripOrderPrefix } from './genera
 import { planRedirects } from './redirects.mjs';
 import { snippetRoots } from './snippet-roots.mjs';
 import { inheritedLink } from './shared-markdown.mjs';
+import { labelKey } from '../src/lib/markdown/myst.js';
 import { mappedPage, matchPrefixes, prefixPath, urlPrefixes } from './url-prefixes.mjs';
 import {
 	absent,
@@ -895,8 +896,31 @@ function sharedDestination(context, shared, page, resource, url, hash, kind) {
 		};
 }
 
+function mystHref(context, page, { route, id }) {
+	const fragment = id ? '#' + encodeURI(id) : '';
+	return id && route === page.route ? fragment : context.basePath + route + fragment;
+}
+
 function resolveResource(context, page, resource, nearby) {
 	const { url, key } = resource;
+	if (resource.myst) {
+		const source = sourceOf(page);
+		const destination = context.mystEditions.get(page.edition).resolve(source, resource.myst);
+		if (destination) return mystHref(context, page, destination);
+		const target = '{' + resource.myst.role + '} ' + url;
+		context.record(source, 'myst-reference', target);
+		context.report(
+			'linkWarning',
+			'myst-reference',
+			source +
+				': unresolved MyST reference: ' +
+				target +
+				'. Publish a unique label or document in this edition.',
+			source,
+			target
+		);
+		return null;
+	}
 	const resolved = isExternalUrl(url) ? url : resolveLocalResource(context, page, resource, nearby);
 	// Prerendering parses even off-site URLs. Check the final destination
 	// here because a local-looking label can resolve to a remote reference.
@@ -1184,6 +1208,25 @@ function resolveLocalResource(
 		// destination permits a wider search after explicit mappings.
 		if (target === undefined) {
 			if (caseMatch) return reviewed('link', file) ?? pageLink(caseMatch);
+			// A bare MyST name can refer to an explicit label anywhere in the
+			// edition. Keep real pages, assets and configured repairs first.
+			const labels = context.mystEditions.get(page.edition)?.labels;
+			if (
+				labels?.size &&
+				!absolute &&
+				!suffix &&
+				!shortcode &&
+				!pathname.startsWith('.') &&
+				!isDraftPath(context, file) &&
+				!context.linkRepairs.has(JSON.stringify([source, 'link', url]))
+			) {
+				const name = labelKey(pathname);
+				if (labels.has(name)) {
+					const destination = labels.get(name);
+					if (destination) return mystHref(context, page, destination);
+					return missing('link', 'ambiguous MyST label', name);
+				}
+			}
 			const match = shortPage(context, page, pathname, file);
 			if (match) return pageLink(match);
 			const repaired = context.linkRepairs.has(JSON.stringify([source, 'link', url]));
@@ -1410,8 +1453,8 @@ export async function collectContentFiles(
 			else files.set(relative, absolute);
 		}
 		const { resources } = cache.rendered.get(source) ?? (await prepareMarkdown(doc.body));
-		for (const { url, key } of resources) {
-			if (isExternalUrl(url)) continue;
+		for (const { url, key, myst } of resources) {
+			if (myst || isExternalUrl(url)) continue;
 			const resource = resourcePath(source, url, contentDir, key, context.linkRepairs);
 			const { asset } = resource;
 			// Preserve the original example for link validation after export.
@@ -1456,6 +1499,7 @@ export async function compileDocs(options, cache = createCache()) {
 	const routeDirectories = new Map();
 	const documentsByRoute = new Map();
 	const prepared = new Map();
+	const mystEditions = new Map();
 	const draftPaths = new Set();
 	const titles = new Map();
 	const repair = options.autoRepair && (await import('./automatic-repairs.mjs'));
@@ -1473,6 +1517,7 @@ export async function compileDocs(options, cache = createCache()) {
 		routeDirectories,
 		draftPaths,
 		documentsByRoute,
+		mystEditions,
 		prepared,
 		cache,
 		stats
@@ -1509,6 +1554,7 @@ export async function compileDocs(options, cache = createCache()) {
 			contentRoot,
 			routeDirectories,
 			documentsByRoute,
+			mystEditions,
 			prepared,
 			draftPaths,
 			stats
@@ -1535,7 +1581,8 @@ export async function compileDocs(options, cache = createCache()) {
 						result.body,
 						(alias) => result.aliases.has(alias),
 						result.includes,
-						result.guideSymbols
+						result.guideSymbols,
+						result.mystTitles
 					)
 				).render;
 			result.html = render(urls, alts, apiUrls, controls?.get(edition));
@@ -1570,6 +1617,7 @@ function resolvePages(
 		contentRoot,
 		routeDirectories,
 		documentsByRoute,
+		mystEditions,
 		prepared,
 		draftPaths,
 		stats
@@ -1619,6 +1667,7 @@ function resolvePages(
 		report('warning', 'navigation', source + ': ' + message, source);
 	const context = {
 		...indexPages(manifest.pages, draftPaths, documentsByRoute),
+		mystEditions,
 		filename,
 		homepage: manifest.editions[0],
 		autoRepair: options.autoRepair,
@@ -1712,6 +1761,17 @@ function resolvePages(
 				file
 			);
 		const result = prepared.get(source);
+		for (const { label } of result.mystTargets) {
+			if (mystEditions.get(page.edition).labels.get(labelKey(label)) !== null) continue;
+			record(source, 'myst-label', label);
+			report(
+				'linkWarning',
+				'myst-label',
+				source + ': ambiguous MyST label: ' + label + '. Give each target a unique name.',
+				source,
+				label
+			);
+		}
 		if (shared) {
 			for (const input of shared.files) options.watchImage?.(input);
 			if (shared.body) sharedMarkdown.set(shared.ref, shared.setting);

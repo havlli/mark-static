@@ -6,6 +6,9 @@ import { isPublicPath, sourceOf } from './compile-docs.mjs';
 import { isLandingFile, stripOrderPrefix } from './generate-content.mjs';
 
 export const actions = {
+	'myst-label': 'Give each MyST label a unique name in this edition.',
+	'myst-reference':
+		'Publish the referenced document or label in this edition. Replace Sphinx-generated targets with links to published pages.',
 	'shared-markdown':
 		'Check the Markdown ref, replacement rules and paired section markers. Use --repository for a copied guide.',
 	url: 'Correct the URL or put example text in a code span.',

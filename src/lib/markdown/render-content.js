@@ -12,6 +12,7 @@ import { docsBlock, escapeHtml, renderQuote } from './blocks.js';
 import { parseArticle } from './component-anchors.js';
 import { addArticleControls } from './controls.js';
 import { apiDirective, apiMarkup, symbolicReference } from './api-links.js';
+import { mystMarkup } from './myst.js';
 
 export function isExternalUrl(url) {
 	return /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(url);
@@ -56,7 +57,7 @@ const sanitizeRenderedMarkdown = (html) =>
 			details: ['id', 'open'],
 			img: ['src', 'alt', 'title', 'width', 'height', 'loading', 'data-ms-image'],
 			pre: ['class', 'data-ms-snippet'],
-			span: ['class', 'id', 'data-ms-api'],
+			span: ['class', 'id', 'data-ms-api', 'data-ms-myst'],
 			div: ['id', 'data-ms-notice', 'data-ms-tabs', 'data-ms-panel', 'data-ms-default'],
 			td: ['align'],
 			th: ['align']
@@ -261,7 +262,7 @@ function createParser(
 	includeExtension,
 	refs,
 	api,
-	{ literalTitles, escapedApis, images, snippets, escapedSnippets }
+	{ literalTitles, escapedApis, images, snippets, escapedSnippets, myst }
 ) {
 	const slugger = new GithubSlugger();
 	const explicit = new Set();
@@ -277,6 +278,7 @@ function createParser(
 				}
 			},
 			{ name: 'blockquote', renderer: renderQuote },
+			...myst.extensions,
 			...(includeExtension ? [includeExtension] : [])
 		],
 		walkTokens(token) {
@@ -626,7 +628,13 @@ export function hasApiContent(markdown) {
 
 // Index the sanitized DOM so code samples and stripped tags cannot satisfy links.
 // The compiler needs all destinations before it can rewrite the first link.
-export async function prepareMarkdown(body, allowAlias = () => true, includes, apiSymbols) {
+export async function prepareMarkdown(
+	body,
+	allowAlias = () => true,
+	includes,
+	apiSymbols,
+	mystTitles
+) {
 	const tokenizer = new DocsTokenizer();
 	tokenizer.apiSymbols = apiSymbols;
 	// Includes are lexed again for metadata. Count only the rendering pass,
@@ -635,6 +643,7 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 	const apiReferences = [];
 	const fencedApis = [];
 	const api = apiMarkup();
+	const myst = mystMarkup(mystTitles);
 	const extension = includes?.extension(
 		(file) => unavailable.set(file, (unavailable.get(file) ?? 0) + 1),
 		(ref) => apiReferences.push(ref),
@@ -647,6 +656,7 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 	const snippets = new Map();
 	const escapedSnippets = new Map();
 	const parser = createParser(extension, tokenizer.refs, api, {
+		myst,
 		literalTitles,
 		escapedApis,
 		images,
@@ -663,6 +673,7 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 			attribs.src ||
 			attribs['data-ms-snippet'] !== undefined ||
 			attribs['data-ms-image'] !== undefined ||
+			attribs['data-ms-myst'] !== undefined ||
 			attribs.href ||
 			attribs['data-ms-panel'] ||
 			attribs['data-ms-api'] !== undefined,
@@ -670,12 +681,15 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 	);
 	deduplicateIds(elements);
 	const { apiTargets, apiLinks, renderApiLinks } = api.collect(elements);
+	for (const { attribs } of elements) {
+		if (attribs.id) anchors.add(attribs.id);
+		if (attribs.name) anchors.add(attribs.name);
+	}
+	const { targets: mystTargets, roles } = myst.collect(elements, anchors);
 	const repositoryImages = new Set();
 	const links = elements.filter(({ attribs }) => {
 		if (images.marker && attribs['data-ms-image'] === images.marker) repositoryImages.add(attribs);
 		delete attribs['data-ms-image'];
-		if (attribs.id) anchors.add(attribs.id);
-		if (attribs.name) anchors.add(attribs.name);
 		return attribs.src || attribs.href;
 	});
 	let panel = 0;
@@ -692,7 +706,8 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 		const { attribs } = node;
 		const key = attribs.src ? 'src' : 'href';
 		if (key === 'src') attribs.loading = 'lazy';
-		const url = attribs[key];
+		const role = roles.get(attribs);
+		const url = role?.target ?? attribs[key];
 		const label = key === 'href' && !isExternalUrl(url) ? clean(innerText(node)) : undefined;
 		const shortcode = attribs['data-ms-ref'] === 'true';
 		delete attribs['data-ms-ref'];
@@ -700,6 +715,7 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 		while (parent?.parent && !['p', 'li', 'td', 'th'].includes(parent.name)) parent = parent.parent;
 		if (!blocks.has(parent)) blocks.set(parent, blocks.size);
 		return {
+			...(role && { myst: role }),
 			key,
 			url,
 			attribs,
@@ -712,6 +728,8 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 	const { headings, headingGroups, sections } = indexSections(document);
 	return {
 		anchors,
+		mystTargets,
+		mystTitles,
 		article: inspectArticle(document, escapedApis, escapedSnippets),
 		incompleteSnippets: checkSnippets(elements, snippets),
 		unavailable,
@@ -753,7 +771,9 @@ export async function prepareMarkdown(body, allowAlias = () => true, includes, a
 export async function renderMarkdownBody(body, resolveResource) {
 	const prepared = await prepareMarkdown(body);
 	return prepared.render(
-		prepared.resources.map(({ url, key, attribs }) => resolveResource(url, key, attribs))
+		prepared.resources.map(({ url, key, attribs, myst }) =>
+			myst ? null : resolveResource(url, key, attribs)
+		)
 	);
 }
 

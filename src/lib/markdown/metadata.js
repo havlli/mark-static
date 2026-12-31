@@ -4,8 +4,10 @@ import { parseDocument } from 'htmlparser2';
 import { Marked, Tokenizer } from 'marked';
 import sanitizeHtml from 'sanitize-html';
 import { docsBlock } from './blocks.js';
+import { mystLabel, mystRole } from './myst.js';
 
-const markdownLexer = new Marked({ extensions: [docsBlock] });
+const extensions = [docsBlock, mystLabel, mystRole];
+const markdownLexer = new Marked({ extensions });
 
 // Metadata and rendered headings need the same inline URL boundaries.
 export class MarkdownTokenizer extends Tokenizer {
@@ -210,7 +212,9 @@ function markdownPageTitle(tokens) {
 
 	// Some imported articles start at level two, sometimes after an attribution.
 	// A later subsection or one of several peer headings isn't a page title.
-	const first = tokens.find((token) => !['space', 'def', 'blockquote'].includes(token.type));
+	const first = tokens.find(
+		(token) => !['space', 'def', 'blockquote', 'mystLabel'].includes(token.type)
+	);
 	if (
 		first?.type === 'heading' &&
 		first.depth === 2 &&
@@ -290,7 +294,7 @@ function flattenIncludes(tokens) {
 
 export function extractMetadata(markdown, includes) {
 	const lexer = includes
-		? new Marked({ extensions: [docsBlock, includes.extension()] })
+		? new Marked({ extensions: [...extensions, includes.extension()] })
 		: markdownLexer;
 	const tokens = lexer.lexer(markdown, { ...lexer.defaults, tokenizer: new MarkdownTokenizer() });
 	const headings = includes ? flattenIncludes(tokens) : tokens;

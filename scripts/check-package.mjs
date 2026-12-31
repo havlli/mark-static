@@ -57,6 +57,7 @@ const requiredPackageFiles = [
 	'scripts/compile-docs.mjs',
 	'scripts/content-paths.mjs',
 	'scripts/includes.mjs',
+	'scripts/myst.mjs',
 	'scripts/pymdown-snippets.mjs',
 	'scripts/snippet-roots.mjs',
 	'scripts/api-references.mjs',
