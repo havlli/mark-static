@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.4.22 - 2026-12-31
+
+- Resolve MyST labels and Sphinx document and section references within each language and version. Keep link captions and search results up to date during live preview.
+- Follow `toctree` chapter order and render local contents, admonitions, tabs, version notices, code blocks and images from Markdown.
+- Support local `include` and `literalinclude` excerpts and recover referenced project documents from a matching checkout. Preserve them in standalone exports.
+- Report ambiguous labels, missing targets and unsupported roles and directives without running Sphinx configuration or commands. Recognize original 0.4.21 standalone templates during migration.
+
 ## 0.4.21 - 2026-12-31
 
 - Recover shared Markdown articles from frontmatter `ref` during preview, checks, builds and import. Preserve local metadata, text replacements and named section overrides in rendered articles and search.
