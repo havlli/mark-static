@@ -2,10 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.4.19 - 2026-12-31
 
 - Preserve nested chapter order, labels and section landing pages from MkDocs, Zensical and Docusaurus JSON sidebars during preview, checks and builds.
 - Recover menus for copied guides from a matching local checkout. Saved imports and standalone exports keep the menu without changing the source Markdown.
+- Select the correct sidebar tab on deep links, even when chapters span folders. Guided import and review reports now explain how to fix missing or duplicate chapters.
 - Recognize original 0.4.18 standalone templates during migration.
 
 ## 0.4.18 - 2026-12-30
