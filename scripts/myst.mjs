@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { labelKey } from '../src/lib/markdown/myst.js';
+import { orderChapters } from './summary.mjs';
 
 // Only published documents in this edition can supply a role's title or URL.
 // Resolve Sphinx document names relative to the source file, never to its slug.
@@ -10,7 +11,7 @@ export function mystIndex(candidates, root) {
 		const { route, title } = page;
 		const file = path.posix.relative(root, source);
 		const stem = file.replace(/\.mdx?$/i, '');
-		const document = { route, title, source };
+		const document = { route, title, source, file, trees: prepared.mystTrees };
 		documents.set(file, document);
 		documents.set(stem, documents.has(stem) ? null : document);
 		for (const { label, id, title } of prepared.mystTargets) {
@@ -28,6 +29,35 @@ export function mystIndex(candidates, root) {
 		return documents.get(file);
 	}
 	return { labels, resolve };
+}
+
+// Sphinx uses hidden toctrees to define the sidebar even when no list
+// appears in the article. Share chapter order with search and pagination.
+export function mystNavigation(navigation, context, index) {
+	const home = context.candidates.find(({ page }) => page.slugPath === page.edition && !page.draft);
+	if (!home?.prepared.mystTrees.length) return;
+	const visited = new Set([home.source]);
+	function children(source, trees, depth) {
+		const items = [];
+		for (const { caption, entries } of trees) {
+			const group = [];
+			for (const entry of entries) {
+				if (entry.external) continue;
+				const doc = index.resolve(source, entry);
+				if (!doc || visited.has(doc.source)) continue;
+				visited.add(doc.source);
+				group.push({
+					file: doc.file,
+					title: entry.caption,
+					children: depth < 32 ? children(doc.source, doc.trees, depth + 1) : []
+				});
+			}
+			if (caption && group.length) items.push({ title: caption, children: group });
+			else items.push(...group);
+		}
+		return items;
+	}
+	return orderChapters(navigation, context, children(home.source, home.prepared.mystTrees, 0));
 }
 
 export function mystTitles(index, source, resources) {

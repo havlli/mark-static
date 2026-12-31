@@ -59,7 +59,14 @@ const sanitizeRenderedMarkdown = (html) =>
 			img: ['src', 'alt', 'title', 'width', 'height', 'loading', 'data-ms-image'],
 			pre: ['class', 'data-ms-snippet'],
 			span: ['class', 'id', 'data-ms-api', 'data-ms-myst'],
-			div: ['id', 'data-ms-notice', 'data-ms-tabs', 'data-ms-panel', 'data-ms-default'],
+			div: [
+				'id',
+				'data-ms-notice',
+				'data-ms-tabs',
+				'data-ms-panel',
+				'data-ms-default',
+				'data-ms-myst'
+			],
 			td: ['align'],
 			th: ['align']
 		},
@@ -285,6 +292,7 @@ function createParser(
 		],
 		walkTokens(token) {
 			if (token.mystIssue) myst.issues.push(token.mystIssue);
+			if (token.type === 'mystTree') myst.trees.push(token.tree);
 			// Capture the original block before highlighting mutates its text.
 			// Keep multiple selections in a single fence attached to their block.
 			if (token.snippets) {
@@ -733,6 +741,7 @@ export async function prepareMarkdown(
 		anchors,
 		mystTargets,
 		mystIssues: myst.issues,
+		mystTrees: myst.trees,
 		mystTitles,
 		article: inspectArticle(document, escapedApis, escapedSnippets),
 		incompleteSnippets: checkSnippets(elements, snippets),

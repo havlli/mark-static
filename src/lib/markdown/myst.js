@@ -1,4 +1,5 @@
-import { innerText, nextElementSibling, prepend } from 'domutils';
+import { appendChild, innerText, nextElementSibling, prepend } from 'domutils';
+import { parseDocument } from 'htmlparser2';
 import { escapeHtml } from './blocks.js';
 
 // These are block and inline tokens, never substitutions over the source.
@@ -45,6 +46,40 @@ export function labelKey(label) {
 	return label.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
+// Generate links only to actual sanitized headings with final, unique IDs.
+function contents(node, { title, local, depth }, elements, index) {
+	let parent = 0;
+	if (local) {
+		for (let i = index - 1; i >= 0; i--) {
+			if (/^h[1-6]$/.test(elements[i].name)) {
+				parent = Number(elements[i].name[1]);
+				break;
+			}
+		}
+	}
+	const items = [];
+	for (let i = local ? index + 1 : 0; i < elements.length; i++) {
+		const el = elements[i];
+		if (!/^h[1-6]$/.test(el.name)) continue;
+		const level = Number(el.name[1]);
+		if (level <= parent) break;
+		if (level > parent + depth || !el.attribs.id) continue;
+		const text = innerText(el).trim();
+		if (text)
+			items.push(
+				'<li><a href="#' +
+					escapeHtml(encodeURI(el.attribs.id)) +
+					'">' +
+					escapeHtml(text) +
+					'</a></li>'
+			);
+	}
+	if (!items.length) return;
+	const caption = title ? '<strong>' + escapeHtml(title) + '</strong>' : '';
+	const dom = parseDocument(caption + '<ul>' + items.join('') + '</ul>');
+	for (const child of [...dom.children]) appendChild(node, child);
+}
+
 // Only register markers that survive sanitization. Never infer a label from
 // arbitrary HTML, or let a label displace an authored ID or a heading slug.
 export function mystMarkup(titles) {
@@ -58,7 +93,30 @@ export function mystMarkup(titles) {
 	}
 	return {
 		issues: [],
+		trees: [],
 		extensions: [
+			{
+				name: 'mystTree',
+				renderer({ tree }) {
+					if (tree.hidden) return '';
+					const title = tree.caption
+						? '<p><strong>' + escapeHtml(tree.caption) + '</strong></p>'
+						: '';
+					const links = tree.entries.map((entry) => {
+						const link = entry.external
+							? '<a href="' + escapeHtml(entry.target) + '">' + escapeHtml(entry.text) + '</a>'
+							: this.parser.parseInline([entry]);
+						return '<li>' + link + '</li>';
+					});
+					return title + '<ul>' + links.join('') + '</ul>\n';
+				}
+			},
+			{
+				name: 'mystContents',
+				renderer({ title, depth, local }) {
+					return '<div' + marker({ contents: { title, depth, local } }) + '></div>\n';
+				}
+			},
 			{
 				...mystLabel,
 				renderer({ label }) {
@@ -77,13 +135,14 @@ export function mystMarkup(titles) {
 			const targets = [];
 			const roles = new Map();
 			const labels = new Map();
-			for (const node of elements) {
+			for (const [index, node] of elements.entries()) {
 				const key = node.attribs['data-ms-myst'];
 				if (key === undefined) continue;
 				delete node.attribs['data-ms-myst'];
 				const entry = markers.get(key);
 				if (!entry) continue;
-				if (entry.label) labels.set(node, entry.label);
+				if (entry.contents) contents(node, entry.contents, elements, index);
+				else if (entry.label) labels.set(node, entry.label);
 				else {
 					roles.set(node.attribs, entry);
 					node.name = 'a';

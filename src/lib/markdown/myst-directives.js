@@ -1,5 +1,5 @@
 import { blocks, escapeHtml } from './blocks.js';
-import { mystLabel } from './myst.js';
+import { mystLabel, mystTarget } from './myst.js';
 
 const opening = /^( {0,3})(\x60{3,}|~{3,}|:{3,})[ \t]*\{([a-zA-Z][\w:.-]*)\}([^\n]*)(?:\n|$)/;
 const notice =
@@ -48,6 +48,37 @@ function optionsFor(text) {
 
 function staticBlock(lexer, name, argument, body, options, include, raw) {
 	const only = (...keys) => [...options.keys()].every((key) => keys.includes(key));
+	if (
+		name === 'toctree' &&
+		!argument &&
+		only('caption', 'hidden', 'maxdepth', 'includehidden', 'titlesonly', 'class')
+	) {
+		const entries = [];
+		for (const line of body.split('\n')) {
+			if (!line.trim()) continue;
+			const { target, caption, text } = mystTarget(line);
+			if (!target || /[<>*\\\p{Cc}]/u.test(target)) return;
+			if (/^https?:\/\//i.test(target)) entries.push({ external: true, target, text });
+			else entries.push({ type: 'mystRole', role: 'doc', target, caption, text, raw: line });
+		}
+		if (!entries.length) return;
+		return {
+			type: 'mystTree',
+			raw,
+			tree: { caption: options.get('caption'), hidden: options.has('hidden'), entries }
+		};
+	}
+	if (name === 'contents' && !body.trim() && only('local', 'depth', 'class', 'backlinks')) {
+		const depth = options.get('depth');
+		if (depth && !/^[1-9]\d*$/.test(depth)) return;
+		return {
+			type: 'mystContents',
+			raw,
+			title: argument,
+			depth: Number(depth || 6),
+			local: options.has('local')
+		};
+	}
 	if (notice.test(name) && only('class')) {
 		const type = name === 'admonition' ? options.get('class') || 'note' : name;
 		const kind =

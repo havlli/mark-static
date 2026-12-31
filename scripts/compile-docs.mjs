@@ -1761,6 +1761,12 @@ function resolvePages(
 				file
 			);
 		const result = prepared.get(source);
+		for (const tree of result.mystTrees) {
+			if (!tree.hidden) continue;
+			for (const entry of tree.entries) {
+				if (!entry.external) resolveResource(context, page, { myst: entry, url: entry.target });
+			}
+		}
 		for (const name of result.mystIssues) {
 			record(source, 'myst-directive', name);
 			report(

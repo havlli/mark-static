@@ -14,7 +14,7 @@ import { planEditions } from './editions.mjs';
 import { bookNavigation, orderChapters } from './summary.mjs';
 import { discoverNavigation, savedNavigation } from './navigation-config.mjs';
 import { sharedArticles } from './shared-markdown.mjs';
-import { mystIndex, mystTitles } from './myst.mjs';
+import { mystIndex, mystNavigation, mystTitles } from './myst.mjs';
 import { assetDirectory } from './content-paths.mjs';
 import { resolvePythonPackages } from './python-api.mjs';
 import { fileIncludes, resolveIncludeRoots, resolveRepositoryIncludes } from './includes.mjs';
@@ -568,7 +568,10 @@ async function resolveMyst(context) {
 	const { candidates, contentRoot, editionRoot } = context;
 	if (
 		!candidates.some(
-			({ prepared }) => prepared.mystTargets.length || prepared.resources.some((r) => r.myst)
+			({ prepared }) =>
+				prepared.mystTargets.length ||
+				prepared.mystTrees.length ||
+				prepared.resources.some((r) => r.myst)
 		)
 	)
 		return;
@@ -596,6 +599,7 @@ async function resolveMyst(context) {
 		page.searchText = searchBody(result.sections);
 		item.sections = result.sections;
 	}
+	return index;
 }
 
 async function projectNavigation(navigation, context, config, options) {
@@ -704,7 +708,7 @@ export async function createContentManifest(options = {}) {
 		}
 
 		if (context.candidates.length) {
-			await resolveMyst(context);
+			const myst = await resolveMyst(context);
 			// A book is scoped to the current language and version. Keep its
 			// summary article available at its original URL for links and checks.
 			const summaryFile = toPosixPath(path.relative(contentRoot, path.join(root, 'SUMMARY.md')));
@@ -720,7 +724,10 @@ export async function createContentManifest(options = {}) {
 					fallbackTitle: summary.page.title
 				});
 			}
-			const ordered = book ?? (await projectNavigation(navigation, context, config, options));
+			const ordered =
+				book ??
+				(await projectNavigation(navigation, context, config, options)) ??
+				(myst && mystNavigation(navigation, context, myst));
 			const candidates = ordered?.candidates ?? context.candidates;
 			for (const { page, source, sections } of candidates) {
 				await runPlugins(context, 'validatePage', page, source);

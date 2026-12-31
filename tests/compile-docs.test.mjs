@@ -1004,6 +1004,52 @@ test('MyST directives guard file boundaries and report inert or unsupported cont
 	);
 });
 
+test('Sphinx toctrees order nested chapters and contents uses real local headings', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Manual\n\n```{toctree}\n---\ncaption: User guide\nmaxdepth: 2\nincludehidden:\n---\n\nBegin <z/index>\na\nProject <https://example.com>\n```',
+		'z/index.md': '# Overview\n\n:::{toctree}\n:hidden:\n\nsecond\nfirst\n/index\n:::',
+		'z/first.md':
+			'# First\n\n```{contents} Topics\n:local:\n:depth: 1\n```\n\n## An _example_ {#custom}\n\n### Details\n\n## Second topic',
+		'z/second.md': '# Second',
+		'a.md': '# Appendix'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings], []);
+	assert.deepEqual(
+		result.manifest.pages.map((p) => p.title),
+		['Manual', 'Overview', 'Second', 'First', 'Appendix']
+	);
+	assert.deepEqual(
+		result.manifest.pages[2].breadcrumb.map((b) => b.title),
+		['User guide', 'Begin', 'Second']
+	);
+	assert.match(result.html.get('/'), /href="\/manual\/content\/z">Begin/);
+	assert.match(result.html.get('/'), /href="\/manual\/content\/a">Appendix/);
+	assert.match(result.html.get('/'), /href="https:\/\/example.com"/);
+	assert.doesNotMatch(result.html.get('/content/z'), /href=|toctree/);
+	const contents = result.html.get('/content/z/first');
+	assert.match(contents, /<strong>Topics<\/strong>/);
+	assert.match(contents, /href="#custom">An example/);
+	assert.match(contents, /href="#second-topic"/);
+	assert.doesNotMatch(contents, /href="#details"|data-ms-myst/);
+});
+
+test('missing Sphinx toctree entries are reported even in hidden trees', async (t) => {
+	const options = await fixture(t, {
+		'index.md':
+			'# Home\n\n```{toctree}\n:hidden:\n\nmissing\n```\n\n```{toctree}\n:glob:\n\nother/*\n```'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual(
+		result.contentIssues.map((i) => [i.kind, i.target]),
+		[
+			['myst-reference', '{doc} missing'],
+			['myst-directive', 'toctree']
+		]
+	);
+});
+
 test('shared Markdown merges framework sections before indexing, rendering and live updates', async (t) => {
 	const marker = "[//]: # 'Example'";
 	const empty = "[//]: # 'Remove'";
