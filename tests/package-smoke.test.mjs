@@ -544,21 +544,28 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		await fs.writeFile(path.join(cwd, 'pyproject.toml'), '');
 		await fs.writeFile(path.join(docs, 'conf.py'), 'raise RuntimeError("never run")');
 		const authors = path.join(cwd, 'AUTHORS.md');
-		const chapter = '# Authors\n\n(labels/team)=\n## Maintainers';
+		const chapter = '# Authors\n\n(labels/team)=\n(team:contact)=\n## Maintainers';
 		await fs.writeFile(authors, chapter);
 		await fs.writeFile(path.join(docs, 'authors.md'), '```{include} ../AUTHORS.md\n```');
 		await fs.writeFile(
 			path.join(docs, 'index.md'),
-			'# Project\n\n:::{note}\nRead {doc}`authors` and {ref}`labels/team`.\n:::'
+			'# Project\n\n:::{note}\nRead {doc}`authors` and {ref}`labels/team`.\n:::\n\n' +
+				':::{list-table} Contacts\n* - [](authors.md)\n  - [](team:contact)\n:::'
 		);
 		await withServer(cli, cwd, ['preview', 'docs'], async (request, waitFor) => {
 			const link = 'href="/content/authors#labels/team">';
-			await waitFor('/', link + 'Maintainers</a>');
+			const tableLink = 'href="/content/authors#team:contact">';
+			const first = await waitFor('/', link + 'Maintainers</a>');
+			assert.ok(first.includes('<caption>Contacts</caption>'));
+			assert.ok(first.includes('<td><a href="/content/authors">Authors</a></td>'));
+			assert.ok(first.includes(tableLink + 'Maintainers</a></td>'));
 			await fs.writeFile(authors, '# Authors\n\n## Core team');
 			const missing = await waitFor('/', 'Unresolved MyST reference');
 			assert.ok(!missing.includes(link));
+			assert.ok(!missing.includes(tableLink));
 			await fs.writeFile(authors, chapter.replace('Maintainers', 'Core team'));
 			const restored = await waitFor('/', link + 'Core team</a>');
+			assert.ok(restored.includes(tableLink + 'Core team</a></td>'));
 			assert.doesNotMatch(restored, /Unresolved MyST reference/);
 			assert.match(await (await request('/content/authors')).text(), /id="labels\/team"/);
 		});

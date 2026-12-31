@@ -1312,7 +1312,9 @@ test('checkout recovery confirms outside directory and example links before expo
 
 test('Sphinx imports, checks and exports keep only referenced project documents without running conf.py', async (t) => {
 	const home =
-		'# Manual\n\n[Details](labels/details)\n\n```{note}\nRead {doc}`authors`\n```\n\n```{toctree}\n:hidden:\n\nauthors\n```';
+		'# Manual\n\n[Details](labels/details)\n\n```{note}\nRead {doc}`authors`\n```\n\n' +
+		':::{list-table} Credits\n* - [](authors.md)\n  - [](author:details)\n:::\n\n' +
+		'```{toctree}\n:hidden:\n\nauthors\n```';
 	const authors = '```{include} ../AUTHORS.md\n```';
 	const { cwd, inspect, run } = await importFixture(t, {
 		'copy/index.md': home,
@@ -1320,7 +1322,8 @@ test('Sphinx imports, checks and exports keep only referenced project documents 
 		'upstream/docs/index.md': home,
 		'upstream/docs/authors.md': authors,
 		'upstream/docs/conf.py': 'raise RuntimeError("do not evaluate")',
-		'upstream/AUTHORS.md': '# Authors\n\n(labels/details)=\n\n## Details\n\nThe contributors',
+		'upstream/AUTHORS.md':
+			'# Authors\n\n(labels/details)=\n(author:details)=\n\n## Details\n\nThe contributors',
 		'upstream/README.md': 'unreferenced',
 		'upstream/.git/config': '[remote "origin"]\nurl = https://github.com/acme/manual.git'
 	});
@@ -1336,6 +1339,7 @@ test('Sphinx imports, checks and exports keep only referenced project documents 
 	const site = path.join(cwd, 'exported');
 	assert.deepEqual(await fs.readdir(path.join(site, 'includes/repository')), ['AUTHORS.md']);
 	assert.equal(await fs.readFile(path.join(site, 'static/content/authors.md'), 'utf8'), authors);
+	assert.equal(await fs.readFile(path.join(site, 'static/content/index.md'), 'utf8'), home);
 	await fs.rename(path.join(cwd, 'upstream'), path.join(cwd, 'gone'));
 	await runCli(['check'], { cwd: site });
 });
