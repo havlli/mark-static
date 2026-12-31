@@ -374,7 +374,11 @@ export function bindReview(document, window) {
 	});
 	document.addEventListener('click', (event) => {
 		const jump = event.target.closest('a[href^="#website-"]');
-		if (jump || (filter.value === 'error' && event.target.closest('a[href^="#proposal-"]'))) {
+		if (
+			jump ||
+			(!['all', 'suggestion'].includes(filter.value) &&
+				event.target.closest('a[href^="#proposal-"]'))
+		) {
 			filter.value = 'all';
 			filterIssues();
 			if (jump && !website?.open(true)) event.preventDefault();

@@ -2,6 +2,7 @@ import path from 'node:path';
 import { angularAssets, relativeDir } from './detect-import.mjs';
 import {
 	absent,
+	documentExtension,
 	imageSource,
 	isPublicPath,
 	publicEntry,
@@ -86,7 +87,7 @@ function imageRoots(content, images, source, projectRoot, watchFile) {
 // Only suggest paths confirmed in this checkout. Never turn arbitrary missing
 // pages into external URLs, and never publish scripts or directory contents.
 function repositoryLink(root, repositoryPath, { file, absolute, url }, watchFile) {
-	if (!isPublicPath(file) || /\.mdx?$/i.test(file)) return;
+	if (!isPublicPath(file) || documentExtension.test(file)) return;
 	const target = absolute ? file : path.posix.join(repositoryPath, file);
 	const entry = publicEntry(root, target);
 	const directory = url.split(/[?#]/, 1)[0].endsWith('/');

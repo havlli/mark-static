@@ -2,6 +2,7 @@ import { hash } from 'node:crypto';
 import path from 'node:path';
 import { websiteAsset, websitePath, websiteTarget } from '../src/lib/review-website.js';
 import { generatedMarkers } from '../src/lib/markdown/metadata.js';
+import { documentExtension } from './content-paths.mjs';
 import { isPublicPath, sourceOf } from './compile-docs.mjs';
 import { isLandingFile, stripOrderPrefix } from './generate-content.mjs';
 
@@ -133,7 +134,7 @@ function fold(value) {
 
 function basename(file) {
 	const stem = file.replace(/\.html?$/i, '.md');
-	const name = isLandingFile(stem) ? path.posix.dirname(stem) : stem.replace(/\.mdx?$/i, '');
+	const name = isLandingFile(stem) ? path.posix.dirname(stem) : stem.replace(documentExtension, '');
 	return fold(stripOrderPrefix(path.posix.basename(name)));
 }
 
@@ -213,7 +214,7 @@ export function repeatsDestination({ url, nearby }, route, fragment) {
 function pageChoice(links, names, pages) {
 	const { source, file, hash } = links[0];
 	const extension = path.posix.extname(file);
-	if (extension && !/^\.(?:mdx?|html?)$/i.test(extension)) return;
+	if (extension && !/^\.(?:mdx?|markdown|html?)$/i.test(extension)) return;
 	const name = basename(file);
 	const labels = new Set(links.map(({ label }) => fold(label || '')));
 	const [label] = labels;
@@ -291,10 +292,12 @@ function websiteChoice(items, id, base) {
 	const asset = websiteAsset(file);
 	if (kind === 'image' && asset !== 'image') return;
 	if (asset && (fragment !== undefined || raw.endsWith('/'))) return;
-	if (!asset && ext && !/^\.(?:mdx?|html?|txt|xml|rss|atom)$/i.test(ext)) return;
+	if (!asset && ext && !/^\.(?:mdx?|markdown|html?|txt|xml|rss|atom)$/i.test(ext)) return;
 	let pathname = file + (raw.endsWith('/') ? '/' : '');
-	if (/\.mdx?$/i.test(file))
-		pathname = file.replace(/(^|\/)index\.mdx?$/i, '$1').replace(/\.mdx?$/i, '');
+	if (documentExtension.test(file))
+		pathname = file
+			.replace(/(^|\/)index\.(?:mdx?|markdown)$/i, '$1')
+			.replace(documentExtension, '');
 	// A legacy reference outside the source tree has no trustworthy mount.
 	// Offer an empty field for HTML pages, never a path containing traversal.
 	const outside = file.startsWith('../') && /\.html?$/i.test(file);

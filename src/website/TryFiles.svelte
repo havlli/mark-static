@@ -1,9 +1,73 @@
 <script>
 	/* global Worker, URL, Blob */
-	import { onDestroy, tick } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { droppedFiles, selectedFiles } from './try-input.js';
 
+	import PublishReader from './PublishReader.svelte';
+	import { projects } from './try-projects.js';
+
 	let filePicker;
+	let priorPicker;
+	let choices = $state.raw(null);
+	let share = $state(false);
+	let publishing = $state(false);
+	let names = $state([]);
+	let saving = $state(false);
+	let projectName = $state('');
+	let notice = $state('');
+	let githubAddress = $state('');
+	let githubInput = $state(false);
+	let githubField = $state();
+	let chooseScope = $state('');
+	let deleting = $state('');
+	onMount(() => {
+		projects('list')
+			.then((values) => (names = values))
+			.catch(() => {});
+	});
+	export function fromGitHub(address) {
+		if (publishing) return;
+		githubAddress = address.trim();
+		open(() => undefined, '', githubAddress);
+		document.getElementById('try-files')?.scrollIntoView();
+	}
+
+	async function reopen(name) {
+		open(
+			async () => {
+				const project = await projects('open', name);
+				if (!project) throw new Error('That saved project is no longer available.');
+				return project;
+			},
+			'',
+			undefined,
+			name
+		);
+	}
+
+	async function removeProject(name) {
+		try {
+			await projects('remove', name);
+			names = await projects('list');
+			deleting = '';
+		} catch {
+			error = 'Could not remove this project. Check your browser storage settings.';
+		}
+	}
+
+	function saveProject() {
+		if (!projectName.trim()) return;
+		busy = true;
+		error = notice = '';
+		worker.postMessage({ save: true });
+	}
+
+	function previousExport(event) {
+		const file = event.currentTarget.files[0];
+		event.currentTarget.value = '';
+		if (file) build(site.folder, site.excluded, undefined, { legacy: file });
+	}
+
 	let folderPicker;
 	let pasteArea = $state();
 	let chooseButton = $state();
@@ -18,12 +82,11 @@
 	let pasting = $state(false);
 	let text = $state('');
 	let draftFolder = $state(null);
+	let draftPaths = $state.raw(null);
 	let selected = $state([]);
 	let pageList = $state();
 	const ready = $derived(site && !busy && !pasting && draftFolder === null);
-	const paths = $derived(
-		site?.paths.filter((path) => path.startsWith(draftFolder ?? site.folder)) ?? []
-	);
+	const paths = $derived(draftPaths ?? site?.paths ?? []);
 
 	function release() {
 		if (!site) return;
@@ -34,10 +97,14 @@
 
 	function dispose() {
 		generation++;
+		choices = null;
+		share = saving = githubInput = false;
+		notice = projectName = chooseScope = deleting = '';
 		window.clearTimeout(timeout);
 		worker?.terminate();
 		worker = null;
 		draftFolder = null;
+		draftPaths = null;
 		selected = [];
 		release();
 	}
@@ -59,26 +126,38 @@
 		error = message;
 	}
 
-	function build(folder, excluded = [], files) {
+	function build(folder, excluded = [], files, options = {}) {
+		share = saving = false;
+		notice = '';
 		busy = true;
 		error = '';
 		timeout = window.setTimeout(
 			() => fail('This preview took too long. Try a smaller set of files.'),
-			30000
+			options.github ? 120000 : 60000
 		);
-		worker.postMessage({ folder, files, excluded });
+		worker.postMessage({ folder, files, excluded, ...options });
 	}
 
-	async function open(selection, source = '') {
+	async function open(selection, source = '', github, savedName) {
+		if (publishing) return;
+		const editedProject = source && site?.source ? projectName : '';
 		dispose();
+		projectName = editedProject;
 		const current = generation;
 		busy = true;
 		pasting = Boolean(source);
 		text = source;
 		error = '';
 		try {
-			const files = await selection();
+			const input = await selection();
+			const saved = savedName ? input : undefined;
+			const files = saved ? saved.files : input;
 			if (generation !== current) return;
+			if (saved) {
+				source = saved.source;
+				projectName = savedName;
+				text = source;
+			}
 			worker = new Worker(new URL('./try-worker.js', import.meta.url), { type: 'module' });
 			worker.onerror = () => {
 				if (generation === current)
@@ -87,47 +166,77 @@
 			worker.onmessage = async ({ data }) => {
 				if (generation !== current) return;
 				window.clearTimeout(timeout);
-				if (data.error) {
-					if (!site) return fail(data.error);
-					busy = false;
-					// Keep the previous download hidden until this folder builds or
-					// the user explicitly returns to the previous selection.
-					if (draftFolder === null) choosePages(data.folder);
-					error = data.error;
+				if (data.snapshot) {
+					const name = projectName.trim();
+					try {
+						await projects('save', name, {
+							files: data.snapshot,
+							source,
+							legacy: data.legacy,
+							prefix: data.prefix
+						});
+						const list = await projects('list');
+						if (generation !== current) return;
+						names = list;
+						notice = 'Saved “' + name + '” on this device.';
+					} catch {
+						if (generation !== current) return;
+						error = 'Could not save this project. Check your browser storage or download the site.';
+					}
+					saving = busy = false;
 					return;
 				}
+				if (data.choosePages) {
+					busy = false;
+					return choosePages(data.folder, data.choosePages);
+				}
+				if (data.choices || data.error) {
+					busy = false;
+					if (data.error) error = data.error;
+					if (!site && (data.choices || data.folders?.length)) {
+						choices = { items: data.choices ?? choices?.items ?? [], folders: data.folders };
+						chooseScope = '';
+					} else if (!site) return fail(data.error);
+					// When changing the selection fails, require explicitly
+					// returning to or revising the last successful selection.
+					else if (draftFolder === null) {
+						draftFolder = site.folder;
+						selected = site.included;
+					}
+					return;
+				}
+				choices = null;
 				release();
 				site = {
 					...data,
 					source,
+					blob: data.preview,
 					preview: URL.createObjectURL(data.preview),
 					zip: URL.createObjectURL(data.zip)
 				};
 				pasting = busy = false;
 				draftFolder = null;
+				draftPaths = null;
 				selected = [];
 				await tick();
 				scope?.focus({ preventScroll: true });
 			};
-			build('', [], files);
+			build('', [], files, {
+				github,
+				saved: saved ? { legacy: saved.legacy, prefix: saved.prefix } : undefined
+			});
 		} catch (cause) {
 			if (generation === current) fail(cause.message || 'Choose a readable Markdown file.');
 		}
 	}
 
-	async function choosePages(folder) {
+	async function choosePages(folder, available = site.paths) {
 		draftFolder = folder;
+		draftPaths = available;
 		selected = paths.filter((path) => !site.excluded.includes(path));
 		error = '';
 		await tick();
 		pageList?.focus({ preventScroll: true });
-	}
-
-	function changeFolder(folder) {
-		// If every page was excluded from this folder, let the user opt back in.
-		if (!site.paths.some((path) => path.startsWith(folder) && !site.excluded.includes(path)))
-			return choosePages(folder);
-		build(folder, site.excluded);
 	}
 
 	function applyPages() {
@@ -139,6 +248,7 @@
 		if (!site) return clear();
 		pasting = false;
 		draftFolder = null;
+		draftPaths = null;
 		selected = [];
 		text = site.source;
 		error = '';
@@ -156,7 +266,7 @@
 		function over(event) {
 			if (!event.dataTransfer.types.includes('Files')) return;
 			event.preventDefault();
-			dragging = true;
+			if (!publishing) dragging = true;
 		}
 		function leave(event) {
 			if (!node.contains(event.relatedTarget)) dragging = false;
@@ -195,16 +305,45 @@
 		onchange={pick}
 	/>
 	<input hidden type="file" webkitdirectory multiple bind:this={folderPicker} onchange={pick} />
-	{#if site && !pasting && draftFolder === null}
+	<input hidden type="file" accept=".html" bind:this={priorPicker} onchange={previousExport} />
+	{#if choices && !busy}
+		<div class="selection">
+			<strong>Which manual do you want to open?</strong>
+			<p>
+				Choose a folder to read only its Markdown and images. Counts include files that may be
+				hidden by their metadata.
+			</p>
+			<div class="manuals">
+				{#each choices.items as item (item.path)}
+					<button type="button" disabled={item.pages > 200} onclick={() => build(item.path + '/')}>
+						<b>{item.path} · {item.pages} Markdown files</b>
+						<small>
+							{item.pages > 200
+								? 'Over 200 pages. Choose a smaller folder or use the CLI.'
+								: item.samples.join(' · ')}
+						</small>
+					</button>
+				{/each}
+			</div>
+			<div class="scope">
+				<select aria-label="Other folder" bind:value={chooseScope}>
+					<option value="">All folders</option>
+					{#each choices.folders as folder (folder)}<option value={folder}>{folder}</option>{/each}
+				</select>
+				<button type="button" onclick={() => build(chooseScope)}>Open selection</button>
+				<button class="quiet" type="button" onclick={clear}>Cancel</button>
+			</div>
+		</div>
+	{:else if site && !pasting && draftFolder === null}
 		<div class="toolbar">
 			<div class="scope" tabindex="-1" bind:this={scope}>
 				<strong>{site.label}</strong>
 				{#if site.folders.length}
 					<select
 						aria-label="Folder to preview and download"
-						disabled={busy}
+						disabled={busy || publishing}
 						value={site.folder}
-						onchange={(event) => changeFolder(event.currentTarget.value)}
+						onchange={(event) => build(event.currentTarget.value, site.excluded)}
 					>
 						<option value="">All folders</option>
 						{#each site.folders as folder (folder)}
@@ -213,7 +352,7 @@
 					</select>
 				{/if}
 			</div>
-			{#if !busy}
+			{#if !busy && !publishing}
 				{#if site.source}
 					<button type="button" class="quiet" onclick={paste}>Edit Markdown</button>
 				{:else if paths.length > 1}
@@ -222,7 +361,9 @@
 					</button>
 				{/if}
 			{/if}
-			<button type="button" class="quiet" onclick={clear}>{busy ? 'Cancel' : 'Clear'}</button>
+			<button type="button" class="quiet" disabled={publishing} onclick={clear}>
+				{busy ? 'Cancel' : 'Clear'}
+			</button>
 		</div>
 		{#if !busy}
 			<iframe
@@ -261,6 +402,32 @@
 					{#if !selected.length}<span>Select at least one page.</span>{/if}
 				</div>
 			</div>
+		{:else if githubInput}
+			<form
+				class="selection"
+				onsubmit={(event) => {
+					event.preventDefault();
+					fromGitHub(githubAddress);
+				}}
+			>
+				<label for="github-preview">Public GitHub file, folder or repository</label>
+				<input
+					id="github-preview"
+					type="url"
+					required
+					bind:this={githubField}
+					bind:value={githubAddress}
+					placeholder="https://github.com/owner/project/blob/main/README.md"
+				/>
+				<p>
+					Preview requests the public files directly from GitHub without signing in. Use a local
+					copy for private projects.
+				</p>
+				<div class="scope">
+					<button type="submit" class="primary">Preview from GitHub</button>
+					<button type="button" onclick={clear}>Cancel</button>
+				</div>
+			</form>
 		{:else if pasting}
 			<div class="paste">
 				<label for="try-markdown">{site ? 'Edit Markdown' : 'Paste Markdown'}</label>
@@ -315,7 +482,39 @@
 					</button>
 					<button type="button" onclick={() => folderPicker.click()}>Choose folder</button>
 					<button type="button" class="quiet" onclick={paste}>Paste Markdown</button>
+					<button
+						type="button"
+						class="quiet"
+						onclick={async () => {
+							githubInput = true;
+							error = '';
+							await tick();
+							githubField?.focus();
+						}}
+					>
+						Open GitHub URL
+					</button>
 				</div>
+				{#if names.length}
+					<details class="saved">
+						<summary>Open a saved project ({names.length})</summary>
+						{#each names as name (name)}
+							<div class="actions">
+								<button type="button" onclick={() => reopen(name)}>{name}</button>
+								{#if deleting === name}
+									<button type="button" onclick={() => removeProject(name)}>Confirm removal</button>
+									<button type="button" class="quiet" onclick={() => (deleting = '')}>
+										Cancel
+									</button>
+								{:else}
+									<button type="button" class="quiet" onclick={() => (deleting = name)}>
+										Remove
+									</button>
+								{/if}
+							</div>
+						{/each}
+					</details>
+				{/if}
 			</div>
 		{/if}
 	{/if}
@@ -334,21 +533,105 @@
 				{#if site.pages < paths.length}
 					· {paths.length - site.pages} excluded
 				{/if}
-				{#if site.paths.length > paths.length}
-					· {site.paths.length - paths.length} outside this folder
+				{#if site.outside}
+					· {site.outside} outside this folder
 				{/if}
 				{#if site.skipped}
-					· {site.skipped} hidden, empty or unreadable{/if}
+					· {site.skipped} skipped{/if}
 			</span>
-			<a class="download" download="index.html" rel="external" href={site.preview}>Download HTML</a>
-			<a class="primary" download="mark-static-site.zip" rel="external" href={site.zip}>
-				Download site ZIP
-			</a>
+			{#if !share}
+				<a class="download" download="index.html" rel="external" href={site.preview}>
+					Download HTML
+				</a>
+				<button
+					type="button"
+					class="primary"
+					onclick={() => {
+						share = true;
+						saving = false;
+					}}
+				>
+					Get a public link
+				</button>
+			{/if}
 		{/if}
 	</div>
+	{#if ready && share}
+		<PublishReader {site} bind:publishing close={() => (share = false)} />
+	{/if}
+	{#if ready && !share}
+		<div class="secondary">
+			<a class="download quiet" download="mark-static-site.zip" rel="external" href={site.zip}>
+				Download site ZIP
+			</a>
+			<button
+				class="quiet"
+				type="button"
+				onclick={() => {
+					saving = !saving;
+					notice = '';
+				}}
+			>
+				Save project
+			</button>
+			<button class="quiet" type="button" onclick={() => priorPicker.click()}>
+				Import old bookmarks
+			</button>
+		</div>
+		{#if saving}
+			<div class="selection">
+				<label for="project-name">Save on this device</label>
+				<p>
+					Keep the selected Markdown sources and referenced images in this browser, including their
+					original metadata. Only save on a trusted device. Clear closes the preview. Remove deletes
+					the saved copy.
+				</p>
+				<input
+					id="project-name"
+					type="text"
+					maxlength="100"
+					placeholder="Project name"
+					bind:value={projectName}
+				/>
+				<div class="scope">
+					<button
+						class="primary"
+						type="button"
+						disabled={!projectName.trim()}
+						onclick={saveProject}
+					>
+						{names.includes(projectName.trim()) ? 'Replace saved project' : 'Save locally'}
+					</button>
+					<button type="button" onclick={() => (saving = false)}>Cancel</button>
+				</div>
+			</div>
+		{/if}
+		{#if notice}<p class="notice" role="status">{notice}</p>{/if}
+		{#if site.legacy}
+			<p class="notice" role="status">
+				Matched {site.legacy.matched} of {site.legacy.total} old page bookmarks by filename. Check the
+				original headings before sharing.
+			</p>
+		{/if}
+	{/if}
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 </div>
 {#if ready}
+	<details class="inventory" open={site.skipped > 0}>
+		<summary>
+			Review files · {site.pages} included · {site.skipped + paths.length - site.pages} omitted in this
+			folder
+		</summary>
+		<ul>
+			{#each paths as path (path)}
+				<li><b>{site.excluded.includes(path) ? 'Excluded' : 'Included'}</b> {path}</li>
+			{/each}
+			{#each site.omitted as entry (entry.path)}
+				<li><b>Skipped · {entry.reason}</b> {entry.path}</li>
+			{/each}
+			{#each site.references as path (path)}<li><b>Image</b> {path}</li>{/each}
+		</ul>
+	</details>
 	{#if site.unavailable}
 		<details class="issues">
 			<summary>
@@ -372,10 +655,11 @@
 		</details>
 	{/if}
 	<details>
-		<summary>How to publish this site</summary>
+		<summary>Offline files, old bookmarks and other hosts</summary>
 		<p>
 			Open <code>index.html</code> to review your selected pages, search and local images offline.
-			To make the site public, unzip the site ZIP and upload the extracted folder to
+			Use Import old bookmarks with an earlier numbered reader HTML file before replacing a site.
+			You can also unzip the site ZIP and upload the extracted folder to
 			<a href="https://app.netlify.com/drop" rel="external noopener noreferrer" target="_blank">
 				Netlify Drop
 			</a>
@@ -387,14 +671,71 @@
 		<summary>Supported files and size limits</summary>
 		<p>
 			Choose up to 200 UTF-8 .md or .markdown files (512 KB each, 4 MB total). Include local PNG,
-			JPEG, GIF, WebP or simple SVG images up to 8 MB each. The limit is 3,000 entries and 32 MB
-			before and after extraction. Hidden files, drafts, scripts and remote images stay out of the
-			site.
+			JPEG, GIF, WebP or simple SVG images up to 8 MB each. The limit is 30,000 entries and 32 MB
+			before and after extraction. Hidden files, private or unpublished pages, drafts, scripts and
+			remote images stay out of the site.
 		</p>
 	</details>
 {/if}
 
 <style>
+	.secondary,
+	.manuals {
+		display: flex;
+		gap: 6px;
+		flex-wrap: wrap;
+	}
+	.secondary {
+		padding: 0 12px 12px;
+	}
+	.secondary .quiet {
+		font-size: 14px;
+	}
+	.saved .actions {
+		margin-top: 10px;
+		overflow-wrap: anywhere;
+	}
+	.selection p,
+	.notice {
+		font-size: 14px;
+		color: var(--subtle);
+	}
+	.notice {
+		padding: 0 22px 14px;
+	}
+	.selection > input {
+		font-size: 16px;
+		border: 1px solid var(--rule);
+		padding: 10px;
+		border-radius: 8px;
+		min-width: 0;
+		background: var(--paper);
+	}
+	.manuals,
+	.inventory ul {
+		max-height: 300px;
+		overflow: auto;
+		overflow-wrap: anywhere;
+	}
+	.manuals button {
+		align-items: flex-start;
+		flex-direction: column;
+		text-align: left;
+		width: 100%;
+		gap: 3px;
+	}
+	.manuals small {
+		font-weight: 400;
+		color: var(--subtle);
+	}
+	.inventory li {
+		padding-block: 3px;
+	}
+	.inventory b {
+		color: var(--ink);
+		font-weight: 550;
+		margin-right: 10px;
+	}
 	.try {
 		margin-top: 30px;
 		border-radius: 18px;

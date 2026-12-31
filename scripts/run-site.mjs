@@ -5,6 +5,7 @@ import path from 'node:path';
 import { parseArgs, stripVTControlCharacters } from 'node:util';
 import { loadProject, applyTheme, copyApp, normalizeBase, describeInput } from './project.mjs';
 import { reportMatch, repositoryFlags } from './repository-recovery.mjs';
+import { importWarning, summarizeImport } from '../src/lib/server/import-report.js';
 import { reportFile } from '../src/lib/preview.js';
 
 const packageRoot = path.resolve(import.meta.dirname, '..');
@@ -169,6 +170,7 @@ export async function runSite(command, args, { publishing = false } = {}) {
 				? {
 						strict: { type: 'boolean' },
 						website: { type: 'string' },
+						sitemap: { type: 'string' },
 						base: { type: 'string' }
 					}
 				: {
@@ -229,7 +231,15 @@ export async function runSite(command, args, { publishing = false } = {}) {
 			? 'Run npx mark-static dev with the same source and settings to preview the issues.'
 			: 'Preview the issues with npx mark-static dev' + selected;
 	const { content, root, config, autoRepair } = project;
-	let website;
+	let website, sitemap;
+	if (values.sitemap !== undefined) {
+		if (!review || !autoRepair || values['include-drafts'])
+			throw new Error(
+				'Use --sitemap with build --review and automatic detection on published content.'
+			);
+		const { readSitemap } = await import('./migration-report.mjs');
+		sitemap = readSitemap(values.sitemap);
+	}
 	if (values.website !== undefined) {
 		if (!review || !autoRepair || values['include-drafts'])
 			throw new Error(
@@ -262,7 +272,7 @@ export async function runSite(command, args, { publishing = false } = {}) {
 	}
 	if (command === 'check') {
 		const { compileDocs, assertValid, repairReport } = await import('./compile-docs.mjs');
-		const { manifest, errors, warnings, repairs } = await compileDocs({
+		const compiled = await compileDocs({
 			autoRepair,
 			rootDir: root,
 			staticRoot: project.standalone ? undefined : path.join(packageRoot, 'static'),
@@ -270,6 +280,9 @@ export async function runSite(command, args, { publishing = false } = {}) {
 			config,
 			includeDrafts: values['include-drafts']
 		});
+		const { manifest, errors, warnings, repairs } = compiled;
+		const warning = importWarning(summarizeImport(content, compiled));
+		if (warning) warnings.push(warning);
 		const report = repairReport(repairs);
 		if (report) console.log(report);
 		if (errors.length || warnings.length) {
@@ -293,7 +306,7 @@ export async function runSite(command, args, { publishing = false } = {}) {
 		if (review && autoRepair && !values['include-drafts']) {
 			const { planReview } = await import('./import.mjs');
 			try {
-				recovery = await planReview(project);
+				recovery = await planReview(project, sitemap);
 				recovery.website = website;
 			} catch (error) {
 				// Optional import analysis must not block a valid review site.
@@ -316,14 +329,29 @@ export async function runSite(command, args, { publishing = false } = {}) {
 		if (build) {
 			const builder = await vite.createBuilder({ configLoader: 'native', logLevel: 'warn' });
 			await buildManagedSite(builder);
+			const { api } = builder.config.plugins.find(
+				(plugin) => plugin.name === 'mark-static-content'
+			);
+			if (api.redirects.size) {
+				const { verifyBookmarks } = await import('./migration-report.mjs');
+				const total = await verifyBookmarks(path.join(workspace, 'build'), api.redirects, base);
+				console.log(
+					'Verified ' +
+						total +
+						' historical URL' +
+						(total === 1 ? '' : 's') +
+						' in the generated site.'
+				);
+			}
 			await publishBuild(path.join(workspace, 'build'), output, content, review, base);
+			if (publishing) return { root, content, download: api.download };
 			if (review) {
 				console.log(`Built review site in ${output}`);
 				console.log('Review report: ' + path.join(output, reportFile));
 				const command = previewCommand(values);
 				if (command) console.log('Serve the review with ' + command);
 				console.log('Check source filenames and unresolved targets before sharing this directory.');
-			} else if (!publishing) {
+			} else {
 				console.log(`Built documentation in ${output}`);
 				const command = previewCommand(values);
 				if (command) console.log('Preview the saved site with ' + command);

@@ -4,7 +4,13 @@ import path from 'node:path';
 import GithubSlugger from 'github-slugger';
 import { lexer } from 'marked';
 import { headingTitle, parseMarkdown } from '../src/lib/markdown/metadata.js';
-import { isPublicPath, literalEntries } from './content-paths.mjs';
+import { visibilityReason } from '../src/lib/visibility.js';
+import {
+	documentExtension as markdown,
+	documentExtensions,
+	isPublicPath,
+	literalEntries
+} from './content-paths.mjs';
 import { relativeDir } from './detect-import.mjs';
 
 // A GitHub source link uses GitHub's heading slugs. Site-specific aliases,
@@ -18,7 +24,6 @@ function sections(content) {
 	return ids;
 }
 
-const markdown = /\.(?:mdx?|markdown)$/i;
 const landing = /^(?:readme|index)\.(?:mdx?|markdown)$/i;
 
 // One lookup cache per import or preview refresh. Only inspect the literal
@@ -46,7 +51,11 @@ export function siblingDocuments({ projectRoot, source, repositoryRoot }, watchF
 			// A detached copy may omit a local page, draft or directory. Never
 			// substitute a framework example for it or for a shared example.
 			if (!entry(guide)?.isDirectory()) return;
-			for (const other of [local, local + '.md', local + '.mdx', 'examples/' + name]) {
+			for (const other of [
+				local,
+				...documentExtensions.map((ext) => local + ext),
+				'examples/' + name
+			]) {
 				if (entry(other) !== undefined) return;
 				watchFile?.(path.join(projectRoot, other));
 			}
@@ -69,8 +78,7 @@ export function siblingDocuments({ projectRoot, source, repositoryRoot }, watchF
 			if (existing) return [];
 		}
 		const stem = name.replace(/\.html$/i, '');
-		const files =
-			folder || !stem.includes('/') ? [] : [stem + '.md', stem + '.mdx', stem + '.markdown'];
+		const files = folder || !stem.includes('/') ? [] : documentExtensions.map((ext) => stem + ext);
 		const index = !folder && stem.endsWith('/index');
 		const parent = index ? path.posix.dirname(stem) : stem;
 		const dir = entry(parent);
@@ -105,7 +113,7 @@ export function siblingDocuments({ projectRoot, source, repositoryRoot }, watchF
 			if (!isUtf8(bytes) || bytes.includes(0)) return null;
 			const raw = bytes.toString();
 			const { data, content } = parseMarkdown(raw);
-			if (data.draft !== undefined && data.draft !== false) return null;
+			if (visibilityReason(data, target)) return null;
 			// A hero synthesized from frontmatter has no heading in the file.
 			doc = { ids: hash ? sections(raw.endsWith(content) ? content : '') : undefined };
 			documents.set(target, doc);

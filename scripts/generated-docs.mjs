@@ -3,6 +3,8 @@ import path from 'node:path';
 import { URL } from 'node:url';
 import { Marked } from 'marked';
 import { hasApiContent } from '../src/lib/markdown/render-content.js';
+import { visibilityReason } from '../src/lib/visibility.js';
+import { documentExtension } from './content-paths.mjs';
 import {
 	collectionName,
 	generatedMarkers,
@@ -14,7 +16,7 @@ import { publicEntry } from './compile-docs.mjs';
 import { isLandingFile } from './generate-content.mjs';
 
 const directory = path.posix.dirname;
-const stem = (file) => path.posix.basename(file).replace(/\.mdx?$/i, '');
+const stem = (file) => path.posix.basename(file).replace(documentExtension, '');
 const link = (source, target) =>
 	path.posix.relative(directory(source), target).split('/').map(encodeURIComponent).join('/');
 
@@ -74,8 +76,9 @@ async function mirrorBlocks(root, source, body, markers, notes, symbols) {
 		return blocks;
 	}
 	const copy = parseMarkdown(await fs.readFile(path.join(root, source), 'utf8'), source);
-	if (copy.data.draft) {
-		notes.add(source + ': skipped a draft generated page.');
+	const reason = visibilityReason(copy.data, source);
+	if (reason) {
+		notes.add(source + ': skipped a generated page (' + reason + ').');
 		return blocks;
 	}
 	const published = copy.content.replaceAll('\r\n', '\n');

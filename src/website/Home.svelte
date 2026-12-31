@@ -11,6 +11,7 @@
 
 	let { data, firstPageRoute } = $props();
 	let address = $state('');
+	let reader = $state();
 	const migration = $derived(importCommand(address));
 	const steps = [
 		{
@@ -88,11 +89,11 @@
 	<section class="workflow" id="try-files" aria-labelledby="try-title">
 		<h2 id="try-title">Preview your Markdown.</h2>
 		<p>
-			Try a lightweight reader with navigation and search. Your files stay in this tab. Download the
-			site when you're ready to share it.
+			Preview files locally with navigation and search. Download for offline use or publish a public
+			link. Local files stay on your device until you publish.
 		</p>
 		<noscript>Enable JavaScript for the file picker or use the commands below.</noscript>
-		<TryFiles />
+		<TryFiles bind:this={reader} />
 	</section>
 	<section class="workflow" aria-labelledby="workflow-title">
 		<h2 id="workflow-title">Build from your project.</h2>
@@ -129,7 +130,7 @@
 		</p>
 		<div class="from-url">
 			<div class="address-label">
-				<label for="docs-url">GitHub repository, folder or docs URL</label>
+				<label for="docs-url">GitHub file, folder, repository or docs URL</label>
 				<button
 					type="button"
 					onclick={() =>
@@ -158,10 +159,19 @@
 					and start a local preview. Run this in a terminal with Node.js 22.17 or newer, where the
 					<code>manual</code> folder does not yet exist.
 				{:else}
-					Paste a public HTTPS address to get a command. The address stays in this tab.
+					Paste a public HTTPS address. Pick a GitHub preview or copy a local import command.
 				{/if}
 			</p>
 			{#if migration.command}
+				{#if migration.github}
+					<button type="button" class="github-preview" onclick={() => reader.fromGitHub(address)}>
+						Preview directly from GitHub {@render arrow()}
+					</button>
+					<p class="note">
+						Opens the public source from GitHub in this tab. To keep a Markdown copy, use the
+						command below.
+					</p>
+				{/if}
 				{#key migration.command}
 					<Command command={migration.command} />
 				{/key}
@@ -371,6 +381,18 @@
 		letter-spacing: normal;
 		line-height: 1.55;
 		overflow-wrap: anywhere;
+	}
+	.github-preview {
+		justify-self: start;
+		display: inline-flex;
+		gap: 8px;
+		align-items: center;
+		background: var(--ink);
+		color: var(--paper);
+		padding: 10px 14px;
+		border-radius: 9px;
+		min-height: 44px;
+		cursor: pointer;
 	}
 	.from-url {
 		display: grid;

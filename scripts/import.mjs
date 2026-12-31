@@ -36,6 +36,7 @@ import {
 	trustedWebsite
 } from './review-recovery.mjs';
 import { apiReview, verifyWebsite } from './verify-api.mjs';
+import { importWarning } from '../src/lib/server/import-report.js';
 import { websiteScope } from '../src/lib/review-website.js';
 
 const filename = 'markstatic.config.js';
@@ -186,6 +187,7 @@ export async function planImport(
 			}
 		}
 	});
+	const initialIssues = { errors: compiled.errors.length, warnings: compiled.warnings.length };
 	if (compiled.snippetRoots)
 		config.includeRoots = { ...config.includeRoots, ...compiled.snippetRoots };
 	if (compiled.sharedMarkdown) {
@@ -437,12 +439,15 @@ export async function planImport(
 		recovery.hint = recoveryHint;
 		recovery.mirror = needsMirror;
 	}
+	const inventory = migration.report(compiled);
+	const warning = importWarning(inventory.download);
+	if (warning) warnings.push(warning);
 	return {
 		config,
 		repositoryRecovery: recoveryReport(root, content, detected, compiled),
 		frameworks,
 		pages: manifest.pages.length,
-		migration: migration.report(compiled),
+		migration: { ...inventory, initialIssues },
 		mdxFiles,
 		apiRepairs,
 		generatedRepairs,
@@ -463,17 +468,27 @@ export async function planImport(
 
 // Only the managed review build needs this projection. Never serialize the
 // import config, generated Markdown, checkout paths or diagnostics into it.
-export async function planReview({ root, content, repository }) {
+export async function planReview({ root, content, repository }, sitemap) {
 	const inspect = (recovery, mdx = false) =>
 		planImport(root, content, mdx, false, undefined, [], repository, undefined, {
 			recovery,
+			sitemap,
 			websiteBase: ''
 		});
 	const recovery = reviewRecovery();
 	const plan = await inspect(recovery);
 	const { options, hint } = recovery;
 	const { images = 0, examples = 0, links = 0 } = plan.repositoryRecovery ?? {};
+	const { initialIssues, mappings, conflicts, unmapped } = plan.migration;
 	const summary = {
+		frameworks: plan.frameworks,
+		initialIssues,
+		historical: {
+			mappings,
+			conflicts: conflicts.length,
+			unmapped: unmapped.length,
+			sitemap: !!sitemap
+		},
 		options,
 		websites: plan.unresolvedLinks
 			.filter((link) => link.website)
@@ -513,6 +528,9 @@ export async function planReview({ root, content, repository }) {
 			summary.mdxConflict = true;
 		}
 	}
+	// Rank by affected references. Review order never participates in saved IDs.
+	const impact = (item) => item.occurrences ?? item.links?.length ?? 0;
+	options.sort((a, b) => impact(b) - impact(a));
 	return summary;
 }
 

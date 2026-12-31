@@ -1,13 +1,12 @@
 import { hash } from 'node:crypto';
-import fs from 'node:fs/promises';
+import { readReport } from '../src/lib/server/import-report.js';
 import { websiteBase, websitePath, websiteTarget } from '../src/lib/review-website.js';
 import { sourceOf } from './compile-docs.mjs';
 
 export async function readReview(file) {
-	const text = await fs.readFile(file, 'utf8');
 	let review;
 	try {
-		review = JSON.parse(text);
+		review = readReport(file);
 	} catch {
 		throw new Error('Invalid review file. Download the selected repairs as JSON.');
 	}
@@ -173,6 +172,10 @@ export function reviewRecovery(ids) {
 					evidence,
 					source,
 					hostedApi: hosted.has(from),
+					affectedPages: new Set(scope.map(([source]) => source)).size,
+					destinations: examples
+						? new Set(item.matches.map(({ target }) => target)).size
+						: undefined,
 					...(examples && { examples }),
 					links: scope.map(([source, url]) => [source, url])
 				});

@@ -10,19 +10,29 @@ import {
 import { prepareMarkdown } from '../src/lib/markdown/render-content.js';
 import { planHomepage } from '../src/lib/markdown/homepage.js';
 import { createSearchEntry, searchBody } from '../src/lib/search.js';
+import { visibilityReason } from '../src/lib/visibility.js';
 import { planEditions } from './editions.mjs';
 import { bookNavigation, orderChapters } from './summary.mjs';
 import { discoverNavigation, savedNavigation } from './navigation-config.mjs';
 import { sharedArticles } from './shared-markdown.mjs';
 import { mystIndex, mystNavigation, mystTitles } from './myst.mjs';
-import { assetDirectory, isPublicPath } from './content-paths.mjs';
+import {
+	assetDirectory,
+	documentExtension,
+	filenameKey,
+	isPublicPath,
+	markdownExtension,
+	markdownExtensions,
+	summaryNames
+} from './content-paths.mjs';
 import { resolvePythonPackages } from './python-api.mjs';
 import { fileIncludes, resolveIncludeRoots, resolveRepositoryIncludes } from './includes.mjs';
 import { loadPlugins, runPlugins } from './plugins.mjs';
 import siteConfig from '../markstatic.config.js';
 
-const landingNames = ['content.md', 'index.md', 'readme.md', '_index.md'];
-const staticLandingNames = [...landingNames, ...landingNames.map((name) => name + 'x')];
+const landingStems = ['content', 'index', 'readme', '_index'];
+const landingNames = landingStems.flatMap((name) => markdownExtensions.map((ext) => name + ext));
+const staticLandingNames = [...landingNames, ...landingStems.map((name) => name + '.mdx')];
 const DEFAULT_CONTENT_DIR = siteConfig.content?.dir ?? 'static/content';
 const DEFAULT_OUTPUT_FILE = 'src/lib/generated/content.js';
 
@@ -76,11 +86,13 @@ export function isLandingFile(source) {
 	return staticLandingNames.includes(path.posix.basename(source).toLowerCase());
 }
 
-async function findLanding(context, directory) {
-	const entries = await readDirectory(context, directory);
+function findLanding(context, directory) {
+	const entries = context.pageEntries.get(directory);
 	for (const name of context.staticMdx ? staticLandingNames : landingNames) {
 		const file = entries.find((entry) => entry.isFile() && entry.name.toLowerCase() === name);
-		if (file) return path.join(directory, file.name);
+		if (!file) continue;
+		const target = path.join(directory, file.name);
+		if (context.documents.get(target)?.visibility !== 'snippet') return target;
 	}
 	return null;
 }
@@ -135,12 +147,7 @@ function normalizeFrontmatter(data, sourcePath) {
 	if (typeof data.sidebar_label === 'string' && data.sidebar_label.trim())
 		frontmatter.sidebar_label = data.sidebar_label.trim();
 
-	if (data.draft !== undefined) {
-		if (typeof data.draft !== 'boolean') {
-			throw new Error(`${sourcePath}: frontmatter "draft" must be true or false`);
-		}
-		frontmatter.draft = data.draft;
-	}
+	if (data.draft !== undefined) frontmatter.draft = data.draft;
 
 	if (data.tags !== undefined) {
 		if (typeof data.tags === 'string') {
@@ -174,20 +181,42 @@ async function readDocument(context, file) {
 	const { contentRoot, documents, stats } = context;
 	if (documents.has(file)) return documents.get(file);
 	const source = toPosixPath(path.relative(contentRoot, file));
-	const markdown = await runPlugins(
-		context,
-		'transformMarkdown',
-		await fs.readFile(file, 'utf8'),
-		source
-	);
-	const { content, data } = parseMarkdown(markdown, source);
-	const skipped = data.draft && !context.includeDrafts;
+	// Choosing a file or subfolder inside docs/_drafts must not erase the
+	// draft marker. Keep it even when a nested path owns the root route.
+	const visibilityPath = toPosixPath(path.relative(context.rootDir, file));
+	const raw = await fs.readFile(file, 'utf8');
+	let { content, data } = parseMarkdown(raw, source);
+	let visibility = visibilityReason(data, visibilityPath);
+	// A transform may add a restriction, but must never strip one from the
+	// source. Never pass excluded private content to a plugin.
+	if (!visibility || (visibility === 'draft' && context.includeDrafts)) {
+		const markdown = await runPlugins(context, 'transformMarkdown', raw, source);
+		if (markdown !== raw) {
+			({ content, data } = parseMarkdown(markdown, source));
+			visibility = visibilityReason(data, visibilityPath) ?? visibility;
+		}
+	}
+	if (visibility?.startsWith('invalid '))
+		throw new Error(
+			source + ': frontmatter "' + visibility.slice('invalid '.length) + '" must be true or false'
+		);
+	if (stats) stats.parsed++;
+	if (visibility && visibility !== 'draft') {
+		// The omission report needs only a reason. Keep the body, titles,
+		// redirects and dependencies out of every downstream cache.
+		const excluded = { visibility };
+		documents.set(file, excluded);
+		return excluded;
+	}
+	if (visibility === 'draft') data.draft = true;
+	const skipped = visibility === 'draft' && !context.includeDrafts;
 	const shared = skipped ? undefined : context.sharedArticle?.(source, data, content);
 	const body = skipped
 		? content
 		: applyGeneratedDocs(shared?.body ?? content, context.generatedDocs?.[source], source);
 	const includes = skipped || context.singleFile ? undefined : fileIncludes(context, source, body);
 	const document = {
+		visibility,
 		shared,
 		body,
 		includes,
@@ -205,20 +234,19 @@ async function readDocument(context, file) {
 		...extractMetadata(body, includes),
 		fallbackTitle: context.fallbackTitles.get(source)
 	};
-	if (stats) stats.parsed++;
 	documents.set(file, document);
 	return document;
 }
 
-async function readNodeDescriptor(context, absolutePath, segment, fallbackOrder, isFile) {
-	const contentPath = isFile ? absolutePath : await findLanding(context, absolutePath);
-	const sourceSegment = isFile ? segment.replace(/\.mdx?$/i, '') : segment;
-	let document = contentPath && (await readDocument(context, contentPath));
-	// A draft landing page can have public children. Keep its metadata private.
-	if (document?.frontmatter.draft && !context.includeDrafts) {
-		// An off-site fallback must not silently forward a draft's clean URL.
+function readNodeDescriptor(context, absolutePath, segment, fallbackOrder, isFile) {
+	const contentPath = isFile ? absolutePath : findLanding(context, absolutePath);
+	const sourceSegment = isFile ? segment.replace(documentExtension, '') : segment;
+	let document = contentPath && context.documents.get(contentPath);
+	// An excluded landing page can have public children. Keep its metadata
+	// private and prevent off-site fallbacks from claiming its clean URL.
+	if (document?.visibility && !(document.visibility === 'draft' && context.includeDrafts)) {
 		const source = toPosixPath(path.relative(context.contentRoot, contentPath));
-		context.draftPaths?.add(source.replace(/\.mdx?$/i, ''));
+		context.draftPaths?.add(source.replace(documentExtension, ''));
 		if (!isFile) context.draftPaths?.add(path.posix.dirname(source));
 		document = null;
 	}
@@ -297,7 +325,16 @@ function withLanding(file, folder) {
 	};
 }
 
-async function readChildDescriptors(context, absolutePath, landing) {
+// Older manuals used .markdown for excerpts without publishing the rest
+// of the file. Discover actual include dependencies before assigning routes,
+// regardless of which directory happens to be visited first.
+async function indexDocument(context, file) {
+	const document = await readDocument(context, file);
+	for (const { absolute, snippet } of document.includes?.files.values() ?? [])
+		if (snippet) context.snippets.add(filenameKey(absolute));
+}
+
+async function indexDirectory(context, absolutePath, pending) {
 	const { excluded } = context;
 	const entries = await readDirectory(context, absolutePath);
 	const pageEntries = entries.filter((entry) => {
@@ -308,17 +345,34 @@ async function readChildDescriptors(context, absolutePath, landing) {
 		if (!entry.isFile()) return false;
 		const mdx = /\.mdx$/i.test(entry.name);
 		if (mdx && context.stats) context.stats.mdxFiles = (context.stats.mdxFiles ?? 0) + 1;
-		return file !== landing && (/\.md$/i.test(entry.name) || (mdx && context.staticMdx));
+		return markdownExtension.test(entry.name) || (mdx && context.staticMdx);
 	});
-	const descriptors = await Promise.all(
-		pageEntries.map((entry, index) =>
-			readNodeDescriptor(
-				context,
-				path.join(absolutePath, entry.name),
-				entry.name,
-				index + 1,
-				entry.isFile()
-			)
+	context.pageEntries.set(absolutePath, pageEntries);
+	const documents = [];
+	for (const entry of pageEntries) {
+		if (!entry.isFile()) continue;
+		const file = path.join(absolutePath, entry.name);
+		if (/\.markdown$/i.test(entry.name)) pending.push(file);
+		else documents.push(indexDocument(context, file));
+	}
+	await Promise.all(documents);
+	for (const entry of pageEntries) {
+		if (entry.isDirectory())
+			await indexDirectory(context, path.join(absolutePath, entry.name), pending);
+	}
+}
+
+function readChildDescriptors(context, absolutePath, landing) {
+	const pageEntries = context.pageEntries
+		.get(absolutePath)
+		.filter((entry) => path.join(absolutePath, entry.name) !== landing);
+	const descriptors = pageEntries.map((entry, index) =>
+		readNodeDescriptor(
+			context,
+			path.join(absolutePath, entry.name),
+			entry.name,
+			index + 1,
+			entry.isFile()
 		)
 	);
 
@@ -327,7 +381,7 @@ async function readChildDescriptors(context, absolutePath, landing) {
 	for (const item of descriptors) {
 		if (item.isFile && !item.hasContent) continue;
 		if (!item.isFile) {
-			item.children = await readChildDescriptors(context, item.absolutePath, item.contentPath);
+			item.children = readChildDescriptors(context, item.absolutePath, item.contentPath);
 			if (!item.hasContent && !item.children.length) {
 				// Preserve conventional landing links without reserving a slug.
 				const name = item.segment.toLowerCase();
@@ -637,8 +691,8 @@ export async function createContentManifest(options = {}) {
 	// watched path, and it must never become a symlink or an entire tree.
 	const singleFile = config.singleFile || entry?.isFile();
 	if (singleFile) {
-		if (!entry?.isFile() || !/\.md$/i.test(input) || !isPublicPath(path.basename(input)))
-			throw new Error('Expected a regular, non-hidden .md file: ' + input);
+		if (!entry?.isFile() || !markdownExtension.test(input) || !isPublicPath(path.basename(input)))
+			throw new Error('Expected a regular, non-hidden .md file or .markdown file: ' + input);
 	} else if (!entry) {
 		throw new Error(`Content directory does not exist: ${input}`);
 	}
@@ -687,6 +741,8 @@ export async function createContentManifest(options = {}) {
 		includeDrafts,
 		directories: options.cache?.directories ?? new Map(),
 		documents: options.cache?.documents ?? new Map(),
+		pageEntries: new Map(),
+		snippets: new Set(),
 		stats: options.stats,
 		documentsByRoute: options.documentsByRoute,
 		rendered: options.cache?.rendered,
@@ -696,6 +752,29 @@ export async function createContentManifest(options = {}) {
 		pages: []
 	};
 
+	if (!singleFile) {
+		// Recompute on every edit. Removing an include can turn its source
+		// back into an independent page, and adding one must remove the route.
+		for (const [file, doc] of context.documents)
+			if (doc.visibility === 'snippet') context.documents.delete(file);
+		const candidates = [];
+		for (const { root, ...edition } of planned) {
+			context.edition = edition;
+			context.editionRoot = root;
+			const pending = [];
+			await indexDirectory(context, root, pending);
+			for (const file of pending) {
+				candidates.push(file);
+				if (!context.snippets.has(filenameKey(file))) await indexDocument(context, file);
+			}
+		}
+		// An include may use a different spelling, or appear in a later
+		// article. Retain the actual directory spelling for the inventory.
+		for (const file of candidates)
+			if (context.snippets.has(filenameKey(file)))
+				context.documents.set(file, { visibility: 'snippet' });
+	}
+
 	const editions = [];
 	for (const { root, ...edition } of planned) {
 		context.edition = edition;
@@ -704,12 +783,12 @@ export async function createContentManifest(options = {}) {
 		context.editionRoot = root;
 		// A flat preview (--no-config) may contain all translations in one tree.
 		context.keys = config.locales || config.versions ? new Map() : null;
-		const landing = singleFile ? input : await findLanding(context, root);
+		if (singleFile) await readDocument(context, input);
+		const landing = singleFile ? input : findLanding(context, root);
 		context.bannerTitle = undefined;
-		const home =
-			landing && (await readNodeDescriptor(context, landing, path.basename(landing), 0, true));
+		const home = landing && readNodeDescriptor(context, landing, path.basename(landing), 0, true);
 		context.bannerTitle = home?.document?.htmlTitle;
-		const rootDescriptors = singleFile ? [] : await readChildDescriptors(context, root, landing);
+		const rootDescriptors = singleFile ? [] : readChildDescriptors(context, root, landing);
 
 		if (home) rootDescriptors.unshift({ ...home, home: true });
 		const navigation = [];
@@ -725,9 +804,11 @@ export async function createContentManifest(options = {}) {
 			const myst = await resolveMyst(context);
 			// A book is scoped to the current language and version. Keep its
 			// summary article available at its original URL for links and checks.
-			const summaryFile = toPosixPath(path.relative(contentRoot, path.join(root, 'SUMMARY.md')));
+			const summaries = summaryNames.map((name) =>
+				toPosixPath(path.relative(contentRoot, path.join(root, name)))
+			);
 			const summary = context.candidates.find(
-				({ source, page }) => source === summaryFile && !page.draft
+				({ source, page }) => summaries.includes(source) && !page.draft
 			);
 			const book = summary && bookNavigation(navigation, context, summary);
 			if (book) {

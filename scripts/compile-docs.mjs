@@ -18,6 +18,8 @@ import { mappedPage, matchPrefixes, prefixPath, urlPrefixes } from './url-prefix
 import {
 	absent,
 	assetDirectory,
+	documentExtension,
+	documentExtensions,
 	filenameKey,
 	indexFilenames,
 	isPublicPath,
@@ -140,7 +142,7 @@ function indexPages(pages, draftPaths, documentsByRoute) {
 		}
 		const source = sourceOf(page);
 		sources.set(source, page);
-		const stem = source.replace(/\.mdx?$/i, '');
+		const stem = source.replace(documentExtension, '');
 		stems.set(stem, stems.has(stem) ? null : page);
 		addPath(foldedPaths, stem, page);
 		// A directory page can be linked by its filename or its parent folder.
@@ -177,20 +179,21 @@ function shortPage(context, page, pathname, file) {
 	// discard that information by looking up only its final path segment.
 	if (pathname.includes('/') || !isPublicPath(pathname)) return;
 	const ext = path.posix.extname(pathname).toLowerCase();
-	if (ext && !['.md', '.mdx', '.html'].includes(ext)) return;
+	if (ext && ext !== '.html' && !documentExtension.test(ext)) return;
 	const name = pathname.replace(/\.html$/i, '');
 	if (isLandingFile(name) || isLandingFile(name + '.md')) return;
 	const match = context.shortNames.get((page.edition + '/' + name).toLowerCase());
 	if (!match) return;
-	const stem = file.replace(/\.(?:mdx?|html)$/i, '');
+	const stem = file.replace(/\.(?:mdx?|markdown|html)$/i, '');
 	if (context.foldedPaths.get(stem.toLowerCase()) === null) return;
 	// A real file, directory, symlink or unpublished source at the requested
 	// location must never silently become a link into a different section.
 	if (!absent(context.contentRoot, file)) return;
-	if (ext !== '.md' && ext !== '.mdx') {
-		if (!absent(context.contentRoot, stem + '.md') || !absent(context.contentRoot, stem + '.mdx'))
-			return;
-	}
+	if (
+		!documentExtension.test(ext) &&
+		documentExtensions.some((suffix) => !absent(context.contentRoot, stem + suffix))
+	)
+		return;
 	return match;
 }
 
@@ -300,7 +303,7 @@ function canInfer(context, resource, heading = false) {
 	// directory-relative links such as ../advanced/transports#asgitransport.
 	if (heading) return true;
 	if (!isPublicPath(file)) return false;
-	if (isDraftPath(context, asset.replace(/\.mdx?$/i, ''))) return false;
+	if (isDraftPath(context, asset.replace(documentExtension, ''))) return false;
 	return absent(context.contentRoot, asset) || !!publicEntry(context.contentRoot, asset);
 }
 
@@ -458,7 +461,7 @@ function missingLanding(context, raw, file, asset, absolute) {
 	if (page.slugPath !== page.edition && page.sourcePath === sourceOf(page)) return;
 	// On a case-sensitive host a differently cased draft or secondary page
 	// can look absent. Only the landing itself may match the requested stem.
-	const stem = asset.replace(/\.mdx?$/i, '').toLowerCase();
+	const stem = asset.replace(documentExtension, '').toLowerCase();
 	const sibling = context.foldedPaths.get(stem);
 	if (sibling !== undefined && sibling !== page) return;
 	const sameName = sourceOf(page).toLowerCase() === asset.toLowerCase();
@@ -497,11 +500,11 @@ function cleanPage(context, file, asset, absolute) {
 		// When both exist, guide.html names guide.md and guide/index.html
 		// names the directory. A null stem means multiple published files.
 		if (stems.has(stem)) return stems.get(stem);
-		if (isDraftPath(context, name) || /\.mdx?$/i.test(stem)) return null;
+		if (isDraftPath(context, name) || documentExtension.test(stem)) return null;
 		if (sources.has(stem)) return sources.get(stem);
 		const parent = indexParent(stem);
 		if (parent !== undefined) {
-			if (/\.mdx?$/i.test(parent)) return null;
+			if (documentExtension.test(parent)) return null;
 			if (absolute && routes.has('/' + parent)) return routes.get('/' + parent);
 			if (sources.has(parent)) return sources.get(parent);
 			if (stems.has(parent)) return stems.get(parent);
@@ -538,7 +541,7 @@ function repositoryPage(context, { raw, file, asset, absolute }) {
 	const prefix = path.posix.basename(repositoryPath);
 	if (file !== prefix && !file.startsWith(prefix + '/')) return;
 	if (referenceTail(raw.replace(/\/$/, '')) !== file || !absent(contentRoot, prefix)) return;
-	if (isDraftPath(context, file.replace(/\.mdx?$/i, ''))) return;
+	if (isDraftPath(context, file.replace(documentExtension, ''))) return;
 	if (file === prefix) return routes.get('/');
 	const local = file.slice(prefix.length + 1);
 	return sources.get(local) ?? cleanPage(context, local, local, true);
@@ -680,8 +683,7 @@ function checkoutLink(context, source, { absolute, file, raw, suffix }) {
 			!/^examples\/[\w-]+$/.test(tail) ||
 			context.foldedPaths.get(file.toLowerCase()) === null ||
 			!absent(contentRoot, file) ||
-			!absent(contentRoot, file + '.md') ||
-			!absent(contentRoot, file + '.mdx')
+			documentExtensions.some((ext) => !absent(contentRoot, file + ext))
 		)
 			return;
 		target = siblings.frameworkExample(source, file);
@@ -977,7 +979,7 @@ function resolveLocalResource(
 		const rootFragment = (heading || kind === 'link') && !!hash && !file && rootReference(raw);
 		if (
 			(context.onMissing || context.linkRepairs.size || rootFragment || shared) &&
-			(heading || !isDraftPath(context, asset.replace(/\.mdx?$/i, '')))
+			(heading || !isDraftPath(context, asset.replace(documentExtension, '')))
 		) {
 			const canRepair =
 				heading ||
@@ -1130,12 +1132,12 @@ function resolveLocalResource(
 			if (local) target ??= cleanPage(context, local, local, false);
 		}
 		if (target) return pageLink(target);
-		if (target === undefined && /\.mdx?$/i.test(asset)) {
+		if (target === undefined && documentExtension.test(asset)) {
 			caseMatch = casePage(context, resource);
 			if (caseMatch === null) return missing('link', 'link target not found', file, url);
 		}
 		if (
-			/\.mdx?$/i.test(asset) &&
+			documentExtension.test(asset) &&
 			!asset.startsWith('../') &&
 			(caseMatch || !isPublicFile(contentRoot, asset)) &&
 			canInfer(context, resource)
@@ -1199,7 +1201,7 @@ function resolveLocalResource(
 		)
 			return external;
 		const mapped = context.repositoryLinks.get(file);
-		if (mapped && !/\.mdx?$/i.test(file) && canInfer(context, resource)) {
+		if (mapped && !documentExtension.test(file) && canInfer(context, resource)) {
 			if (context.repository) return repositoryLink(context.repository, mapped, suffix);
 			return problem(
 				'error',
@@ -1322,6 +1324,7 @@ function resolveLocalResource(
 // A dev server owns one cache. Invalidate the parent listing for additions
 // and removals, and drop descendants when a directory moves.
 function invalidate(cache, file) {
+	const key = filenameKey(file);
 	for (const [source, doc] of cache.documents) {
 		if (
 			doc.shared &&
@@ -1330,10 +1333,13 @@ function invalidate(cache, file) {
 			cache.documents.delete(source);
 		if (!doc.includes) continue;
 		for (const { absolute: input, submodules } of doc.includes.files.values()) {
+			// A watcher can report the actual directory spelling even when
+			// the include used a different case or Unicode normalization.
+			const dependency = filenameKey(input);
 			if (
-				input === file ||
-				input.startsWith(file + path.sep) ||
-				(submodules && file.startsWith(input + path.sep))
+				dependency === key ||
+				dependency.startsWith(key + path.sep) ||
+				(submodules && key.startsWith(dependency + path.sep))
 			) {
 				cache.documents.delete(source);
 				break;
@@ -1392,20 +1398,21 @@ export async function collectContentFiles(
 ) {
 	const cache = createCache();
 	const assets = new Map();
-	const { repositoryImages, siblingImages, apiPackages, errors, repairs } = await compileDocs(
-		{
-			rootDir,
-			contentDir,
-			config,
-			pluginRoot,
-			autoRepair,
-			includeDrafts: false,
-			sourceAssets: assets
-		},
-		cache
-	);
+	const { repositoryImages, siblingImages, apiPackages, errors, repairs, sharedMarkdown } =
+		await compileDocs(
+			{
+				rootDir,
+				contentDir,
+				config,
+				pluginRoot,
+				autoRepair,
+				includeDrafts: false,
+				sourceAssets: assets
+			},
+			cache
+		);
 	assertValid(errors);
-	if (repairs) onRepairs?.(repairs);
+	if (repairs || config?.sharedMarkdown) onRepairs?.({ ...repairs, sharedMarkdown });
 	const files = new Map(assets);
 	const context = {
 		contentRoot: contentDir,
@@ -1452,9 +1459,10 @@ export async function collectContentFiles(
 		}
 	}
 	for (const [file, doc] of cache.documents) {
+		if (doc.visibility && doc.visibility !== 'draft') continue;
 		const source = path.relative(contentDir, file).split(path.sep).join('/');
 		files.set(source, file);
-		// A referenced .markdown file need not have its own published route.
+		// A shared article may be outside the active edition.
 		const shared = doc.shared?.setting?.file;
 		if (shared && doc.shared.body) files.set(shared, path.join(contentDir, shared));
 		for (const [name, { absolute, prefix, apiPackage, repositoryFile, relative, included }] of doc
@@ -1612,6 +1620,7 @@ export async function compileDocs(options, cache = createCache()) {
 		compiled.repairs.navigation = navigationReport.settings;
 	if (compiled.sharedMarkdown && compiled.repairs)
 		compiled.repairs.sharedMarkdown = compiled.sharedMarkdown;
+	options.onInventory?.(cache, manifest);
 	return {
 		...compiled,
 		html,

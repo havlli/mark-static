@@ -1,6 +1,6 @@
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import { isPublicPath, publicEntry } from './content-paths.mjs';
+import { isPublicPath, publicEntry, summaryNames } from './content-paths.mjs';
 import { defaultDirectory, detectImport, docsDirectories, relativeDir } from './detect-import.mjs';
 
 export const repositoryFlags = {
@@ -43,7 +43,7 @@ function bookDirectories(root) {
 	return ['src', 'guide/src'].filter(
 		(dir) =>
 			(publicEntry(root, path.posix.join(path.posix.dirname(dir), 'book.toml'))?.isFile() ||
-				publicEntry(root, dir + '/SUMMARY.md')?.isFile()) &&
+				summaryNames.some((name) => publicEntry(root, dir + '/' + name)?.isFile())) &&
 			directory(root, dir)
 	);
 }
@@ -63,7 +63,7 @@ function matchingSource(content, candidate, pages, automatic) {
 		// Shared project instructions and licenses often appear verbatim in
 		// both source and documentation trees.
 		if (
-			/^(?:agents|claude|license|code_of_conduct|contributing|security)\.md$/i.test(
+			/^(?:agents|claude|license|code_of_conduct|contributing|security)\.(?:md|markdown)$/i.test(
 				path.basename(source)
 			)
 		)
@@ -280,7 +280,11 @@ export function repositoryHint({ diagnostics, missing, images }) {
 	)
 		reasons.add('code examples');
 	if (images.some(({ absolute }) => absolute)) reasons.add('site images');
-	if (missing.some(({ file }) => /^(?:examples?|demo)(?:\/|$)|^changelog\.md$/i.test(file)))
+	if (
+		missing.some(({ file }) =>
+			/^(?:examples?|demo)(?:\/|$)|^changelog\.(?:md|markdown)$/i.test(file)
+		)
+	)
 		reasons.add('companion links');
 	if (missing.some(({ absolute, file }) => absolute && /\/[^/]+\.(?:mdx?|markdown)$/i.test(file)))
 		reasons.add('links to sibling documentation');

@@ -17,7 +17,7 @@ export function importCommand(input) {
 		} catch {
 			return {
 				error:
-					'Copy the address of a GitHub repository or folder, such as https://github.com/owner/project/tree/main/docs.'
+					'Copy the address of a GitHub Markdown file, repository or folder, such as https://github.com/owner/project/tree/main/docs.'
 			};
 		}
 	}

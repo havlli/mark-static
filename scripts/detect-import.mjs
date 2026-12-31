@@ -1,7 +1,17 @@
 import { lstatSync, opendirSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { URL } from 'node:url';
-import { isPublicPath, projectDocument } from './content-paths.mjs';
+import { docsDirectories, language, nestedManual } from '../src/lib/manual-folders.js';
+import { instructionFile } from '../src/lib/visibility.js';
+import {
+	documentExtension,
+	isPublicPath,
+	markdownExtension,
+	projectDocument,
+	summaryNames
+} from './content-paths.mjs';
+
+export { docsDirectories };
 
 export const relativeDir = (root, dir) => path.relative(root, dir).split(path.sep).join('/') || '.';
 
@@ -63,23 +73,6 @@ export function commonJSConfig(root) {
 	return false;
 }
 
-export const docsDirectories = [
-	'docs',
-	'documentation',
-	'website/docs',
-	'src/content/docs',
-	'packages/docs',
-	'static/content',
-	'src/docs',
-	'doc',
-	'book',
-	'guide',
-	'manual',
-	'handbook',
-	'exercises',
-	'site/content'
-];
-
 // Discovery only inventories names. Even one huge folder must not force a
 // full listing, and all candidates share the same traversal budget.
 function budget() {
@@ -118,9 +111,10 @@ export function countInput(root, remaining = budget(), onDirectory, depth = 0) {
 		depth < 12 &&
 		scan(root, remaining, (entry) => {
 			if (entry.isFile()) {
-				if (/\.md$/i.test(entry.name)) pages++;
+				if (instructionFile.test(entry.name)) return;
+				if (markdownExtension.test(entry.name)) pages++;
 				if (/\.mdx$/i.test(entry.name)) mdx++;
-				if (/\.mdx?$/i.test(entry.name)) sample(entry.name);
+				if (documentExtension.test(entry.name)) sample(entry.name);
 			} else if (entry.isDirectory()) {
 				const child = path.join(root, entry.name);
 				if (stat(path.join(child, '.git'))) {
@@ -144,20 +138,15 @@ export function countInput(root, remaining = budget(), onDirectory, depth = 0) {
 	return result;
 }
 
-const languages = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' });
-function language(name) {
-	return /^[a-z]{2}(?:-[a-zA-Z]{2}|-[a-zA-Z]{4})?$/.test(name) && languages.of(name);
+function hasSummary(dir) {
+	return summaryNames.some((name) => stat(path.join(dir, name))?.isFile());
 }
 
-function nestedManual(base, part, dir) {
-	if (/^frameworks?\/[^/]+$/.test(part) || /^source\/(?:user-)?guide$/.test(part)) return true;
-	if (/(?:^|\/)(?:docs|manual|handbook)$/.test(part)) return true;
-	if (part === 'src' && /^(?:guide|book)$/.test(base)) return true;
-	if (path.basename(dir) === 'src' && stat(path.join(dir, 'SUMMARY.md'))?.isFile()) return true;
-	return /^(?:(?:guide|languages|locales)\/)?[^/]+$/.test(part) && language(path.basename(dir));
+export function discoverInputs(root, options) {
+	return inventory(root, options).choices;
 }
 
-export function discoverInputs(root, { samples = false } = {}) {
+function inventory(root, { samples = false } = {}) {
 	const remaining = { ...budget(), samples };
 	const local = (name) => directory(root, name, true);
 	const roots = new Set(docsDirectories.filter(local));
@@ -166,14 +155,19 @@ export function discoverInputs(root, { samples = false } = {}) {
 		const src = prefix + 'src';
 		if (
 			local(src) &&
-			(stat(path.join(root, prefix, 'book.toml'))?.isFile() ||
-				stat(path.join(root, src, 'SUMMARY.md'))?.isFile())
+			(stat(path.join(root, prefix, 'book.toml'))?.isFile() || hasSummary(path.join(root, src)))
 		)
 			roots.add(src);
 	}
 	book('');
-	scan(root, remaining, (entry) => {
+	let readme;
+	let rootDocuments = 0;
+	const complete = scan(root, remaining, (entry) => {
 		if (entry.isDirectory() && language(entry.name)) book(entry.name + '/');
+		if (entry.isFile() && documentExtension.test(entry.name) && !instructionFile.test(entry.name)) {
+			rootDocuments++;
+			if (/^readme\.(?:md|markdown)$/i.test(entry.name)) readme = entry.name;
+		}
 	});
 	// Look one level into known collections only. A workspace's top-level
 	// README is not enough to make that workspace a documentation folder.
@@ -197,7 +191,7 @@ export function discoverInputs(root, { samples = false } = {}) {
 			const name = relativeDir(root, dir);
 			if (name === base) return;
 			const part = name.slice(base.length + 1);
-			if (nestedManual(base, part, dir)) nested.push({ path: name, ...result });
+			if (nestedManual(base, part, () => hasSummary(dir))) nested.push({ path: name, ...result });
 		});
 		if (!count.pages && !count.mdx && !count.truncated) continue;
 		// Prefer a focused manual over a wrapper with exactly the same files.
@@ -216,7 +210,11 @@ export function discoverInputs(root, { samples = false } = {}) {
 			choices.set(item.path, item);
 		}
 	}
-	return [...choices.values()].sort((a, b) => a.path.localeCompare(b.path, 'en'));
+	return {
+		choices: [...choices.values()].sort((a, b) => a.path.localeCompare(b.path, 'en')),
+		readme,
+		soleReadme: complete && rootDocuments === 1 && readme
+	};
 }
 
 export function formatInput({ path: name, pages, mdx, truncated }) {
@@ -227,7 +225,7 @@ export function formatInput({ path: name, pages, mdx, truncated }) {
 }
 
 export function defaultDirectory(root, repository = false) {
-	const choices = discoverInputs(root);
+	const { choices, readme, soleReadme } = inventory(root);
 	if (choices.length === 1 && !choices[0].truncated) return path.join(root, choices[0].path);
 	const hint = repository ? 'Specify --repository-path' : 'Pass a Markdown directory explicitly';
 	if (choices.length) {
@@ -240,13 +238,15 @@ export function defaultDirectory(root, repository = false) {
 	}
 	// Keep an empty docs/ usable while the first page is being written.
 	if (!repository && directory(root, 'docs', true)) return path.join(root, 'docs');
-	const readme =
-		!repository &&
-		['README.md', 'readme.md', 'Readme.md'].find((name) => stat(path.join(root, name))?.isFile());
+	// A root README grants access only to that single file. Never widen
+	// discovery to the entire checkout, even when it contains other notes.
+	if (!repository && soleReadme) return path.join(root, soleReadme);
 	throw new Error(
 		'Cannot identify the documentation directory. ' +
 			hint +
-			(readme ? ' or run mark-static dev ' + readme + ' to preview only that file.' : '.')
+			(!repository && readme
+				? ' or run mark-static dev ' + readme + ' to preview only that file.'
+				: '.')
 	);
 }
 
@@ -292,7 +292,7 @@ function frameworksAt(root, pkg, frameworks) {
 		],
 		['Starlight', '@astrojs/starlight'],
 		['Rspress', 'rspress', 'rspress.config.ts', 'rspress.config.js'],
-		['Docsify', 'docsify', '_sidebar.md'],
+		['Docsify', 'docsify', '_sidebar.md', '_sidebar.markdown'],
 		['MkDocs', null, 'mkdocs.yml', 'mkdocs.yaml'],
 		['Zensical', null, 'zensical.toml']
 	];
@@ -456,8 +456,7 @@ export function detectImport(content, boundary) {
 			const python = pythonPackages(parent, content);
 			if (Object.keys(python).length) config.pythonPackages = python;
 		}
-		if (path.basename(content) === 'src' && stat(path.join(content, 'SUMMARY.md'))?.isFile())
-			frameworks.add('mdBook');
+		if (path.basename(content) === 'src' && hasSummary(content)) frameworks.add('mdBook');
 		if (path.basename(content) === 'src' && stat(path.join(parent, 'book.toml'))?.isFile()) {
 			frameworks.add('mdBook');
 			for (const name of ['listings', 'examples']) {

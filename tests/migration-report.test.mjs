@@ -7,8 +7,11 @@ import { test } from 'node:test';
 import { URL } from 'node:url';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
-import { planImport } from '../scripts/import.mjs';
-import { readSitemap } from '../scripts/migration-report.mjs';
+import { planImport, planReview } from '../scripts/import.mjs';
+import { readSitemap, verifyBookmarks } from '../scripts/migration-report.mjs';
+
+import { compileDocs } from '../scripts/compile-docs.mjs';
+import { compareMigration } from '../src/lib/server/import-report.js';
 
 const cli = path.resolve(import.meta.dirname, '../scripts/create-site.mjs');
 const execute = promisify(execFile);
@@ -98,7 +101,7 @@ test('inventory counts draft, unsupported and skipped sources without exposing t
 		'docs/index.md': '# Manual\n\n[Missing](missing.md)',
 		'docs/guide/draft.md': '---\ndraft: true\nredirect_from: /secret\n---\n# Secret',
 		'docs/guide/example.mdx': '# Extra',
-		'docs/guide/notes.markdown': 'Secret',
+		'docs/guide/notes.rst': 'Secret',
 		'docs/.cache/secret.md': 'Secret',
 		'docs/node_modules/pkg/secret.mdx': 'Secret',
 		'markstatic.config.js': 'throw new Error("Untrusted config ran")'
@@ -109,7 +112,7 @@ test('inventory counts draft, unsupported and skipped sources without exposing t
 	assert.deepEqual(plan.migration.omittedPages, [
 		{ source: 'guide/draft.md', reason: 'draft' },
 		{ source: 'guide/example.mdx', reason: 'MDX disabled' },
-		{ source: 'guide/notes.markdown', reason: 'unsupported extension' },
+		{ source: 'guide/notes.rst', reason: 'unsupported extension' },
 		{ source: 'link.md', reason: 'symlink' }
 	]);
 	assert.equal(plan.migration.unresolved.length, 1);
@@ -292,4 +295,228 @@ test('a single-file inventory and saved config never include sibling Markdown', 
 	assert.doesNotMatch(JSON.stringify(plan), /sibling|private|MkDocs/i);
 	assert.match((await run('check')).stdout, /Checked 1/);
 	await assert.rejects(inspect('README.md', '--accept-redirects'), /Markdown directory/);
+});
+
+function downloadReport(overrides = {}) {
+	const source = 'https://manual.example.org/docs/';
+	return JSON.stringify({
+		kind: 'website',
+		source,
+		scope: source,
+		pages: [{ file: 'docs/index.md', url: source }],
+		images: [],
+		skipped: [],
+		skippedCount: 0,
+		...overrides
+	});
+}
+
+test('older downloads are checked against the rendered links, even from outside the project', async (t) => {
+	const { file, inspect, run } = await fixture(t, {
+		'manual/docs/index.md': [
+			'# Manual',
+			'[Back](https://manual.example.org/outside#anchor) [Another](https://manual.example.org/docs/next)',
+			'[Other](https://manual.example.org.evil.example.org/)',
+			'```js\n  const url = "https://manual.example.org/";\n  use(url);\n```'
+		].join('\n\n'),
+		'manual/docs/hide.md':
+			'---\nprivate: true\n---\n# Hidden\n\n[Private](https://manual.example.org/secret)',
+		'manual/mark-static-import.json': downloadReport()
+	});
+	const plan = await inspect('manual/docs');
+	assert.equal(plan.migration.download.sourceLinks, 2);
+	assert.equal(plan.migration.download.partial, true);
+	assert.equal(plan.migration.comparison[0].externalLinks, 3);
+	assert.deepEqual(plan.migration.comparison[0].code, { source: 1, rendered: 1, matched: 1 });
+	assert.deepEqual(plan.migration.omittedPages, [{ source: 'hide.md', reason: 'private' }]);
+	await assert.rejects(
+		run('check', 'manual/docs'),
+		/Partial import.*2 links or images still on the original site/
+	);
+	// A single-file selection must not consult the surrounding project's report.
+	assert.match((await run('check', 'manual/docs/index.md')).stdout, /Checked 1/);
+	await fs.writeFile(file('manual/docs/index.md'), '# Updated');
+	assert.equal((await inspect('manual/docs')).migration.download.partial, false);
+	assert.match((await run('check', 'manual/docs')).stdout, /Checked 1/);
+});
+
+test('partial download is visible in review and build without exposing report data in the site', async (t) => {
+	const marker = 'REPORT_PRIVATE_MARKER';
+	const { file, inspect, run } = await fixture(t, {
+		'docs/index.md':
+			'# Home\n\n[More](https://manual.example.org/docs/more)\n\n![Logo](logo.png)\n\n```py\nif True:\n    print(1)\n```',
+		'docs/logo.png': 'image',
+		'docs/guide.markdown': '---\npermalink: /old-guide/\n---\n# Guide',
+		'docs/private.md': '---\nprivate: true\n---\n# SecretBody',
+		'docs/hide.md': '---\nhidden: true\n---\n# SecretBody',
+		'docs/next.md': '---\npublished: false\n---\n# SecretBody',
+		'docs/other.rst': 'SecretBody',
+		'sitemap.xml': xml('https://manual.example.org/old-guide/', 'https://manual.example.org/lost/'),
+		'mark-static-import.json': downloadReport({
+			skipped: [
+				{ source: marker, reason: 'Page limit' },
+				{ source: 'file://secret', reason: marker }
+			],
+			skippedCount: 15,
+			partial: true,
+			dependencyCount: 15,
+			dependencies: [{ file: 'docs/index.md', url: 'https://example.org/?token=' + marker }],
+			images: [{ file: 'docs/logo.png', url: marker }],
+			code: { blocks: 1, reconstructed: 1, warnings: 1 },
+			codeWarnings: [{ file: 'docs/index.md', reason: marker, block: 1 }],
+			next: ['<script>' + marker + '</script>']
+		})
+	});
+	const plan = await inspect();
+	const { download, comparison, omittedPages } = plan.migration;
+	assert.deepEqual(omittedPages.map((item) => item.reason).sort(), [
+		'hidden',
+		'private',
+		'unpublished',
+		'unsupported extension'
+	]);
+	assert.match(plan.warnings.join(' '), /Partial import/);
+	assert.equal(download.partial, true);
+	assert.equal(download.skippedCount, 15);
+	assert.equal(download.dependencyCount, 15);
+	assert.equal(download.sourceLinks, 1);
+	assert.equal(comparison.find((item) => item.source === 'index.md').images, 1);
+	assert.doesNotMatch(JSON.stringify(plan), /REPORT_PRIVATE_MARKER|SecretBody/);
+	assert.match((await run('import')).stdout, /Partial import.*15 skipped.*--max-pages/);
+	await assert.rejects(run('check'), /Partial import.*15 skipped/);
+	await run('build', '--review', '--base', '/manual', '--sitemap', 'sitemap.xml');
+	const read = (name) => fs.readFile(file(name), 'utf8');
+	const review = await read('build-review/mark-static-review.html');
+	assert.match(review, /Migration comparison/);
+	assert.match(review, /Partial import.*15 skipped/);
+	assert.match(review, /2 included · 4 omitted/);
+	assert.match(review, /1 rendered · 1 matched/);
+	assert.match(review, /1 reconstructed/);
+	assert.match(review, /Check original code block 1/);
+	assert.match(review, /1 · Page limit/);
+	assert.match(review, /14 · Other or unlisted/);
+	assert.match(review, /1 local · 0 external/);
+	assert.match(review, /href="\/manual\/content\/guide"/);
+	assert.match(review, /old-guide/);
+	assert.match(review, /1 proposed · 1 unresolved/);
+	assert.match(review, /--sitemap &lt;file&gt; --accept-redirects --dry-run/);
+	assert.doesNotMatch(
+		review,
+		/SecretBody|private\.md|hide\.md|next\.md|REPORT_PRIVATE_MARKER|<script/
+	);
+	assert.match(await read('build-review/index.html'), /Partial import/);
+	await run('import', '--write', '--accept-redirects');
+	const build = await run('build');
+	assert.match(build.stderr, /Partial import.*15 skipped/);
+	assert.match(build.stdout, /Verified 1 historical URL/);
+	const output = await fs.readdir(file('build'), { recursive: true, withFileTypes: true });
+	for (const entry of output.filter((item) => item.isFile())) {
+		assert.notEqual(entry.name, 'mark-static-import.json');
+		if (!/\.(?:json|html|js)$/.test(entry.name)) continue;
+		assert.doesNotMatch(
+			await fs.readFile(path.join(entry.parentPath, entry.name), 'utf8'),
+			/REPORT_PRIVATE_MARKER|SecretBody|Partial import|Migration comparison|private\.md/
+		);
+	}
+	const previous = await read('build/index.html');
+	await assert.rejects(run('build', '--strict'), /Partial import.*15 skipped/);
+	assert.equal(await read('build/index.html'), previous);
+});
+
+test('implicit import reports and reviewer selections reject unsafe and oversized files', async (t) => {
+	const { file, run, inspect } = await fixture(t, {
+		'docs/index.md': '# Manual',
+		'other.json': downloadReport({ partial: true, skippedCount: 5 }),
+		'selection.json': JSON.stringify({ version: 1, repairs: ['a'.repeat(20)] })
+	});
+	const target = file('mark-static-import.json');
+	await fs.symlink(file('other.json'), target);
+	await assert.rejects(run('check'), /Cannot verify import completeness/);
+	assert.deepEqual((await inspect()).migration.download, { partial: true, invalid: true });
+	await fs.unlink(target);
+	await fs.symlink(file('selection.json'), target);
+	await assert.rejects(run('import', '--review-file', target, '--write'), /Invalid review/);
+	await fs.unlink(target);
+	for (const text of [
+		'{malformed',
+		downloadReport({ source: 'https://user:PRIVATE@example.org/' }),
+		downloadReport({ pages: [{ file: 'docs/../PRIVATE.md' }] }),
+		downloadReport({ code: { blocks: 2, reconstructed: 0, warnings: 'PRIVATE' } }),
+		downloadReport({ skippedCount: -5 }),
+		'x'.repeat(8 * 1024 * 1024 + 1)
+	]) {
+		await fs.writeFile(target, text);
+		assert.deepEqual((await inspect()).migration.download, { partial: true, invalid: true });
+	}
+	await assert.rejects(fs.access(file('markstatic.config.js')), { code: 'ENOENT' });
+});
+
+test('approved sitemap bookmarks are checked again against the rendered files and later edits', async (t) => {
+	const { cwd, file, run, inspect } = await fixture(t, {
+		'docs/index.md': '# Manual',
+		'docs/start.markdown': '# Getting started\n\n## Installation\n\nInstall',
+		'mkdocs.yml': 'site_name: Guide',
+		'sitemap.xml': xml(
+			'https://manual.example.org/start/#installation',
+			'https://manual.example.org/start.html#installation',
+			'https://manual.example.org/start/#deleted'
+		)
+	});
+	const plan = await inspect('--sitemap', 'sitemap.xml', '--accept-redirects', '--write');
+	assert.deepEqual(plan.config.redirects, {
+		'/start': 'start.markdown',
+		'/start#installation': 'start.markdown#installation'
+	});
+	assert.deepEqual(plan.migration.unmapped, [
+		{ from: '/start/#deleted', reason: 'Missing heading.' }
+	]);
+	const { stdout } = await run('build', '--strict', '--base', '/manual');
+	assert.match(stdout, /Verified 2 historical URLs/);
+	const { redirects } = await compileDocs({
+		rootDir: cwd,
+		contentDir: 'docs',
+		config: plan.config
+	});
+	const verify = () => verifyBookmarks(file('build'), redirects, '/manual');
+	assert.equal(await verify(), 2);
+	await fs.writeFile(file('build/content/start.html'), '<main>Installation</main>');
+	await assert.rejects(verify(), /Missing bookmarked section/);
+	await fs.writeFile(file('build/start/index.html'), '<p>Stale redirect</p>');
+	await assert.rejects(verify(), /Missing or changed redirect/);
+	await fs.writeFile(file('docs/start.markdown'), '# Getting started\n\n## New heading');
+	await assert.rejects(run('check'), /Invalid redirect destination/);
+});
+
+test('project review puts rules with the greatest reach first without changing approval IDs', async (t) => {
+	const { cwd, file, inspect } = await fixture(t, {
+		'docs/index.md': '# Home\n\n[A](/legacy/a) [B](/legacy/b) [C](/legacy/b) [Other](guide.mdx)',
+		'docs/a.md': '# First\n\n[B](/legacy/b)',
+		'docs/b.md': '# Second',
+		'docs/guide.mdx': '# Extra'
+	});
+	const { options } = await planReview({ root: cwd, content: file('docs') });
+	assert.equal(options[0].setting, 'urlPrefixes');
+	assert.equal(options[0].occurrences, 4);
+	assert.equal(options[0].affectedPages, 2);
+	assert.equal(options[0].destinations, 2);
+	assert.equal(options[1].setting, 'staticMdx');
+	await fs.writeFile(
+		file('selection.json'),
+		JSON.stringify({ version: 2, repairs: [], recovery: [options[0].id] })
+	);
+	const replay = await inspect('--review-file', 'selection.json', '--dry-run');
+	assert.deepEqual(replay.config.urlPrefixes, { '/legacy/': '/' });
+	assert.equal(replay.config.staticMdx, undefined);
+	assert.equal(replay.beforeRepairs.errors - replay.errors.length, 4);
+});
+
+test('code comparison catches changed indentation and preserves neither source nor rendered text', () => {
+	const manifest = { pages: [{ contentFile: '/content/index.md', route: '/' }] };
+	const html = new Map([['/', '<pre><code>if ok:\n<span>print(1)</span>\n</code></pre>']]);
+	const pages = new Map([
+		['index.md', { resources: [], body: '```py\nif ok:\n    print(1)\n```' }]
+	]);
+	const { comparison } = compareMigration({ manifest, html }, pages);
+	assert.deepEqual(comparison[0].code, { source: 1, rendered: 1, matched: 0 });
+	assert.doesNotMatch(JSON.stringify(comparison), /print/);
 });

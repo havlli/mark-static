@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { labelKey } from '../src/lib/markdown/myst.js';
 import { resolveFragment } from '../src/lib/markdown/render-content.js';
-import { publicEntry } from './content-paths.mjs';
+import { documentExtension, publicEntry } from './content-paths.mjs';
 import { orderChapters } from './summary.mjs';
 
 // Read the first pass, before captions are substituted. A heading can
@@ -30,7 +30,7 @@ export function mystIndex(candidates, root, contentRoot) {
 	for (const { prepared, source, page } of candidates) {
 		const { route, title } = page;
 		const file = path.posix.relative(root, source);
-		const stem = file.replace(/\.mdx?$/i, '');
+		const stem = file.replace(documentExtension, '');
 		const document = { route, title, source, file, trees: prepared.mystTrees, prepared };
 		documents.set(file, document);
 		stems.set(stem, stems.has(stem) ? null : document);

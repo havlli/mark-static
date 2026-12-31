@@ -1,7 +1,7 @@
 import { lstatSync } from 'node:fs';
 import path from 'node:path';
 import { URL } from 'node:url';
-import { absent, isPublicPath } from './content-paths.mjs';
+import { absent, isPublicPath, markdownExtensions } from './content-paths.mjs';
 import { legacyMember } from './heading-repairs.mjs';
 import { historicalSuggestions } from './historical-references.mjs';
 import { hostedApiSuggestions } from './hosted-api.mjs';
@@ -131,7 +131,8 @@ function legacySuggestions(suggestions, missing, fragments) {
 		const { file, hash, target, url } = link;
 		if (!/^[\w-]+\.html$/.test(file) || !url.endsWith('#' + hash) || url.includes('?')) continue;
 		const prefix = file.slice(0, -5);
-		if (target !== prefix + '.md' || !mounts.has(prefix + '/*')) continue;
+		if (!markdownExtensions.some((ext) => target === prefix + ext) || !mounts.has(prefix + '/*'))
+			continue;
 		const pattern = file + '#' + hash;
 		if (!groups.has(pattern)) groups.set(pattern, []);
 		groups.get(pattern).push(link);

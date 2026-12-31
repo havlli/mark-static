@@ -164,8 +164,8 @@ function helpText() {
 	return `Usage:
   mark-static                         Choose a source interactively
   mark-static dev [directory|file.md] [--port 5173] [--host localhost]
-  mark-static build [directory|file.md] [--out-dir directory] [--base /docs] [--strict | --review [--website https://docs.example.org/]]
-  mark-static publish [directory|file.md] [--dry-run | --zip site.zip | --site id] [--yes]
+  mark-static build [directory|file.md] [--out-dir directory] [--base /docs] [--strict | --review [--website https://docs.example.org/] [--sitemap sitemap.xml]]
+  mark-static publish [directory|file.md] [--zip site.zip | --site id | --new | --update] [--dry-run | --yes]
   mark-static check [directory|file.md]
   mark-static sources
   mark-static import https://... --out-dir project [--ref branch --path docs | --max-pages 25] [--json]
@@ -188,11 +188,12 @@ function helpText() {
   mark-static init [directory] [options]
 
 Commands:
-  dev                Preview Markdown with live reload. Pass README.md for one page.
+  dev                Preview Markdown with live reload. Pass a .md or .markdown file for one page.
   sources            List possible documentation folders and file counts.
   publish            Build fresh production files for the domain root. --dry-run lists files.
                      --zip saves a local site. With NETLIFY_AUTH_TOKEN, confirm a public
-                     Netlify deploy or pass --yes. Use --site to update an existing site.
+                     Netlify deploy or pass --yes. Use --update for the saved site,
+                     --new for another site or --site ID for a specific site.
                      Without a token, publish saves site.zip and explains how to upload it.
   build              Generate a site from a file or detected Markdown folder.
                      Production writes build/. Use --strict to fail on all check warnings.
@@ -210,7 +211,7 @@ Commands:
   check              Validate content, assets and links.
   import             Inspect local Markdown and suggest a config without running project code.
                      Review old URLs with --sitemap and save --accept-redirects with --write.
-                     An HTTPS source downloads public GitHub docs or a documentation site
+                     An HTTPS source downloads a GitHub file, folder or public docs site
                      to a new project. Use --ref and --path for GitHub, --max-pages for sites.
                      Review missing or unexpanded content in contentIssues with --json.
                      Review automatic heading and API repairs in fragmentAliases.
@@ -472,16 +473,19 @@ async function installDependencies(targetDir) {
 // inventories filenames only. A preview can still use a trusted project config.
 async function chooseSource(listOnly) {
 	const { discoverInputs, formatInput } = await import('./detect-import.mjs');
+	const { markdownExtension } = await import('./content-paths.mjs');
+	const { instructionFile } = await import('../src/lib/visibility.js');
+	const readme = /^readme\.(?:md|markdown)$/i;
 	const choices = discoverInputs(process.cwd(), { samples: true });
 	const files = [];
 	let configured = false;
 	for await (const entry of await fs.opendir('.')) {
-		if (!entry.isFile() || entry.name.startsWith('.')) continue;
+		if (!entry.isFile() || entry.name.startsWith('.') || instructionFile.test(entry.name)) continue;
 		if (entry.name === 'markstatic.config.js') configured = true;
-		if (/\.md$/i.test(entry.name) && (files.length < 20 || /^readme\.md$/i.test(entry.name)))
+		if (markdownExtension.test(entry.name) && (files.length < 20 || readme.test(entry.name)))
 			files.push(entry.name);
 	}
-	const priority = (name) => (/^readme\.md$/i.test(name) ? 0 : 1);
+	const priority = (name) => (readme.test(name) ? 0 : 1);
 	for (const name of files
 		.sort((a, b) => priority(a) - priority(b) || a.localeCompare(b))
 		.slice(0, 20))

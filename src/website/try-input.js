@@ -5,7 +5,10 @@ const supported = /\.(?:md|markdown|png|jpe?g|gif|webp|svg)$/i;
 export const markdown = /\.(?:md|markdown)$/i;
 
 export function checkCount(count) {
-	if (count > 3000) throw new Error('Choose a smaller folder or ZIP with up to 3,000 entries.');
+	if (count > 30000)
+		throw new Error(
+			'Choose a folder or ZIP with up to 30,000 entries, or run npx mark-static dev in your project.'
+		);
 }
 
 export function included(path, directory = false) {
@@ -19,6 +22,26 @@ export function included(path, directory = false) {
 			.every(
 				(part, depth) =>
 					depth < 32 && part && part.length <= 255 && !part.startsWith('.') && !ignored.test(part)
+			)
+	);
+}
+
+// Retain names of omitted documentation for local review. No contents from
+// these entries are read or passed to the renderer.
+export function documentPath(path) {
+	return (
+		/(?:\.(?:mdx?|markdown|rst|adoc|asciidoc)|(?:^|\/)book\.toml)$/i.test(path) &&
+		path.length <= 512 &&
+		!/[\\:\p{Cc}\p{Cf}]/u.test(path) &&
+		path
+			.split('/')
+			.every(
+				(part, depth) =>
+					depth < 32 &&
+					part &&
+					part.length <= 255 &&
+					!part.startsWith('.') &&
+					!/^(?:node_modules|__MACOSX|dist|build|coverage|vendor)$/i.test(part)
 			)
 	);
 }
@@ -47,7 +70,10 @@ export async function droppedFiles(transfer) {
 				if (!batch.length) break;
 				for (const child of batch) await visit(child, path + '/');
 			}
-		} else if (entry.isFile && (included(path) || (!prefix && /\.zip$/i.test(path)))) {
+		} else if (
+			entry.isFile &&
+			(included(path) || documentPath(path) || (!prefix && /\.zip$/i.test(path)))
+		) {
 			const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
 			files.push({ path, file });
 		}

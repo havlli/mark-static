@@ -1,4 +1,10 @@
-import { absent, isPublicPath, publicEntry } from './content-paths.mjs';
+import {
+	documentExtension,
+	documentExtensions,
+	absent,
+	isPublicPath,
+	publicEntry
+} from './content-paths.mjs';
 import { isRedirectPath } from './redirects.mjs';
 
 function validPrefix(value) {
@@ -36,10 +42,9 @@ export function prefixPath(context, raw, pathname, file, asset) {
 		if (!absent(context.contentRoot, name)) return;
 		// A clean URL can also name an unpublished source or symlink.
 		// Keep it unresolved even when a different live page fits the prefix.
-		if (!/\.mdx?$/i.test(name)) {
+		if (!documentExtension.test(name)) {
 			const stem = name.replace(/\.html$/i, '');
-			if (!absent(context.contentRoot, stem + '.md') || !absent(context.contentRoot, stem + '.mdx'))
-				return;
+			if (documentExtensions.some((ext) => !absent(context.contentRoot, stem + ext))) return;
 		}
 	}
 	return '/' + file;
@@ -49,7 +54,7 @@ export function prefixPath(context, raw, pathname, file, asset) {
 // directly in the published index, never through a second rule or a basename.
 function prefixPage(context, name) {
 	const { sources, stems, routes, foldedPaths, contentRoot } = context;
-	if (/\.mdx?$/i.test(name)) {
+	if (documentExtension.test(name)) {
 		const page = sources.get(name);
 		return page?.draft ? undefined : page;
 	}

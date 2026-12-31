@@ -5,7 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { inspect, parseArgs } from 'node:util';
 import { countInput, defaultDirectory, formatInput, relativeDir } from './detect-import.mjs';
-import { isPublicPath } from './content-paths.mjs';
+import { isPublicPath, markdownExtension } from './content-paths.mjs';
 import {
 	detectRepository,
 	matchRepository,
@@ -82,10 +82,12 @@ async function resolveInput(input) {
 	const entry = await fs.lstat(input).catch((error) => {
 		if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error;
 	});
-	if (entry?.isFile() || (/\.md$/i.test(input) && !entry?.isDirectory())) {
+	if (entry?.isFile() || (markdownExtension.test(input) && !entry?.isDirectory())) {
 		if (!entry) throw new Error('Markdown file not found: ' + input);
-		if (!entry.isFile() || !/\.md$/i.test(input) || !isPublicPath(path.basename(input)))
-			throw new Error('Expected a regular, non-hidden .md file or a Markdown directory: ' + input);
+		if (!entry.isFile() || !markdownExtension.test(input) || !isPublicPath(path.basename(input)))
+			throw new Error(
+				'Expected a regular, non-hidden .md file, .markdown file or a Markdown directory: ' + input
+			);
 		return { content: await fs.realpath(input), singleFile: true };
 	}
 	return { content: await resolveContent(input), singleFile: false };

@@ -779,7 +779,7 @@ test('repository recovery keeps edited Markdown and exports only referenced comp
 	const args = ['copy', '--repository', 'upstream'];
 	const check = await run('check', ...args);
 	assert.match(check.stdout, /Using repository files from upstream\/docs \(matched index.md\)/);
-	assert.match(check.stdout, /Checked 3 documentation pages/);
+	assert.match(check.stdout, /Checked 2 documentation pages/);
 	assert.match((await run('check', '--repository', 'upstream')).stdout, /Checked 3/);
 	await run('export', ...args, '--out-dir', 'portable');
 	assert.match(
@@ -803,7 +803,7 @@ test('repository recovery keeps edited Markdown and exports only referenced comp
 		links: 2
 	});
 	assert.deepEqual([...plan.errors, ...plan.warnings], []);
-	assert.equal(plan.pages, 3);
+	assert.equal(plan.pages, 2);
 	assert.equal(plan.config.content.dir, 'copy');
 	assert.equal(plan.config.site.repositoryPath, 'docs');
 	assert.equal(plan.config.imageRoot, '../upstream/website/static');
@@ -826,7 +826,7 @@ test('repository recovery keeps edited Markdown and exports only referenced comp
 		'picture'
 	);
 	const files = await fs.readdir(exported, { recursive: true });
-	assert.ok(!files.some((file) => /other\.png|private\.py|extra\.md/.test(file)));
+	assert.ok(!files.some((file) => /other\.png|private\.py|extra\.md|CLAUDE\.md/.test(file)));
 	await fs.rename(path.join(cwd, 'upstream'), path.join(cwd, 'removed'));
 	await runCli(['check'], { cwd: exported });
 	await runCli(['check'], { cwd: path.join(cwd, 'portable') });
@@ -3407,7 +3407,7 @@ test('import leaves ambiguous, conflicting, unpublished and unsupported API dest
 			'# Index',
 			'[client.send()](client.md#send) [partial](client.md#cli) [typo](client.md#clien)',
 			'[x.get()](client.md#get) [y.get()](client.md#get) [Options](client.md#parameter-fetchoptions)',
-			'[Start](guide.md#start) [private](guide.md#hidden) [secret](draft.md#api-parse)',
+			'[Start](guide.md#start) [private](guide.md#hidden) [secret](planned.md#api-parse)',
 			'[parse](linked/api.md#api-parse) [other](client.md#other) [both](client.md#Id)',
 			'[live](client.md#real) [case](client.md#CLIENT)',
 			'```md\n[Skipped](client.md#client-send)\n```'
@@ -3428,9 +3428,9 @@ test('import leaves ambiguous, conflicting, unpublished and unsupported API dest
 		'docs/guide/a.md': '# A\n\n## Start',
 		'docs/guide/b.md': '# B\n\n## Start',
 		'docs/guide/private.md': '---\ndraft: true\n---\n# Hidden',
-		'docs/draft.md': '---\ndraft: true\n---\n# Private',
+		'docs/planned.md': '---\ndraft: true\n---\n# Private',
 		'docs/api.md': '# API\n\n{#api-parse}',
-		'docs/old/draft.md': '# Old\n\n{#api-parse}',
+		'docs/old/planned.md': '# Old\n\n{#api-parse}',
 		'outside/file': 'ignored'
 	});
 	await fs.symlink(path.join(cwd, 'outside'), path.join(cwd, 'docs/linked'), 'junction');
@@ -4071,6 +4071,14 @@ test('standalone export preserves Markdown, referenced draft assets and settings
 	await write('notes/README.md', '# Public\n\n![Picture](sub/image%20one.png)');
 	await write('notes/sub/image one.png', 'asset');
 	await write('notes/topic.md', '# Topic');
+	await write('notes/extra.markdown', '# Extra article');
+	await write(
+		'notes/internal.markdown',
+		'---\nprivate: true\ndraft: true\n---\n# OMIT_PRIVATE\n\n![Notes](restricted.jpg)'
+	);
+	await write('notes/unlisted.md', '---\nhidden: true\n---\n# OMIT_HIDDEN');
+	await write('notes/pending.md', '---\npublished: false\n---\n# OMIT_PENDING');
+	await write('notes/restricted.jpg', 'OMIT_IMAGE');
 	await write(
 		'notes/draft.md',
 		'---\nslug: topic\ndraft: true\n---\n# Draft\n\n![Secret](private.jpg)'
@@ -4082,7 +4090,13 @@ test('standalone export preserves Markdown, referenced draft assets and settings
 	await fs.symlink(path.join(cwd, 'notes'), path.join(cwd, 'notes/sub/link'), 'junction');
 	await write(
 		'site.mjs',
-		`export default {site:{name:"Reader's Guide",language:'fr',basePath:'/demo'},content:{dir:'notes'},homepage:{useFirstPage:true}};`
+		`export default {
+			site:{name:"Reader's Guide",language:'fr',basePath:'/demo'},
+			content:{dir:'notes'},homepage:{useFirstPage:true},
+			generatedDocs:{'internal.markdown':{append:'OMIT_GENERATED'}},
+			sharedMarkdown:{'shared.md':{markdown:'OMIT_SNAPSHOT'}},
+			fallbackTitles:{'unlisted.md':'OMIT_TITLE'}
+		};`
 	);
 	await fs.mkdir(path.join(cwd, 'exported'));
 	await runCli(
@@ -4102,11 +4116,22 @@ test('standalone export preserves Markdown, referenced draft assets and settings
 	assert.equal(await read('static/content/sub/image one.png'), 'asset');
 	assert.equal(await read('static/content/private.jpg'), 'private');
 	assert.match(await read('static/content/draft.md'), /Draft/);
-	assert.doesNotMatch(await read('src/lib/generated/content.js'), /Draft|Invisible/);
-	for (const name of ['other.txt', '.env', '.hidden.md', 'sub/link']) {
+	assert.match(await read('static/content/extra.markdown'), /Extra article/);
+	assert.doesNotMatch(await read('src/lib/generated/content.js'), /Draft|Invisible|OMIT_/);
+	for (const name of [
+		'other.txt',
+		'.env',
+		'.hidden.md',
+		'sub/link',
+		'internal.markdown',
+		'unlisted.md',
+		'pending.md',
+		'restricted.jpg'
+	]) {
 		assert.equal(await exists(path.join(cwd, 'exported/static/content', name)), false);
 	}
 	assert.match(await read('markstatic.config.js'), /Reader's Guide/);
+	assert.doesNotMatch(await read('markstatic.config.js'), /OMIT_/);
 	assert.match(await read('markstatic.config.js'), /static\/content/);
 	assert.match(await read('markstatic.config.js'), /useFirstPage: true/);
 	assert.match(await read('src/app.html'), /data-ms-theme="forest"/);
@@ -4212,8 +4237,10 @@ test('generated imports skip examples, symlinks, drafts and ambiguous boundaries
 		'published/index.md': filled,
 		'docs/ambiguous.md': template,
 		'published/ambiguous.md': filled + '\n\n## Next',
-		'docs/draft.md': template,
-		'published/draft.md': '---\ndraft: true\n---\n' + filled,
+		'docs/unready.md': template,
+		'published/unready.md': '---\ndraft: true\n---\n' + filled,
+		'docs/internal.markdown': template,
+		'published/internal.markdown': '---\nprivate: true\n---\n' + filled,
 		'docs/links.md': template,
 		'published/links.md': template.replace(marker, '[Missing](missing.md)'),
 		'docs/nested/item.md': template,

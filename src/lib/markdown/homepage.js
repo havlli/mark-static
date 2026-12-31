@@ -22,7 +22,7 @@ function rank({ page, source }) {
 	const name = source
 		.split('/')
 		.pop()
-		.replace(/\.mdx?$/i, '')
+		.replace(/\.(?:mdx?|markdown)$/i, '')
 		.replace(/^\d+[ ._-]+/, '');
 	const depth = page.breadcrumb.length - 1;
 	const topic = Math.max(

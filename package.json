@@ -1,6 +1,6 @@
 {
 	"name": "mark-static",
-	"version": "0.5.0",
+	"version": "0.6.0",
 	"description": "Preview, migrate and publish searchable static documentation from Markdown files and folders.",
 	"private": false,
 	"license": "MIT",

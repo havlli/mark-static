@@ -1,6 +1,6 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { indexFilenames, isPublicPath } from './content-paths.mjs';
+import { documentExtension, indexFilenames, isPublicPath } from './content-paths.mjs';
 
 const names = ['mkdocs.yml', 'mkdocs.yaml', 'zensical.toml', 'sidebars.json'];
 const maxDepth = 48;
@@ -66,10 +66,7 @@ function unnumber(part) {
 function docIds(candidates) {
 	const ids = new Map();
 	for (const { document, source, page } of candidates) {
-		const parts = source
-			.replace(/\.mdx?$/i, '')
-			.split('/')
-			.map(unnumber);
+		const parts = source.replace(documentExtension, '').split('/').map(unnumber);
 		if (document.docId) parts[parts.length - 1] = document.docId;
 		const id = parts.join('/');
 		ids.set(id, page.draft || ids.has(id) ? null : source);
@@ -91,7 +88,11 @@ function chapters({ items, prefix, docusaurus, indexes }, lookup, warnings) {
 					.trim()
 					.replace(/^(?:\.\/)+/, '')
 					.split(/[?#]/, 1)[0];
-				if (isPublicPath(ref) && ref.startsWith(prefix) && (docusaurus || /\.mdx?$/i.test(ref))) {
+				if (
+					isPublicPath(ref) &&
+					ref.startsWith(prefix) &&
+					(docusaurus || documentExtension.test(ref))
+				) {
 					const key = ref.slice(prefix.length);
 					file = lookup(key, docusaurus);
 					if (!file) warnings.add('Missing or ambiguous chapter: ' + text(key));
@@ -100,7 +101,12 @@ function chapters({ items, prefix, docusaurus, indexes }, lookup, warnings) {
 			const children = Array.isArray(nested) ? visit(nested, depth + 1) : [];
 			// Material and Zensical can use the first index as the section link.
 			const first = children[0];
-			if (indexes && first?.file && !first.children && /(?:^|\/)index\.mdx?$/i.test(first.file)) {
+			if (
+				indexes &&
+				first?.file &&
+				!first.children &&
+				/(?:^|\/)index\.(?:mdx?|markdown)$/i.test(first.file)
+			) {
 				file = children.shift().file;
 				title ||= first.title;
 			}
@@ -219,7 +225,8 @@ export function savedNavigation(value) {
 			if (
 				!item ||
 				(item.file === undefined && !item.children) ||
-				(item.file !== undefined && (!isPublicPath(item.file) || !/\.mdx?$/i.test(item.file))) ||
+				(item.file !== undefined &&
+					(!isPublicPath(item.file) || !documentExtension.test(item.file))) ||
 				(item.title !== undefined && !text(item.title)) ||
 				(!item.file && !item.title)
 			)

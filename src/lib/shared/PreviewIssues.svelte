@@ -59,7 +59,10 @@
 			</a>
 		</div>
 	{/if}
-	{#if import.meta.env.MARK_STATIC_LIVE_REVIEW && report.total}
+	{#if report.importIssue}
+		<p class="font-semibold">{report.importIssue}</p>
+	{/if}
+	{#if import.meta.env.MARK_STATIC_LIVE_REVIEW && (report.total || report.importIssue)}
 		<a
 			href={asset(reportFile)}
 			data-sveltekit-reload

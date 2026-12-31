@@ -8,6 +8,15 @@ order: 5
 
 Check which pages and images readers will get before making your site public. In the [browser preview](https://havlli.github.io/mark-static/#try-files), use **Choose pages** to exclude private files and **Download HTML** to review the site offline. For a CLI project, run `npx mark-static dev` in your project folder.
 
+## Get a public link in the browser
+
+1. Choose **Get a public link** in the preview. Review the included pages, images and any missing references.
+2. Select a saved destination for an update or choose a new site. Check added and removed pages. An update replaces the entire site.
+3. Enter a short-lived personal access token from your Netlify account and confirm publication. Keep the tab open during verification. The browser sends the token directly to Netlify and never saves it in a project.
+4. Open the verified link. Keep **Remember** selected to store the site ID, address and published page names on this device. Choose **Forget address** to remove a saved destination.
+
+Only the generated reader HTML and hosting headers are uploaded. Anyone with the link can read every selected page. When replacing an earlier numbered reader, use **Import old bookmarks** with that HTML file first. The reader matches filenames, so verify renamed files and changed headings.
+
 ## Get a link from a ZIP
 
 In the browser preview, choose **Download site ZIP**. For the full CLI site, run the following command. Append a folder or file such as `README.md` to limit the source.
@@ -27,7 +36,11 @@ npx mark-static publish --dry-run
 npx mark-static publish
 ```
 
-The dry run lists every production file without saving or uploading it. Confirm the second command to create a public site. The CLI waits for deployment, checks the homepage and prints the URL. Save the site ID. On the next release, run `npx mark-static publish --site YOUR_SITE_ID` to replace that site. A command without a site ID creates a new site. Check your Netlify plan and usage limits before deploying. Only use `--yes` for intentional, unattended deployments.
+The dry run lists the output and destination without saving or uploading. Confirm publication to create a site. The CLI checks a draft before publishing, then verifies the live homepage and samples a nested article and image when available. Direct verification requires a stable HTTPS netlify.app address.
+
+Run `npx mark-static publish --update` with the same project and source to replace the saved site. The CLI saves the site ID and URL under `~/.mark-static/`. Choose `--site YOUR_SITE_ID` for a specific site or `--new` for a new one. Check your Netlify plan and quotas. Reserve `--yes` for unattended deployments.
+
+On a failed update the publisher attempts to restore the previous deployment if the failed version is still live. Check Netlify if the tool cannot confirm the result.
 
 Without a token, `publish` saves `site.zip` locally. Both ZIP and direct deployment rebuild for the domain root, with a 100 MiB limit before compression. For larger sites or a URL under a subdirectory, use the [static build](#any-static-host).
 

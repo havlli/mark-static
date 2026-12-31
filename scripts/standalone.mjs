@@ -234,6 +234,16 @@ async function copySite(targetDir, project, config) {
 			}
 		}
 	);
+	// A previously imported page may now be private. Don't carry its old
+	// text or generated Markdown into the exported project configuration.
+	for (const key of ['generatedDocs', 'fallbackTitles', 'fallbackImageAlts']) {
+		if (config[key])
+			config[key] = Object.fromEntries(
+				Object.entries(config[key]).filter(([source]) => files.has(source))
+			);
+	}
+	if (config.linkRepairs)
+		config.linkRepairs = config.linkRepairs.filter(({ source }) => files.has(source));
 	// Rebase companion source directories outside static/. Never copy an entire
 	// directory or publish the original code as a downloadable script.
 	const roots = new Map();

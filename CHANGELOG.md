@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.6.0 - 2026-12-31
+
+- Preview a public GitHub Markdown file, folder or repository directly in the browser. Choose between manuals before loading pages, review omitted files and save a project locally to reopen later.
+- Publish a reviewed site to Netlify and update its saved address. The browser and CLI verify a draft before switching the live site and attempt to restore the previous deployment if verification fails.
+- Keep reader bookmarks stable when pages are added. Import numbered bookmarks from an older HTML export and follow named HTML anchors and links from the repository root.
+- Detect a lone README and support `.markdown` files in the CLI. Hidden, private and unpublished pages and tool instructions stay out of public content and search. Check the file list when upgrading.
+- Preserve code indentation and line breaks on website import. Compare source pages, rendered code, images and old URLs in a migration review, see incomplete downloads in later checks and verify approved redirects in the built site.
+- Recognize original 0.5.0 standalone templates during migration.
+
 ## 0.5.0 - 2026-12-31
 
 - Preview a single Markdown file, choose between detected manuals and see source counts. Bare preview now starts live before the first build and remembers the deployment path of a saved site. Live navigation picks up newly created menus.

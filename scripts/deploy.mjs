@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { markdownExtension } from './content-paths.mjs';
 
 export const deployTargets = {
 	'github-pages': 'GitHub Pages with a first-party deployment workflow.',
@@ -201,7 +202,7 @@ async function projectPath(root, input, directory) {
 		path.isAbsolute(relative) ||
 		/[\r\n]|\$\{\{/.test(relative) ||
 		!(directory
-			? entry.isDirectory() || (entry.isFile() && /\.md$/i.test(relative))
+			? entry.isDirectory() || (entry.isFile() && markdownExtension.test(relative))
 			: entry.isFile())
 	)
 		throw new Error('Use a path inside the deployment project.');

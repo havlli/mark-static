@@ -18,6 +18,13 @@ import { publicDir } from './scripts/content-paths.mjs';
 import { resolvePythonPackages } from './scripts/python-api.mjs';
 import { resolveIncludeRoots, resolveRepositoryIncludes } from './scripts/includes.mjs';
 import { redirectHtml } from './scripts/redirects.mjs';
+import {
+	compareMigration,
+	importFile,
+	importWarning,
+	omittedPages,
+	readImportReport
+} from './src/lib/server/import-report.js';
 import { reportFile } from './src/lib/preview.js';
 import { reviewHtml, selectionFile } from './src/lib/server/review.js';
 
@@ -49,6 +56,7 @@ async function stageAssets(rootDir, contentRoot, assets, previous, changed) {
 			recursive: true,
 			filter: async (file) =>
 				!inside(contentRoot, file) &&
+				path.basename(file).toLowerCase() !== importFile &&
 				!/\.(md|markdown|mdx)$/i.test(file) &&
 				!(await fs.lstat(file)).isSymbolicLink()
 		});
@@ -59,6 +67,8 @@ async function stageAssets(rootDir, contentRoot, assets, previous, changed) {
 		}
 	}
 	for (const [file, source] of assets) {
+		if (path.basename(source).toLowerCase() === importFile)
+			throw new Error('The local import report cannot be published as a site asset.');
 		if (!reset && previous.get(file) === source && !changed.some((name) => inside(name, source)))
 			continue;
 		const output = path.join(target, 'content', file);
@@ -139,11 +149,19 @@ export default function dataGenerator(options) {
 		process.env.INCLUDE_DRAFTS !== 'true'
 	);
 	const reports = new Map();
+	const api = {};
+	let omitted = [];
 	const references = (reviewBuild || liveReview) && collectReferences();
 	const warningKinds = reviewBuild && new Map();
 	const compile = createDocsCompiler({
 		...options,
 		...references?.hooks,
+		onInventory: reviewBuild
+			? (cache, manifest) => {
+					if (!manifest.singleFile)
+						omitted = omittedPages(contentRoot, cache, references.evidence.pages);
+				}
+			: undefined,
 		articleControls: true,
 		onDiagnostic: reviewBuild
 			? ({ severity, message, kind }) => {
@@ -175,6 +193,7 @@ export default function dataGenerator(options) {
 				else value.clear();
 			}
 		}
+		const compiled = await compile(changed);
 		const {
 			manifest,
 			html,
@@ -187,7 +206,20 @@ export default function dataGenerator(options) {
 			unresolved,
 			repairs,
 			contentIssues
-		} = await compile(changed);
+		} = compiled;
+		const report = manifest.singleFile ? undefined : readImportReport(contentRoot);
+		const { comparison, download } = compareMigration(
+			compiled,
+			reviewBuild ? references.evidence.pages : undefined,
+			report
+		);
+		const warning = importWarning(download);
+		if (warning) {
+			warnings.unshift(warning);
+			linkWarnings.unshift(warning);
+		}
+		api.download = download;
+		api.redirects = redirects;
 		if (images.size) watcher?.add([...images]);
 		syncMenus?.();
 		const summary = repairReport(repairs);
@@ -198,7 +230,13 @@ export default function dataGenerator(options) {
 		}
 		if (reviewBuild) assertValid(reviewErrors);
 		else if (options.build) {
-			assertValid(config.strict ? [...errors, ...warnings] : errors);
+			assertValid(
+				config.strict
+					? [...errors, ...warnings]
+					: errors.length && warning
+						? [...errors, warning]
+						: errors
+			);
 			buildWarnings = linkWarnings;
 		}
 		if (options.preview || reviewBuild) {
@@ -212,7 +250,7 @@ export default function dataGenerator(options) {
 		}
 
 		const reset = await stageAssets(rootDir, contentRoot, assets, previous, changed);
-		if (reviewBuild || (liveReview && unresolved.size)) {
+		if (reviewBuild || (liveReview && (unresolved.size || warning))) {
 			// Link and content warnings have richer per-page entries. Keep the
 			// remaining checks (titles, duplicate headings, alt text) separate.
 			const covered = new Set(linkWarnings);
@@ -250,7 +288,16 @@ export default function dataGenerator(options) {
 				site?.name || 'Documentation',
 				otherWarnings,
 				links,
-				config.recovery
+				config.recovery,
+				{
+					comparison,
+					download,
+					omitted,
+					redirects,
+					singleFile: manifest.singleFile,
+					errors: errors.length,
+					warnings: warnings.length - (warning ? 1 : 0)
+				}
 			);
 			if (liveReview) reports.set('/' + reportFile, html);
 			else await fs.writeFile(path.join(rootDir, publicDir, reportFile), html, { flag: 'wx' });
@@ -281,6 +328,7 @@ export default function dataGenerator(options) {
 			[
 				pagesId,
 				`export default new Map(${JSON.stringify([...html])});
+export const importIssue = ${JSON.stringify(((reviewBuild || options.preview) && warning) || null)};
 export const unresolved = new Map(${JSON.stringify([...unresolved])});`
 			]
 		]);
@@ -288,6 +336,7 @@ export const unresolved = new Map(${JSON.stringify([...unresolved])});`
 
 	return {
 		name: 'mark-static-content',
+		api,
 		// Stage assets before Kit inventories the public directory for its manifest.
 		enforce: 'pre',
 		config: {
@@ -358,6 +407,8 @@ export const unresolved = new Map(${JSON.stringify([...unresolved])});`
 
 			const staticRoot = path.join(rootDir, 'static');
 			const roots = [contentRoot, staticRoot];
+			if (path.basename(contentRoot) === 'docs')
+				roots.push(path.join(path.dirname(contentRoot), importFile));
 			roots.push(...resolveIncludeRoots(contentRoot, config.includeRoots).values());
 			const documents = resolveRepositoryIncludes(contentRoot, config.repositoryIncludes);
 			if (documents)

@@ -15,6 +15,7 @@ import { individualLinks, sourceAnchors } from '../scripts/link-suggestions.mjs'
 import { reviewHtml } from '../src/lib/server/review.js';
 import { redirectHtml } from '../scripts/redirects.mjs';
 import { createSearch } from '../src/lib/search.js';
+import { visibilityReason } from '../src/lib/visibility.js';
 import { load as loadExample } from '../src/website/home.server.js';
 import prettierConfig from '../examples/prettier/markstatic.config.mjs';
 
@@ -28,6 +29,155 @@ async function fixture(t, files) {
 	}
 	return { rootDir, contentDir: 'docs', basePath: '/manual', includeDrafts: false };
 }
+
+test('only plain drafts can be previewed, including drafts identified by path', async (t) => {
+	assert.equal(
+		visibilityReason({ hidden: false, private: false, published: true, draft: false }),
+		undefined
+	);
+	assert.equal(visibilityReason({ private: true, draft: true }), 'private');
+	assert.equal(visibilityReason({ hidden: true }, 'draft.md'), 'hidden');
+	assert.equal(visibilityReason({ published: false, draft: true }), 'unpublished');
+	assert.equal(visibilityReason({ published: 'false' }), 'invalid published');
+	const options = await fixture(t, {
+		'README.markdown': '---\nprivate: false\nhidden: false\npublished: true\n---\n# Home',
+		'working.markdown': '---\ndraft: true\n---\n# Working',
+		'notes/page.DRAFT.md': '# Draft notes',
+		'AGENTS.md': 'OMIT_INSTRUCTIONS',
+		'notes/CLAUDE.markdown': 'OMIT_INSTRUCTIONS',
+		'_drafts/deep/file.md': '# Draft folder',
+		'unlisted.md': '---\ndraft: true\nhidden: true\n---\n# OMIT_HIDDEN',
+		'drafts/plans.markdown': '---\nprivate: true\n---\n# OMIT_PRIVATE',
+		'upcoming.mdx': '---\npublished: false\n---\n# OMIT_MDX',
+		'folder/index.markdown':
+			'---\nprivate: true\ntitle: OMIT_TITLE\nslug: omit-slug\n---\n# OMIT_LANDING',
+		'folder/child.MARKDOWN': '# Public child\n\n[Home](../README.markdown)'
+	});
+	for (const includeDrafts of [false, true]) {
+		const result = await compileDocs({ ...options, includeDrafts, config: { staticMdx: true } });
+		assert.deepEqual(result.errors, []);
+		assert.deepEqual(
+			result.manifest.pages.filter((p) => !p.draft).map((p) => p.route),
+			['/', '/content/folder/child']
+		);
+		assert.equal(result.manifest.pages.filter((p) => p.draft).length, includeDrafts ? 3 : 0);
+		assert.doesNotMatch(JSON.stringify([result.manifest, ...result.html]), /OMIT_|omit-slug/);
+	}
+	await assert.rejects(
+		compileDocs({ ...options, contentDir: 'docs/_drafts' }),
+		/No Markdown content pages/
+	);
+});
+
+test('invalid or incomplete visibility metadata never becomes public, even in a draft preview', async (t) => {
+	const options = await fixture(t, { 'index.md': '# Safe' });
+	const file = path.join(options.rootDir, 'docs/choice.markdown');
+	const compile = createDocsCompiler({ ...options, includeDrafts: true });
+	for (const header of [
+		'---\nprivate: "false"\n---',
+		'---\nhidden: 0\n---',
+		'---\npublished:\n---',
+		'---\nprivate: [true]\n---',
+		'---\ndraft: true\nhidden: OMIT_VALUE\n---',
+		'---\nprivate:true\n---',
+		'---\n{private:true}\n---',
+		'---\nhidden: false\nHidden: true\n---',
+		'---\n"published ": false\n---',
+		'---\nprivate: true\nprivate: false\n---',
+		'---json\n{"hidden":true,"hidden":false}\n---',
+		'---\nprivate: true',
+		'---\n  published: false',
+		'---json\n{"hidden":true}'
+	]) {
+		await fs.writeFile(file, header + '\n# OMIT_BODY');
+		await assert.rejects(compile([file]), (error) => {
+			assert.match(error.message, /^choice\.markdown: .*frontmatter/);
+			assert.doesNotMatch(error.message, /OMIT_/);
+			return true;
+		});
+	}
+	await fs.writeFile(file, '\uFEFF---\r\nprivate: true\r\n...\r\n# OMIT_BODY');
+	assert.equal((await compile([file])).manifest.pages.length, 1);
+});
+
+test('private sources stay out of transforms, includes and incremental search and assets', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Start\n\n{{#include note.markdown}}',
+		'note.markdown': '# Formerly public\n\n![Photo](photo.png)',
+		'photo.png': 'image',
+		'../plugins/transform.mjs': `export default { transformMarkdown(text) {
+			if (text.includes('OMIT_')) throw Error('private text reached plugin');
+			return text.replace('Restricted by plugin', '---\\nhidden: true\\n---\\n# Transformed');
+		} };`,
+		'custom.md': 'Restricted by plugin'
+	});
+	const file = path.join(options.rootDir, 'docs/note.markdown');
+	const compile = createDocsCompiler({
+		...options,
+		includeDrafts: true,
+		config: { plugins: ['./plugins/transform.mjs'] }
+	});
+	const first = await compile();
+	assert.match(first.html.get('/'), /Formerly public/);
+	assert.equal(first.assets.size, 1);
+	assert.equal(first.manifest.pages.length, 1);
+	for (const flag of ['private: true', 'published: false', 'hidden: true']) {
+		await fs.writeFile(file, '---\n' + flag + '\n---\n# OMIT_CONTENT\n\n![Photo](photo.png)');
+		const next = await compile([file]);
+		assert.match(next.errors.join(), /cannot include excluded Markdown/);
+		assert.equal(next.assets.size, 0);
+		assert.doesNotMatch(
+			JSON.stringify([next.manifest, ...next.html]),
+			/Formerly public|OMIT_|Transformed/
+		);
+	}
+});
+
+test('standalone .markdown articles and included excerpts remain distinct across live edits', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Start\n\n{{#include a/topic.markdown:1}}',
+		'a/topic.markdown': '# Heading\n\nOutside selected excerpt',
+		'manual/index.markdown': '# Manual\n\n[Next](Next.MARKDOWN) [Clean](Next)',
+		'manual/Next.markdown': '# Next\n\n[Up](index.markdown)'
+	});
+	const compile = createDocsCompiler(options);
+	const first = await compile();
+	assert.deepEqual([...first.errors, ...first.warnings], []);
+	assert.equal(first.manifest.pages.length, 3);
+	assert.doesNotMatch(JSON.stringify([first.manifest, ...first.html]), /Outside selected excerpt/);
+	assert.equal(
+		first.html.get('/content/manual').match(/href="\/manual\/content\/manual\/next"/g).length,
+		2
+	);
+	const index = path.join(options.rootDir, 'docs/index.md');
+	await fs.writeFile(index, '# Start\n\n[Topic](a/topic.markdown)');
+	const next = await compile([index]);
+	assert.equal(next.manifest.pages.length, 4);
+	assert.match(next.html.get('/content/a/topic'), /Outside selected excerpt/);
+	await fs.writeFile(index, '# Start\n\n{{#include a/topic.markdown:1}}');
+	assert.deepEqual((await compile([index])).html, first.html);
+});
+
+test('a different spelling of an included excerpt never exposes the whole file', async (t) => {
+	const options = await fixture(t, {
+		'index.md': '# Start\n\n{{#include a/TOPIC.markdown:1}}',
+		'a/topic.markdown': 'Public excerpt\n\nOMIT_REMAINDER'
+	});
+	const file = path.join(options.rootDir, 'docs/a/topic.markdown');
+	const compile = createDocsCompiler(options);
+	const first = await compile();
+	assert.equal(first.manifest.pages.length, 1);
+	assert.doesNotMatch(JSON.stringify([first.manifest, ...first.html]), /OMIT_REMAINDER/);
+	if (first.warnings.length) {
+		// Case-sensitive disks cannot resolve the reference.
+		assert.match(first.warnings.join(), /missing or unsafe include/);
+	} else {
+		assert.match(first.html.get('/'), /Public excerpt/);
+	}
+	await fs.writeFile(file, '---\nprivate: true\n---\nOMIT_PRIVATE');
+	const next = await compile([file]);
+	assert.doesNotMatch(JSON.stringify([next.manifest, ...next.html]), /Public excerpt|OMIT_/);
+});
 
 test('review suggestions stay in the edition and leave generated sections to import', async (t) => {
 	const options = await fixture(t, {
@@ -731,8 +881,10 @@ test('automatic sibling links refresh when anchors, drafts and local pages chang
 	assert.match(first.html.get('/'), /blob\/HEAD\/reference\/guide.md#install/);
 	await fs.writeFile(guide, '# Guide\n\n## Uninstall');
 	assert.equal((await compile([guide])).errors.length, 2);
-	await fs.writeFile(guide, '---\ndraft: true\n---\n# Install');
-	assert.equal((await compile([guide])).errors.length, 2);
+	for (const flag of ['draft: true', 'hidden: true', 'private: true', 'published: false']) {
+		await fs.writeFile(guide, '---\n' + flag + '\n---\n# Install');
+		assert.equal((await compile([guide])).errors.length, 2);
+	}
 	await fs.writeFile(guide, '# Install');
 	const local = path.join(options.rootDir, 'docs/reference/guide.md');
 	await fs.mkdir(path.dirname(local));
@@ -1491,6 +1643,8 @@ test('shared Markdown refuses hidden, draft, cyclic, symlinked and oversized sou
 		'../.git/config': '',
 		'../private.md': '# Private outside',
 		'../docs/framework/react/draft.md': '---\ndraft: true\n---\nPrivate draft',
+		'../docs/framework/react/internal.markdown': '---\nprivate: true\n---\nPrivate guide',
+		'../docs/framework/react/preview.md': '---\npublished: false\n---\nPrivate preview',
 		'../docs/framework/react/other.md': '---\nref: docs/framework/vue/index.md\n---\nPrivate cycle',
 		'../docs/framework/react/.hidden.md': 'Private hidden',
 		'../docs/framework/react/large.md': 'X'.repeat(1024 * 1024 + 1),
@@ -1514,6 +1668,8 @@ test('shared Markdown refuses hidden, draft, cyclic, symlinked and oversized sou
 		'private.md',
 		'docs/framework/react/../../private.md',
 		'docs/framework/react/%2e%2e/private.md',
+		'docs/framework/react/internal.markdown',
+		'docs/framework/react/preview.md',
 		...['draft', 'other', '.hidden', 'large', 'nested/page', 'Name', 'invalid', 'link'].map(
 			(name) => 'docs/framework/react/' + name + '.md'
 		)
@@ -3561,14 +3717,14 @@ test('landing recovery respects explicit destinations and inaccessible or missin
 		'README.md': [
 			'# Home',
 			'[Moved](index.md) [Hosted](guide/index.md) [Edited](guide/content.md)',
-			'[Draft](draft/index.md) [Disabled](guide/index.mdx) [Symlink](guide/_index.md)',
-			'[Empty](bare/index.md) [Unknown](missing/index.md) [Encoded](draft%2FREADME.md)',
+			'[Draft](planned/index.md) [Disabled](guide/index.mdx) [Symlink](guide/_index.md)',
+			'[Empty](bare/index.md) [Unknown](missing/index.md) [Encoded](planned%2FREADME.md)',
 			'[Private](.hidden/../_index.md) [Outside](../../index.md)'
 		].join('\n\n'),
 		'guide/README.md': '# Guide',
 		'guide/index.mdx': '# Skipped',
-		'draft/content.md': '# Public',
-		'draft/index.md': '---\ndraft: true\n---\n# Secret',
+		'planned/content.md': '# Public',
+		'planned/index.md': '---\ndraft: true\n---\n# Secret',
 		'bare/child.md': '# Child',
 		'new.md': '# Replacement'
 	});
@@ -3585,12 +3741,12 @@ test('landing recovery respects explicit destinations and inaccessible or missin
 	assert.deepEqual(
 		errors.map((msg) => msg.split('not found: ')[1]),
 		[
-			'draft/index.md',
+			'planned/index.md',
 			'guide/index.mdx',
 			'guide/_index.md',
 			'bare/index.md',
 			'missing/index.md',
-			'draft%2FREADME.md',
+			'planned%2FREADME.md',
 			'.hidden/../_index.md',
 			'../../index.md'
 		]
@@ -4659,17 +4815,17 @@ test('URL prefixes respect existing routes and explicit mappings and never chain
 		'index.md': [
 			'# Home',
 			'[Real](/old/real) [Redirect](/old/redirect) [External](/old/hosted) [Override](/old/exact)',
-			'[Conflict](/old/paired) [Draft](/old/draft) [Hidden](/old/private) [Chain](/a/real)',
+			'[Conflict](/old/paired) [Draft](/old/planned) [Hidden](/old/private) [Chain](/a/real)',
 			'[Traversal](/old/a/../hosted.md) [Encoded](/old%2Fhosted.md) [Linked](/linked/real)',
 			'[Skipped](/old/skipped.html) [Linked Markdown](/old/alias)'
 		].join('\n\n'),
 		'old/real.md': '# Current',
-		'old/draft.md': '---\ndraft: true\n---\n# Unpublished',
+		'old/planned.md': '---\ndraft: true\n---\n# Unpublished',
 		'old/skipped.mdx': '# Skipped',
 		'skipped.md': '# Fallback',
 		'alias.md': '# Alias',
 		'private.md': '---\ndraft: true\n---\n# Unpublished',
-		'draft.md': '# Public',
+		'planned.md': '# Public',
 		'real.md': '# Real',
 		'paired.md': '# File',
 		'paired/index.md': '# Landing',
@@ -9670,7 +9826,7 @@ test('Python cross-references stay within the edition and never guess between pu
 		'draft.md': '---\ndraft: true\n---\n::: lib.Draft',
 		'old/index.md': '::: lib.read',
 		'old/one.md': '::: lib.A',
-		'old/draft.md': '::: lib.Draft',
+		'old/published.md': '::: lib.Draft',
 		'lib.py': [
 			'def read():',
 			'    """[A][lib.A] [draft][lib.Draft] [fake][lib.fake] [other][lib.fake2]"""',
@@ -9692,7 +9848,10 @@ test('Python cross-references stay within the edition and never guess between pu
 	assert.doesNotMatch(html.get('/'), /data-ms-api|href=/);
 	assert.match(html.get('/content/one'), /href="#lib.A">self/);
 	assert.match(html.get('/content/old'), /href="\/manual\/content\/old\/one#lib.A">A/);
-	assert.match(html.get('/content/old'), /href="\/manual\/content\/old\/draft#lib.Draft">draft/);
+	assert.match(
+		html.get('/content/old'),
+		/href="\/manual\/content\/old\/published#lib.Draft">draft/
+	);
 });
 
 test('incremental compilation refreshes incoming API links after target changes', async (t) => {

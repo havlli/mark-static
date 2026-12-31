@@ -1,4 +1,4 @@
-import { absent, isPublicPath } from './content-paths.mjs';
+import { absent, documentExtensions, isPublicPath } from './content-paths.mjs';
 
 // Learn the deployment directory and URL style from links back to published
 // articles. Multiple fragments on one article only count as one match.
@@ -9,7 +9,7 @@ function documentationSite(hosted, pages) {
 		const stem = pathname.slice(1, pathname.length - suffix.length);
 		for (let start = 0; start < stem.length; ) {
 			const source = stem.slice(start);
-			if (pages.has(source + '.md') || pages.has(source + '.mdx')) {
+			if (documentExtensions.some((ext) => pages.has(source + ext))) {
 				const base = origin + '/' + stem.slice(0, start);
 				const key = base + suffix;
 				if (!sites.has(key)) sites.set(key, { origin, base, suffix, paths: new Set() });
@@ -35,7 +35,7 @@ function documentationSite(hosted, pages) {
 // TypeDoc's Markdown plugin writes links to generated files which may be
 // absent from the source checkout. Keep every member mapping exact.
 const apiFile =
-	/^((?:api|api-reference|reference)\/(?:@[\w-]+\/[\w-]+\/)?(?:classes|enums|enumerations|functions|interfaces|modules|namespaces|type-aliases|types|variables)\/[\w$][\w$.-]*)\.mdx?$/;
+	/^((?:api|api-reference|reference)\/(?:@[\w-]+\/[\w-]+\/)?(?:classes|enums|enumerations|functions|interfaces|modules|namespaces|type-aliases|types|variables)\/[\w$][\w$.-]*)\.(?:mdx?|markdown)$/;
 
 export function hostedApiSuggestions(content, hosted, missing, homepage, context) {
 	const { pages, frameworks = [], homepageConflict } = context;
@@ -58,7 +58,7 @@ export function hostedApiSuggestions(content, hosted, missing, homepage, context
 	for (const [pattern, links] of groups) {
 		const { file, source, hash } = links[0];
 		const [, stem] = apiFile.exec(file);
-		if (['', '.md', '.mdx', '.html'].some((ext) => !absent(content, stem + ext))) continue;
+		if (['', ...documentExtensions, '.html'].some((ext) => !absent(content, stem + ext))) continue;
 		results.push({
 			hostedApi: true,
 			pattern,

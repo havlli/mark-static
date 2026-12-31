@@ -1,10 +1,10 @@
 import path from 'node:path';
-import { absent } from './content-paths.mjs';
+import { absent, documentExtension, markdownExtensions } from './content-paths.mjs';
 import { isLandingFile } from './generate-content.mjs';
 import { declaredRedirect, localArchive } from './historical-references.mjs';
 
 const fold = (text) => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
-const stem = (file) => file.replace(/\.mdx?$/i, '');
+const stem = (file) => file.replace(documentExtension, '');
 
 export function legacyMember(hash, labels) {
 	const parts = /^([a-z][a-z0-9]*)_([A-Z][A-Za-z0-9]*)-([a-zA-Z_$][\w$]*)$/.exec(hash);
@@ -264,8 +264,11 @@ function movedTarget(pages, index, target, hash, labels) {
 	const base = stem(target);
 	const legacy = legacyMember(hash, labels);
 	if (legacy) {
-		const page = index.local.get(base + '/' + legacy.module + '.md');
-		if (page) return page.find(fold(legacy.type + legacy.member), labels);
+		const pages = markdownExtensions
+			.map((ext) => index.local.get(base + '/' + legacy.module + ext))
+			.filter(Boolean);
+		if (pages.length > 1) return null;
+		if (pages.length) return pages[0].find(fold(legacy.type + legacy.member), labels);
 	}
 	const match = index.anchors.find(
 		hash,
@@ -324,7 +327,7 @@ export function repairHeadings(content, { pages, fragments, missing }) {
 	const groups = new Map();
 	for (const { target, asset, source, hash, label, sibling } of [...fragments, ...missing]) {
 		if (sibling) continue;
-		if (!target && (!/\.mdx?$/i.test(asset) || !absent(content, asset))) continue;
+		if (!target && (!documentExtension.test(asset) || !absent(content, asset))) continue;
 		const file = target ?? asset;
 		if (file.includes('#')) continue;
 		const from = file + (hash ? '#' + hash : '');

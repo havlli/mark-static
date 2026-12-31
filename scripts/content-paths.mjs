@@ -3,6 +3,11 @@ import path from 'node:path';
 import { websiteAsset } from '../src/lib/review-website.js';
 
 export const publicDir = '.svelte-kit/mark-static/public';
+export const markdownExtension = /\.(?:md|markdown)$/i;
+export const documentExtension = /\.(?:mdx?|markdown)$/i;
+export const markdownExtensions = ['.md', '.markdown'];
+export const documentExtensions = [...markdownExtensions, '.mdx'];
+export const summaryNames = markdownExtensions.map((ext) => 'SUMMARY' + ext);
 
 export function isLicense(name) {
 	return /^(?:licen[cs]e|copying|notice)(?:\.txt)?$/i.test(name);
@@ -112,7 +117,7 @@ export function indexFilenames(root, directories) {
 	for (const [directory, entries] of directories) {
 		const prefix = path.relative(root, directory).split(path.sep).join('/');
 		for (const entry of entries) {
-			if (!/\.mdx?$/i.test(entry.name) && !websiteAsset(entry.name)) continue;
+			if (!documentExtension.test(entry.name) && !websiteAsset(entry.name)) continue;
 			const name = prefix ? prefix + '/' + entry.name : entry.name;
 			const id = filenameKey(name);
 			if (entry.isFile()) exact.add(name);

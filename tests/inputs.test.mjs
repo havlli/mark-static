@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
+import { strFromU8, unzipSync } from 'fflate';
 import { compileDocs, createDocsCompiler, sourceOf } from '../scripts/compile-docs.mjs';
 import { defaultDirectory, discoverInputs } from '../scripts/detect-import.mjs';
 import { describeInput, loadProject } from '../scripts/project.mjs';
@@ -142,6 +143,7 @@ test('CLI validates single-file inputs and import saves only the requested page'
 		'logo.svg': '<svg></svg>',
 		'private.md': '# Secret',
 		'draft.md': '---\ndraft: true\n---\n# Draft',
+		'docs/_drafts/notes.markdown': '# Draft notes',
 		'.hidden.md': '# Hidden',
 		'input.txt': '# Text'
 	});
@@ -152,6 +154,8 @@ test('CLI validates single-file inputs and import saves only the requested page'
 	await assert.rejects(run('check', 'README.md', '--repository', root), /--repository requires/);
 	await assert.rejects(run('check', 'draft.md'), /No Markdown content pages/);
 	await run('check', 'draft.md', '--include-drafts');
+	await assert.rejects(run('check', 'docs/_drafts/notes.markdown'), /No Markdown content pages/);
+	await run('check', 'docs/_drafts/notes.markdown', '--include-drafts');
 	const plan = JSON.parse((await run('import', 'README.md', '--json', '--write')).stdout);
 	assert.equal(plan.config.content.dir, 'README.md');
 	assert.deepEqual(plan.migration.includedPages, [{ source: 'README.md', route: '/' }]);
@@ -172,7 +176,8 @@ test('discovery identifies a focused manual without publishing the checkout or a
 	});
 	await fs.symlink(file('unrelated/docs'), file('docs'), 'junction');
 	assert.deepEqual(discoverInputs(root), []);
-	assert.throws(() => defaultDirectory(root), /mark-static dev README\.md/);
+	assert.equal(defaultDirectory(root), file('README.md'));
+	assert.throws(() => repositoryDocs({ root }), /--repository-path/);
 	for (const dir of [
 		'src/docs',
 		'book',
@@ -195,6 +200,77 @@ test('discovery identifies a focused manual without publishing the checkout or a
 	await fs.unlink(file('src/SUMMARY.md'));
 	await write('book.toml', '[book]');
 	assert.equal(defaultDirectory(root), file('src'));
+});
+
+test('a sole root README selects one file, never sibling directories or an ambiguous root', async (t) => {
+	const readme = 'ReadMe.MARKDOWN';
+	const { root, file, write, run } = await fixture(t, {
+		[readme]: '# Single public page\n\n![Logo](logo.png)',
+		'logo.png': 'image',
+		'notes/other.md': '---\ninvalid: [\n---\nNOT_SELECTED',
+		'.hidden.md': '# NOT_SELECTED'
+	});
+	assert.equal(defaultDirectory(root), file(readme));
+	assert.match((await run('check')).stdout, /Using ReadMe.MARKDOWN \(1 Markdown file\)/);
+	assert.match((await run('sources')).stdout, /ReadMe.MARKDOWN \(1 Markdown file\)/);
+	assert.match((await run('setup', 'static', readme, '--dry-run')).stdout, /build ReadMe.MARKDOWN/);
+	const plan = JSON.parse((await run('import', '--json')).stdout);
+	assert.deepEqual(plan.config.content, { dir: readme });
+	assert.deepEqual(plan.migration.includedPages, [{ source: readme, route: '/' }]);
+	assert.doesNotMatch(JSON.stringify(plan), /NOT_SELECTED|other\.md/);
+	for (const competing of ['notes.md', 'README.md', 'notes.markdown', 'notes.mdx']) {
+		await write(competing, '# Other');
+		assert.throws(() => defaultDirectory(root), /mark-static dev ReadMe\.MARKDOWN/);
+		await fs.unlink(file(competing));
+	}
+	await write('docs/start.markdown', '# Start');
+	assert.equal(defaultDirectory(root), file('docs'));
+	assert.deepEqual(discoverInputs(root), [{ path: 'docs', pages: 1, mdx: 0, truncated: false }]);
+	await fs.unlink(file('docs/start.markdown'));
+	await fs.rmdir(file('docs'));
+	await fs.unlink(file(readme));
+	await fs.symlink(file('notes/other.md'), file('README.markdown'));
+	assert.throws(() => defaultDirectory(root), /Cannot identify/);
+});
+
+test('local import and production ZIP agree on public pages, data, search and assets', async (t) => {
+	const { file, run } = await fixture(t, {
+		'docs/index.markdown': '# Manual\n\n[Details](guide/topic.markdown#steps)',
+		'docs/guide/topic.markdown': '# Details\n\n## Steps\n\nPUBLIC_ARTICLE',
+		'docs/guide/README.md':
+			'---\nprivate: true\ntitle: OMIT_TITLE\nslug: omit-slug\n---\nOMIT_PRIVATE',
+		'docs/unlisted.md': '---\nhidden: true\nredirect_from: /omit-redirect\n---\nOMIT_HIDDEN',
+		'docs/early.markdown': '---\npublished: false\n---\nOMIT_EARLY\n\n![Logo](omit-image.png)',
+		'docs/omit-image.png': 'OMIT_IMAGE',
+		'docs/plans.md': '---\ndraft: true\n---\nOMIT_DRAFT',
+		'docs/note.draft.markdown': '# OMIT_FILENAME',
+		'docs/_drafts/a.md': '# OMIT_DIRECTORY'
+	});
+	const plan = JSON.parse((await run('import', '--json')).stdout);
+	assert.deepEqual(plan.migration.includedPages.map(({ source }) => source).sort(), [
+		'guide/topic.markdown',
+		'index.markdown'
+	]);
+	assert.deepEqual(plan.migration.omittedPages, [
+		{ source: '_drafts/a.md', reason: 'draft' },
+		{ source: 'early.markdown', reason: 'unpublished' },
+		{ source: 'guide/README.md', reason: 'private' },
+		{ source: 'note.draft.markdown', reason: 'draft' },
+		{ source: 'plans.md', reason: 'draft' },
+		{ source: 'unlisted.md', reason: 'hidden' }
+	]);
+	assert.doesNotMatch(JSON.stringify(plan), /OMIT_|omit-slug|omit-redirect/);
+	await run('publish', '--zip', 'site.zip');
+	const zip = unzipSync(await fs.readFile(file('site.zip')));
+	assert.match(strFromU8(zip['index.html']), /content\/guide\/topic#steps/);
+	assert.match(strFromU8(zip['content/guide/topic.html']), /PUBLIC_ARTICLE/);
+	assert.match(strFromU8(zip['content/guide/topic/__data.json']), /PUBLIC_ARTICLE/);
+	const search = Object.keys(zip).filter((name) => /search.*\.json$/.test(name));
+	assert.ok(search.some((name) => strFromU8(zip[name]).includes('PUBLIC_ARTICLE')));
+	for (const [name, bytes] of Object.entries(zip)) {
+		assert.doesNotMatch(name, /(?:unlisted|early|plans|draft|omit-)|\.m(?:d|arkdown)$/i);
+		assert.doesNotMatch(strFromU8(bytes), /OMIT_|omit-slug|omit-redirect|omit-image/, name);
+	}
 });
 
 test('discovery offers competing manuals, languages and framework scopes with bounded counts', async (t) => {

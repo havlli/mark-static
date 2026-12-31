@@ -1,5 +1,5 @@
 import { error } from '@sveltejs/kit';
-import html, { unresolved } from 'virtual:mark-static/pages';
+import html, { unresolved, importIssue } from 'virtual:mark-static/pages';
 import { issueCount, issueSummary, groupTargets } from '../preview.js';
 
 // Each article only needs its own targets and a short list of other affected pages.
@@ -12,6 +12,7 @@ function previewReport(route) {
 	const others = affected.filter((page) => page.route !== route);
 	return {
 		total,
+		importIssue,
 		source,
 		count: issueCount(entry),
 		hasContent,
@@ -27,7 +28,7 @@ function previewReport(route) {
 export function articleData(page) {
 	if (page && !html.has(page.route)) error(404, 'Not Found');
 	const data = page ? { page, content: html.get(page.route) } : {};
-	if (import.meta.env.MARK_STATIC_REVIEW || (import.meta.env.DEV && total))
+	if (import.meta.env.MARK_STATIC_REVIEW || (import.meta.env.DEV && (total || importIssue)))
 		data.preview = previewReport(page?.route);
 	return data;
 }

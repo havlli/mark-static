@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
+import { marked } from 'marked';
 import { compileDocs } from '../scripts/compile-docs.mjs';
 import { scaffold } from '../scripts/create-site.mjs';
 import { remoteImport } from '../scripts/remote-import.mjs';
@@ -86,7 +87,13 @@ async function fixture(t, routes = {}, resolve = async () => addresses) {
 test('homepage prepares a literal import and preview command without fetching a URL', async (t) => {
 	const { out, requests, report } = await fixture(t, { [site]: '<main><h1>Manual</h1></main>' });
 	assert.deepEqual(importCommand('   '), {});
-	for (const source of [repo, repo + '/tree/main/docs', site]) {
+	for (const source of [
+		repo,
+		repo + '/tree/main/docs',
+		repo + '/blob/main/README.md',
+		repo + '/blob/v1.1/books/start.markdown',
+		site
+	]) {
 		const { command, github } = importCommand('  ' + source + '  ');
 		assert.equal(
 			command,
@@ -101,7 +108,9 @@ test('homepage prepares a literal import and preview command without fetching a 
 		'https://localhost/',
 		'https://docs.lan/',
 		'https://user:password@docs.example.org/',
-		repo + '/blob/main/README.md',
+		repo + '/blob/main/README.md/',
+		repo + '/blob/main/docs/example.mdx',
+		repo + '/blob/main/docs/AGENTS.markdown',
 		repo + '/tree/main/CON',
 		repo + '/tree/main/.hidden',
 		repo + '/tree/v1..2/docs',
@@ -182,6 +191,68 @@ test('imports static articles, heading IDs, local images and relative links that
 	assert.equal(built.unresolved.size, 0);
 });
 
+test('preserves literal and highlighted code with tabs, spaces, empty lines and explicit breaks', async (t) => {
+	const { run, read, report } = await fixture(t, {
+		[site]: `<main><h1>Examples</h1>
+			<pre class="line-numbers"><code class="language-python">if ok:\r\n\tpass  \r\n\r    # done\n<span class="line-numbers-rows">1</span></code></pre>
+			<pre class="prism-code language-js"><code class="codeBlockLines_x">
+				<div class="token-line"><span class="codeLineNumber_x">1</span><span class="token keyword">const</span> n = 1;<br></div>
+				<div class="token-line"><br></div>
+				<div class="token-line"><span class="token plain">    console.log(n);</span><br></div>
+			</code></pre>
+			<pre data-language="js"><code><div class="ec-line"><div class="gutter">1</div><div class="code"><span>if (a &lt; b) {</span></div></div><div class="ec-line"><div class="code"><span>  </span><span>log(&#39;ready&#39;);</span></div></div><div class="ec-line"><div class="code">}</div></div></code></pre>
+			<pre class="shiki"><code><span class="line">first</span>\r\n\r\n<span class="line">  </span>\n<span class="line">second</span><span class="line"></span></code></pre>
+			<pre>first<br>\tsecond<br><br>third</pre>
+			<p>Inline <code>x  y</code>.</p>
+		</main>`
+	});
+	await run(site);
+	const home = await read('index.md');
+	const blocks = marked.lexer(home).filter((token) => token.type === 'code');
+	assert.deepEqual(
+		blocks.map(({ lang, text }) => [lang, text]),
+		[
+			['python', 'if ok:\n\tpass  \n\n    # done'],
+			['js', 'const n = 1;\n\n    console.log(n);'],
+			['js', "if (a < b) {\n  log('ready');\n}"],
+			['', 'first\n\n  \nsecond\n'],
+			['', 'first\n\tsecond\n\nthird']
+		]
+	);
+	assert.ok(home.includes('Inline ` x  y `.'));
+	const result = await report();
+	assert.deepEqual(result.code, { blocks: 5, reconstructed: 4, warnings: 0 });
+	assert.deepEqual(result.codeWarnings, []);
+	assert.equal(result.partial, false);
+});
+
+test('list markers do not add indentation to code samples', async (t) => {
+	const sample = 'if ready:\n    build()\nfinish()';
+	const item = '<li>Example<pre><code>' + sample + '</code></pre></li>';
+	const { run, read } = await fixture(t, {
+		[site]: '<main><h1>Examples</h1><ul>' + item + '</ul><ol>' + item + '</ol></main>'
+	});
+	await run(site);
+	const blocks = [];
+	marked.walkTokens(marked.lexer(await read('index.md')), (token) => {
+		if (token.type === 'code') blocks.push(token.text);
+	});
+	assert.deepEqual(blocks, [sample, sample]);
+});
+
+test('flags ambiguous code layouts with their page and block number without copying code to the report', async (t) => {
+	const { run, report } = await fixture(t, {
+		[site]: '<h1>Examples</h1><pre>first</pre><pre><code>prefix<div>source text</div></code></pre>'
+	});
+	await run(site);
+	const result = await report();
+	assert.equal(result.partial, true);
+	assert.deepEqual(result.code, { blocks: 2, reconstructed: 1, warnings: 1 });
+	assert.equal(result.codeWarnings[0].file, 'docs/index.md');
+	assert.equal(result.codeWarnings[0].block, 2);
+	assert.doesNotMatch(JSON.stringify(result), /source text/);
+});
+
 test('keeps failed and excess pages online, rejects cross-scope resources, and reports losses', async (t) => {
 	const { run, read, requests, output, report } = await fixture(t, {
 		[site]: `<main><h1>Home</h1>
@@ -205,6 +276,15 @@ test('keeps failed and excess pages online, rejects cross-scope resources, and r
 	assert.doesNotMatch(home, /secret|!\[|\.png/);
 	const result = await report();
 	assert.equal(result.images.length, 0);
+	assert.equal(result.partial, true);
+	assert.equal(result.dependencyCount, 4);
+	assert.deepEqual(
+		result.dependencies.map((item) => item.url),
+		[site + 'missing', site + 'next', site + 'last', 'https://docs.example.org/manuals/private']
+	);
+	assert.equal(result.dependencies[2].reason, 'Page limit');
+	assert.equal(result.dependencies[2].file, 'docs/index.md');
+	assert.match(output.join('\n'), /Partial import/);
 	assert.doesNotMatch(JSON.stringify(result), /secret/);
 	const reasons = result.skipped.map((item) => item.reason).join(' ');
 	assert.match(reasons, /HTTP 404/);
@@ -213,6 +293,20 @@ test('keeps failed and excess pages online, rejects cross-scope resources, and r
 	assert.match(reasons, /signature/);
 	assert.match(output.join('\n'), /mark-static-import.json/);
 	assert.match(output.join('\n'), /npx mark-static dev \.\/docs/);
+});
+
+test('caps original-site link details but counts every dependency on a partial copy', async (t) => {
+	const { run, report, requests } = await fixture(t, {
+		[site]: '<h1>Manual</h1>' + '<a href="other">More</a>'.repeat(501)
+	});
+	await run(site, '--max-pages', '1');
+	const result = await report();
+	assert.equal(requests.length, 1);
+	assert.equal(result.dependencyCount, 501);
+	assert.equal(result.dependencies.length, 500);
+	assert.equal(result.skippedCount, 501);
+	assert.equal(result.skipped.length, 500);
+	assert.equal(result.partial, true);
 });
 
 test('pins a GitHub tree to a commit and excludes executables, symlinks, instructions and traversal', async (t) => {
@@ -258,6 +352,155 @@ test('pins a GitHub tree to a commit and excludes executables, symlinks, instruc
 	assert.ok(result.skippedCount >= 8);
 });
 
+for (const file of ['README.md', 'guides/Start.markdown'])
+	test('a GitHub blob URL downloads only ' + file + ' from the resolved commit', async (t) => {
+		const name = path.posix.basename(file);
+		const folder = 'b'.repeat(40);
+		const markdown = '# Welcome\r\n\r\n[See also](other.md) ![Logo](logo.png)\r\n';
+		const parent = tree([
+			blob(name, markdown),
+			blob('logo.png', png),
+			...Array.from({ length: 300 }, (_, i) => blob('other' + i + '.md', '# Other'))
+		]);
+		const url = api + '/git/trees/';
+		const nested = name !== file;
+		const { run, out, read, requests, report } = await fixture(t, {
+			[api + '/commits/main']: commit,
+			[url + commit]: nested ? tree([{ type: 'tree', path: 'guides', sha: folder }]) : parent,
+			[url + folder]: parent,
+			[raw + file]: markdown
+		});
+		await run(repo + '/blob/main/' + file);
+		assert.deepEqual(
+			requests.map((request) => request.url),
+			[api + '/commits/main', url + commit, ...(nested ? [url + folder] : []), raw + file]
+		);
+		assert.deepEqual(await fs.readdir(path.join(out, 'docs')), [name]);
+		assert.equal(await read(name), markdown);
+		const result = await report();
+		assert.equal(result.scope, file);
+		assert.deepEqual(result.pages, [{ url: raw + file, file: 'docs/' + name }]);
+		assert.equal(result.partial, false);
+	});
+
+test('a missing, oversized, hidden or non-regular GitHub blob never falls back to another file', async (t) => {
+	const file = 'guide.md';
+	const source = repo + '/blob/main/' + file;
+	const url = api + '/git/trees/' + commit;
+	const routes = { [api + '/commits/main']: commit };
+	const { run, requests, out } = await fixture(t, routes);
+	for (const entry of [
+		blob('Guide.md', '# Wrong case'),
+		blob(file, '../secret', '120000'),
+		blob(file, '# Executable', '100755'),
+		{ ...blob(file, 'x'), size: 10 * 1024 * 1024 },
+		{ type: 'tree', path: file, sha: commit }
+	]) {
+		routes[url] = tree([entry, blob('README.md', '# Other')]);
+		await assert.rejects(run(source), /Requested GitHub file/);
+	}
+	assert.ok(requests.every(({ url }) => url.startsWith(api)));
+	for (const [markdown, expected] of [
+		['---\nprivate: true\n---\n# Excluded', /No public Markdown/],
+		['---\nhidden: "Excluded"\n---\n# Other', /invalid hidden/],
+		['---\nprivate: [Excluded\n---\n# Other', /Invalid frontmatter/],
+		['---js\nthrow new Error("Excluded")\n---\n# Other', /Invalid frontmatter/]
+	]) {
+		routes[url] = tree([blob(file, markdown)]);
+		routes[raw + file] = markdown;
+		await assert.rejects(run(source), (error) => {
+			assert.match(error.message, expected);
+			assert.doesNotMatch(error.message, /Excluded/);
+			return true;
+		});
+	}
+	await assert.rejects(fs.stat(out), { code: 'ENOENT' });
+});
+
+test('finds a monorepo manual and copies only visible Markdown, recording exclusions and unsupported sources', async (t) => {
+	const folder = 'packages/client/docs';
+	const files = {
+		'Home.markdown': '# Home',
+		'private.md': '---\nprivate: true\n---\n# Excluded',
+		'hidden.markdown': '---\nhidden: true\n---\n# Excluded',
+		'unpublished.md': '---\npublished: false\n---\n# Excluded',
+		'working.md': '---\ndraft: true\n---\n# Excluded'
+	};
+	const routes = { [api + '/commits/HEAD']: commit };
+	const entries = [blob('README.md', '# Other')];
+	for (const [file, body] of Object.entries(files)) {
+		entries.push(blob(folder + '/' + file, body));
+		routes[raw + folder + '/' + file] = body;
+	}
+	for (const file of ['SKILL.markdown', 'app.mdx', 'intro.rst', 'drafts/note.markdown'])
+		entries.push(blob(folder + '/' + file, 'Excluded'));
+	routes[api + '/git/trees/' + commit + '?recursive=1'] = tree(entries);
+	const { run, out, report, requests } = await fixture(t, routes);
+	await run(repo);
+	assert.equal(requests.length, 2 + Object.keys(files).length);
+	assert.deepEqual(await fs.readdir(path.join(out, 'docs')), ['Home.markdown']);
+	const result = await report();
+	assert.equal(result.scope, folder);
+	assert.equal(result.partial, true);
+	assert.equal(result.skippedCount, 8);
+	assert.deepEqual(
+		Object.fromEntries(result.skipped.map(({ source, reason }) => [source, reason])),
+		{
+			'private.md': 'private',
+			'hidden.markdown': 'hidden',
+			'unpublished.md': 'unpublished',
+			'working.md': 'draft',
+			'drafts/note.markdown': 'draft',
+			'SKILL.markdown': 'Instruction file',
+			'app.mdx': 'Unsupported format',
+			'intro.rst': 'Unsupported format'
+		}
+	);
+	assert.doesNotMatch(JSON.stringify(result), /Excluded/);
+});
+
+test('prefers an mdBook source over repository front pages and unrelated editions', async (t) => {
+	const { run, report, requests } = await fixture(t, {
+		[api + '/commits/HEAD']: commit,
+		[api + '/git/trees/' + commit + '?recursive=1']: tree([
+			blob('README.md', '# Project'),
+			blob('CODE_OF_CONDUCT.md', '# Rules'),
+			blob('src/SUMMARY.md', '# Contents'),
+			blob('src/README.md', '# Book'),
+			blob('editions/src/example.md', '# Other')
+		]),
+		[raw + 'src/SUMMARY.md']: '# Contents',
+		[raw + 'src/README.md']: '# Book'
+	});
+	await run(repo);
+	assert.equal((await report()).scope, 'src');
+	assert.equal(requests.length, 4);
+});
+
+test('offers paths, counts and examples for nested manuals before downloading any bodies', async (t) => {
+	const { run, requests } = await fixture(t, {
+		[api + '/commits/HEAD']: commit,
+		[api + '/git/trees/' + commit + '?recursive=1']: tree([
+			blob('docs/start.md', '# Other'),
+			blob('docs/framework/react/setup.markdown', '# Setup'),
+			blob('apps/web/docs/help.md', '# Help'),
+			blob('en/book.toml', '[book]'),
+			blob('en/src/intro.md', '# Intro')
+		])
+	});
+	await assert.rejects(run(repo), (error) => {
+		assert.match(error.message, /--path docs \(2 Markdown files, e.g. start.md/);
+		assert.match(
+			error.message,
+			/--path docs\/framework\/react \(1 Markdown file, e.g. setup.markdown/
+		);
+		assert.match(error.message, /--path apps\/web\/docs/);
+		assert.match(error.message, /--path en\/src/);
+		return true;
+	});
+	assert.equal(requests.length, 2);
+});
+
 for (const [source, flags, ref] of [
 	[repo + '/tree/main/packages/docs', [], 'main'],
 	[repo, ['--ref', 'feature/manual', '--path', 'packages/docs'], 'feature%2Fmanual']
@@ -299,6 +542,16 @@ test('rejects unsafe URLs, conflicting flags and existing destinations before lo
 		[repo, '--ref', 'a/../../main'],
 		[repo, '--path', 'C:\\temp'],
 		[repo + '/tree/main/docs', '--ref', 'main'],
+		[repo + '/blob/main/README.md', '--ref', 'v2'],
+		[repo + '/blob/main/README.md', '--path', '.'],
+		[repo + '/blob/main/README.md', '--max-pages', '1'],
+		[repo + '/blob/main/../README.md'],
+		[repo + '/blob/main/node_modules/other.md'],
+		[repo + '/blob/main/%2e%2e/README.md'],
+		[repo + '/blob/main/docs/AGENTS.override.md'],
+		[repo + '/blob/main/docs/NUL.markdown'],
+		[repo + '/blob/main'],
+		[repo + '/blob/main/test.mdx'],
 		[repo, '--max-pages', '2'],
 		[site, '--ref', 'main'],
 		[site, '--max-pages', '101'],
@@ -411,7 +664,10 @@ test('rejects ambiguous, truncated, oversized or colliding GitHub trees before w
 			/Multiple documentation folders/
 		],
 		[{ body: JSON.stringify({ tree: [], truncated: true }) }, /Incomplete GitHub tree/],
-		[tree(Array.from({ length: 251 }, (_, i) => blob('docs/g' + i + '.md', 'x'))), /250 files/],
+		[
+			tree(Array.from({ length: 251 }, (_, i) => blob('docs/g' + i + '.md', 'x'))),
+			/250 files.*npx mark-static dev \.\/docs/
+		],
 		[tree([blob('docs/file.md', '# File'), blob('docs/FILE.md', '# File')]), /duplicate output/],
 		[
 			tree([blob('docs/file.md', '# File'), blob('docs/FILE.md/index.md', '# Sub')]),
@@ -470,6 +726,10 @@ test('keeps only static SVG geometry and preserves original paths and missing he
 	assert.match(image, /<rect width="7"/);
 	assert.doesNotMatch(image, /onload|bad|script|elsewhere/);
 	assert.match((await report()).skipped[0].reason, /Heading unavailable/);
+	const result = await report();
+	assert.equal(result.dependencyCount, 1);
+	assert.equal(result.dependencies[0].url, site + 'Old_Name/#dynamic');
+	assert.match(result.dependencies[0].reason, /Heading unavailable/);
 	const built = await compileDocs({ rootDir: out, contentDir: 'docs', includeDrafts: false });
 	assert.deepEqual([...built.errors, ...built.warnings], []);
 });

@@ -5,8 +5,16 @@ import { runInNewContext } from 'node:vm';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { compile } from 'svelte/compiler';
 import { droppedFiles, included, selectedFiles } from '../src/website/try-input.js';
-import { initialFolder, readFiles, siteZip } from '../src/website/try-files.js';
-import { buildSite } from '../src/website/try-site.js';
+import {
+	initialScope,
+	inspectFiles,
+	readFiles,
+	siteZip,
+	snapshotFiles
+} from '../src/website/try-files.js';
+import { githubFiles } from '../src/website/try-github.js';
+import { remember, changes, destinations } from '../src/website/try-publish.js';
+import { buildSite, legacyLinks, pageId } from '../src/website/try-site.js';
 
 const website = (name) =>
 	readFileSync(new globalThis.URL('../src/website/' + name, import.meta.url), 'utf8');
@@ -81,6 +89,33 @@ test('rejects unsafe paths, drafts, dependencies, invalid UTF-8, and malformed o
 	assert.deepEqual(collection.docs, [{ path: 'README.MD', title: 'Public', text: '# Summary' }]);
 	assert.equal(collection.skipped, 7);
 	await assert.rejects(readFiles([input('empty.md', '  ')]), /No readable/);
+	for (const file of [
+		input('drafts/article.md', 'Draft'),
+		archive({ '_drafts/note.markdown': 'Draft' }),
+		input('invalid.md', '---json\nprivate: false\n---\nInvalid JSON'),
+		input('duplicate.md', '---json\n{"private":true,"private":false}\n---\nAmbiguous')
+	])
+		await assert.rejects(readFiles([file]), /No readable/);
+});
+
+test('literal include variants do not expose entire .markdown excerpts as pages', async () => {
+	const examples = [
+		'{{< include "HUGO.markdown" >}}',
+		':::{literalinclude} myst.markdown',
+		'{{#rustdoc_include rust.markdown:2:4}}',
+		'{{#playground play.markdown}}',
+		';--8<-- "pymdown.markdown"',
+		'--8<--\n; other.markdown\n--8<--'
+	];
+	const collection = await readFiles([
+		input('index.md', examples.join('\n\n')),
+		...['hugo', 'myst', 'rust', 'play', 'pymdown', 'other'].map((file) =>
+			input(file + '.markdown', 'DO_NOT_PUBLISH')
+		)
+	]);
+	assert.equal(collection.skipped, 6);
+	assert.deepEqual([...collection.sources.keys()], ['index.md']);
+	assert.doesNotMatch((await buildSite(collection, '', css, script)).html, /DO_NOT_PUBLISH/);
 });
 
 test('limits extraction, count, duplicate paths and size before reading files', async () => {
@@ -94,7 +129,7 @@ test('limits extraction, count, duplicate paths and size before reading files', 
 		readFiles(Array.from({ length: 201 }, (_, i) => input(i + '.md', 'x'))),
 		/200 Markdown/
 	);
-	assert.throws(() => selectedFiles({ length: 3001 }), /3,000/);
+	assert.throws(() => selectedFiles({ length: 30001 }), /30,000/);
 });
 
 test('ZIP gives priority to index, resolves folder and heading links, and exports only the selected scope', async () => {
@@ -114,9 +149,16 @@ test('ZIP gives priority to index, resolves folder and heading links, and export
 	]);
 	assert.equal(collection.label, 'project.zip');
 	assert.deepEqual(collection.folders, ['docs/', 'docs/start/', 'other/']);
-	assert.equal(initialFolder(collection.folders), 'docs/');
-	assert.equal(initialFolder(['api/', 'reference/']), '');
-	assert.equal(initialFolder(['src/Docs/']), 'src/Docs/');
+	assert.equal(
+		initialScope(
+			await inspectFiles([input('a/docs/index.md', '# Docs'), input('a/other.md', '# Other')])
+		).folder,
+		'docs/'
+	);
+	assert.equal(
+		initialScope(await inspectFiles([input('a/src/Docs/index.md', '# Docs')])).folder,
+		'src/Docs/'
+	);
 	const full = await buildSite(collection, '', css, script);
 	assert.equal(full.pages, 4);
 	assert.equal(full.unavailable, 0);
@@ -125,9 +167,9 @@ test('ZIP gives priority to index, resolves folder and heading links, and export
 	assert.equal(result.pages, 2);
 	assert.equal(result.unavailable, 2);
 	assert.match(result.html, /<title>Guide<\/title>/);
-	assert.match(result.html, /href="#page-2-easy-setup">Install/);
-	assert.match(result.html, /id="page-2-easy-setup-1"/);
-	assert.match(result.html, /href="#page-1">Home/);
+	assert.match(result.html, /href="#page-start~2Ffirst~20page.md-easy-setup">Install/);
+	assert.match(result.html, /id="page-start~2Ffirst~20page.md-easy-setup-1"/);
+	assert.match(result.html, /href="#page-index.md">Home/);
 	assert.doesNotMatch(
 		result.html,
 		/Root only|Other section|DRAFT TEXT|HIDDEN TEXT|SECRET TEXT|IRRELEVANT TEXT/
@@ -207,17 +249,54 @@ test('checks forward and same-page fragments, preserving explicit IDs, duplicate
 		{ source: 'index.md', kind: 'Heading missing', target: '#wrong' },
 		{ source: 'index.md', kind: 'Heading missing', target: '#start#extra' }
 	]);
-	assert.match(html, /class="missing"[^>]+href="#page-2">Missing/);
-	assert.match(html, /class="missing"[^>]+href="#page-1">Here/);
-	assert.match(html, /href="#page-1-start">Raw/);
-	assert.match(html, /href="#page-2-caf%C3%A9">Unicode/);
-	assert.match(html, /href="#page-2-old-name">HTML/);
-	assert.match(html, /id="page-2-setup" tabindex="-1"><strong>Custom<\/strong><\/h2>/);
+	assert.match(html, /class="missing"[^>]+href="#page-guide.md">Missing/);
+	assert.match(html, /class="missing"[^>]+href="#page-index.md">Here/);
+	assert.match(html, /href="#page-index.md-start">Raw/);
+	assert.match(html, /href="#page-guide.md-caf%C3%A9">Unicode/);
+	assert.match(html, /href="#page-guide.md-old-name">HTML/);
+	assert.match(html, /id="page-guide.md-setup" tabindex="-1"><strong>Custom<\/strong><\/h2>/);
 	for (const slug of ['setup', 'setup-1', 'setup-2']) {
-		assert.ok(html.includes('href="#page-2-' + slug + '"'));
-		assert.equal(html.split('id="page-2-' + slug + '"').length, 2);
+		assert.ok(html.includes('href="#page-guide.md-' + slug + '"'));
+		assert.equal(html.split('id="page-guide.md-' + slug + '"').length, 2);
 	}
 	assert.doesNotMatch(html, /data-fragment|#gone|#wrong|\{#setup\}|bad\(\)/);
+});
+
+test('preserves explicit HTML bookmarks and scoped repository links without copying untrusted attributes', async () => {
+	const docs = [
+		input(
+			'docs/index.md',
+			'# Home\n\n[API](/docs/api.md#@scope/pkg) [Old](api.html#before) ![Logo](/docs/logo.svg)'
+		),
+		input(
+			'docs/api.md',
+			'<a name="before" onclick="evil()"></a>\n\n<a id="@scope/pkg"></a>\n\n# API\n\n<a id="@scope/pkg"></a>'
+		),
+		input('docs/logo.svg', '<svg><path d="M1 1L2 2Z"/></svg>')
+	];
+	for (const [files, folder] of [
+		[docs, ''],
+		[
+			[
+				input('repo/intro.md', 'Outside'),
+				...docs.map(({ path, file }) => ({ path: 'repo/' + path, file }))
+			],
+			'docs/'
+		]
+	]) {
+		const collection = await readFiles(files, folder);
+		const { html, unavailable, images } = await buildSite(collection, folder, css, script);
+		assert.equal(unavailable, 0);
+		assert.equal(images, 1);
+		assert.match(html, /href="#page-api\.md-%40scope%2Fpkg"/);
+		assert.match(html, /href="#page-api\.md-before"/);
+		assert.equal(html.split('id="page-api.md-@scope/pkg"').length, 2);
+		assert.doesNotMatch(html, /evil| onclick=|Outside/);
+	}
+	const collection = await readFiles([...docs, input('docs/docs/api.md', '# Duplicate')]);
+	const result = await buildSite(collection, '', css, script, ['docs/api.md']);
+	assert.equal(result.unavailable, 1);
+	assert.equal(result.issues[0].target, '/docs/api.md#@scope/pkg');
 });
 
 test('keeps a bounded local issue list without URL credentials, inline data or query strings', async () => {
@@ -255,7 +334,8 @@ test('standalone reader searches body text, opens the result, and waits for exte
 	const opened = [];
 	const window = element({ location: { hash: '' }, open: (url) => opened.push(url) });
 	const articles = ['Alpine guide', 'Waterproof jacket'].map((textContent, i) => ({
-		id: 'page-' + (i + 1),
+		id: pageId(i ? 'gear.md' : 'home.md'),
+		dataset: { legacy: 'page-' + (i + 1) },
 		textContent,
 		querySelectorAll: () => [],
 		getAttribute: () => textContent,
@@ -292,12 +372,18 @@ test('standalone reader searches body text, opens the result, and waits for exte
 		[true, false]
 	);
 	input.keydown({ key: 'Enter' });
-	assert.equal(window.location.hash, '#page-2');
+	assert.equal(window.location.hash, '#page-gear.md');
 	assert.equal(input.value, '');
 	assert.deepEqual(
 		articles.map((article) => article.hidden),
 		[true, false]
 	);
+	window.location.hash = '#page-1';
+	window.hashchange();
+	assert.equal(document.title, 'Alpine guide');
+	window.location.hash = '#page-2-jackets';
+	window.hashchange();
+	assert.equal(document.title, 'Waterproof jacket');
 	const url = 'https://example.org/';
 	document.click({
 		target: {
@@ -374,9 +460,216 @@ test('includes referenced local images once, strips active SVG and omits unused 
 });
 
 test('compiles for prerendering and the client without warnings', () => {
-	const filename = 'TryFiles.svelte';
-	for (const generate of ['server', 'client']) {
-		const { warnings } = compile(website(filename), { filename, generate });
-		assert.deepEqual(warnings, []);
+	for (const filename of ['TryFiles.svelte', 'PublishReader.svelte'])
+		for (const generate of ['server', 'client']) {
+			const { warnings } = compile(website(filename), { filename, generate });
+			assert.deepEqual(warnings, []);
+		}
+});
+
+test('stable reader URLs keep original headings after insertion and can recover numbered bookmarks', async () => {
+	const start = [
+		input('index.md', '# Guide\n\n[Install](install.html#quick-start)'),
+		input('install.md', '# Install\n\n## Quick start')
+	];
+	const prior = await legacyLinks(
+		input(
+			'old.html',
+			'<nav aria-label="Pages"><a href="#page-2">Install<small>install.md</small></a><a href="#page-3">Missing<small>deleted.md</small></a></nav><script>NEVER_COPY</script>'
+		).file
+	);
+	for (const files of [
+		start,
+		[...start, input('api.md', '# API'), input('install.md-copy.md', '# Copy')]
+	]) {
+		const site = await buildSite(await readFiles(files), '', css, script, [], prior);
+		assert.equal(site.unavailable, 0);
+		assert.deepEqual(site.legacy, { matched: 1, total: 2 });
+		assert.match(site.html, /href="#page-install\.md-quick-start"/);
+		assert.match(site.html, /id="page-install\.md" data-legacy="page-2"/);
+		assert.doesNotMatch(site.html, /NEVER_COPY|deleted\.md/);
 	}
+	const values = ['x.md', 'x.md-foo.md', 'a/b.md', 'a~2Fb.md', 'a b.md', 'a%20b.md', 'é/été.md'];
+	assert.equal(new Set(values.map(pageId)).size, values.length);
+	assert(!pageId(values[1]).startsWith(pageId(values[0]) + '-'));
+	await assert.rejects(
+		legacyLinks(
+			input('old.html', '<nav aria-label="Pages"><a href="#page-bad">Bad</a></nav>').file
+		),
+		/numbered links/
+	);
+});
+
+test('preview, archive and saved project use the reviewed pages and referenced assets only', async () => {
+	const collection = await readFiles([
+		input('index.md', '# Main\n\n![A](image.svg)\n\n{{#include excerpt.markdown:1}}'),
+		input('public.markdown', '# Second'),
+		input('private.md', '\n---\nprivate: true\n---\n# PRIVATE_BODY'),
+		input('unknown.md', '---\nprivate: "false"\n---\n# PRIVATE_BODY'),
+		input('unfinished.md', '---json\n{"private":true}\n# PRIVATE_BODY'),
+		input('ignored.mdx', '# PRIVATE_BODY'),
+		input('ignored.rst', 'PRIVATE_BODY'),
+		input('excerpt.markdown', '# One\nPRIVATE_BODY'),
+		input('hidden.md', '---\nhidden: true\n---\nPRIVATE_BODY'),
+		input('manual.md', '# PRIVATE_BODY'),
+		input('old.md', '---\npublished: false\n---\nPRIVATE_BODY'),
+		input('image.svg', '<svg><path d="M1 1L2 2Z"/></svg>'),
+		input('extra.svg', '<svg><text>PRIVATE_BODY</text></svg>')
+	]);
+	assert.equal(collection.omitted.length, 8);
+	assert.deepEqual(
+		collection.omitted.map((x) => x.reason).sort(),
+		[
+			'private',
+			'invalid private',
+			'Unfinished visibility settings',
+			'Unsupported format',
+			'Unsupported format',
+			'hidden',
+			'unpublished',
+			'Included excerpt · review with the CLI'
+		].sort()
+	);
+	const site = await buildSite(collection, '', css, script, ['manual.md']);
+	assert.deepEqual(site.included, ['index.md', 'public.markdown']);
+	assert.doesNotMatch(strFromU8(unzipSync(siteZip(site.html))['index.html']), /PRIVATE_BODY/);
+	const snapshot = await snapshotFiles(collection, { ...site, folder: '' });
+	assert.deepEqual(
+		snapshot.map((x) => x.path),
+		['project/index.md', 'project/public.markdown', 'project/image.svg']
+	);
+	const restored = await buildSite(await readFiles(snapshot), '', css, script);
+	assert.deepEqual(restored.included, site.included);
+	assert.equal(restored.images, 1);
+	assert.doesNotMatch(restored.html, /PRIVATE_BODY/);
+});
+
+test('chooses a manual from names before opening large sibling collections', async () => {
+	const bad = {
+		size: 99999999,
+		arrayBuffer() {
+			assert.fail('read unselected body');
+		}
+	};
+	const inventory = await inspectFiles([
+		input('root/src/SUMMARY.md', '# Guide'),
+		input('root/src/README.md', '# Book'),
+		...Array.from({ length: 3001 }, (_, i) => ({ path: 'root/other/' + i + '.md', file: bad }))
+	]);
+	assert.deepEqual(initialScope(inventory), { folder: 'src/' });
+	assert.equal((await readFiles(inventory, 'src/')).docs.length, 2);
+	const projects = await inspectFiles([
+		archive({
+			'repo/docs/framework/vue/index.md': '# Vue',
+			'repo/docs/framework/react/index.md': '# React',
+			'repo/docs/index.md': '# Home'
+		})
+	]);
+	assert.deepEqual(
+		initialScope(projects).choices.map((x) => x.path),
+		['docs', 'docs/framework/react', 'docs/framework/vue']
+	);
+	const direct = await inspectFiles([
+		input('docs/intro.md', 'Hi'),
+		input('docs/guide/start.md', 'Start'),
+		input('docs/more.md', 'More')
+	]);
+	assert.deepEqual(initialScope(direct), { folder: '' });
+	const limited = await inspectFiles([
+		input('repo/README.md', '# README'),
+		input('repo/internal/notes.md', 'Notes')
+	]);
+	assert.deepEqual(initialScope(limited).excluded, ['internal/notes.md']);
+	const mixed = await inspectFiles([
+		input('repo/index.md', '# Repository'),
+		input('repo/docs/intro.md', '# Introduction'),
+		input('repo/internal/notes.md', 'Notes')
+	]);
+	assert.deepEqual(initialScope(mixed), { folder: 'docs/' });
+});
+
+test('GitHub preview reads one requested file at a pinned commit, only after validation', async () => {
+	const sha = 'a'.repeat(40);
+	const calls = [];
+	const source = '# First';
+	const request = async (url, options) => {
+		calls.push(url);
+		assert.equal(options.credentials, 'omit');
+		assert.equal(options.redirect, 'error');
+		if (url.endsWith('/commits/main')) return new globalThis.Response(sha);
+		if (url.endsWith('/git/trees/' + sha))
+			return globalThis.Response.json({
+				tree: ['README.md', 'another.md'].map((path) => ({
+					path,
+					type: 'blob',
+					mode: '100644',
+					size: source.length
+				}))
+			});
+		assert.equal(url, 'https://raw.githubusercontent.com/user/repo/' + sha + '/README.md');
+		return new globalThis.Response(source);
+	};
+	for (const url of [
+		'https://other.example/a/b',
+		'https://github.com/x/y/blob/main/.env',
+		'https://github.com/x/y/blob/main/drafts/guide.md',
+		'https://github.com/x/y/tree/main/docs/_drafts',
+		'https://github.com/user/repo?token=secret'
+	])
+		await assert.rejects(githubFiles(url, request));
+	assert.equal(calls.length, 0);
+	const remote = await githubFiles('https://github.com/user/repo/blob/main/README.md', request);
+	assert.equal(calls.length, 2);
+	assert.deepEqual((await readFiles(remote.files)).docs, [{ text: source, path: 'README.md' }]);
+	assert.equal(calls.length, 3);
+});
+
+test('saving or rebuilding reuses the exact image reviewed even for a remote source', async () => {
+	let reads = 0;
+	const svg = new globalThis.Blob(['<svg><path d="M1 1L2 2Z"/></svg>']);
+	const collection = await readFiles([
+		input('index.md', '# Home\n\n![Example](logo.svg)'),
+		{
+			path: 'logo.svg',
+			file: {
+				size: svg.size,
+				arrayBuffer() {
+					reads++;
+					return svg.arrayBuffer();
+				}
+			}
+		}
+	]);
+	const result = await buildSite(collection, '', css, script);
+	await buildSite(collection, '', css, script);
+	const files = await snapshotFiles(collection, { ...result, folder: '' });
+	assert.equal(reads, 1);
+	assert.equal(await files[1].file.text(), await svg.text());
+});
+
+test('publisher keeps only verified destinations and shows selection changes', (t) => {
+	let stored = null;
+	const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+	Object.defineProperty(globalThis, 'localStorage', {
+		configurable: true,
+		value: { getItem: () => stored, setItem: (key, value) => (stored = value) }
+	});
+	t.after(() => {
+		if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+		else delete globalThis.localStorage;
+	});
+	const site = '76543210-0001-4abc-9999-000000000001';
+	const pages = ['home.md', 'intro.md'];
+	const url = 'https://published.netlify.app/';
+	remember(site, { pages, url, token: 'NEVER_STORE' });
+	assert.deepEqual(destinations(), [{ site, pages, url }]);
+	assert.doesNotMatch(stored, /NEVER_STORE/);
+	assert.deepEqual(changes(pages, ['home.md', 'api.md']), {
+		added: ['api.md'],
+		removed: ['intro.md']
+	});
+	remember(site);
+	assert.deepEqual(destinations(), []);
+	stored = JSON.stringify([{ site, pages, url: 'https://unrelated.example' }]);
+	assert.deepEqual(destinations(), []);
 });

@@ -54,6 +54,13 @@ function parseYaml(header) {
 
 const engines = {
 	yaml: parseYaml,
+	json(header) {
+		const data = JSON.parse(header);
+		// JSON.parse silently accepts duplicate keys, including visibility
+		// flags. Check for duplicates with the same parser as YAML headers.
+		matter.engines.yaml.parse(header);
+		return data;
+	},
 	javascript() {
 		throw new Error('JavaScript frontmatter is not supported. Use YAML or JSON.');
 	}
@@ -61,16 +68,26 @@ const engines = {
 
 export function parseMarkdown(markdown, source) {
 	// Treat documentation as data, including when previewing another repository.
-	// A leading horizontal rule without a closing delimiter is ordinary Markdown.
-	if (!/^\uFEFF?---/.test(markdown) || !/\n---[ \t]*\r?(?:\n|$)/.test(markdown)) {
-		return { content: markdown, data: {} };
-	}
+	const start = markdown.trimStart();
+	if (!start.startsWith('---')) return { content: markdown, data: {} };
 	let parsed;
 	try {
-		parsed = matter(markdown, { engines });
+		const end = /\n(---|\.\.\.)[ \t]*\r?(?:\n|$)/.exec(start);
+		if (!end || start.startsWith('----')) {
+			// A leading horizontal rule can be ordinary Markdown. Don't turn
+			// unfinished visibility metadata into a public article, though.
+			if (/(?:^|[{,\n])\s*["']?(?:draft|hidden|private|published)["']?\s*:/i.test(markdown))
+				throw new Error('Missing closing delimiter for visibility metadata.');
+			return { content: markdown, data: {} };
+		}
+		parsed = matter(start, { engines, delimiters: ['---', end[1]] });
+		if (!parsed.data || typeof parsed.data !== 'object' || Array.isArray(parsed.data))
+			throw new Error('Expected a mapping of metadata fields.');
 	} catch (error) {
 		if (!source) throw error;
-		throw new Error(source + ': invalid frontmatter. ' + error.message, { cause: error });
+		// Parser excerpts can contain unpublished text.
+		const reason = error.reason ?? (error instanceof SyntaxError ? 'Invalid JSON.' : error.message);
+		throw new Error(source + ': invalid frontmatter. ' + reason, { cause: error });
 	}
 	const { content, data } = parsed;
 	if (content.trim()) return { content, data };

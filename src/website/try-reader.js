@@ -21,8 +21,15 @@ function filter() {
 }
 
 function showPage(focus) {
-	const hash = window.location.hash.slice(1);
+	let hash = window.location.hash.slice(1);
+	const prior = hash.match(/^page-[0-9]+(?=-|$)/)?.[0];
+	if (prior) {
+		const match = articles.find((article) => article.dataset?.legacy === prior);
+		if (match) hash = match.id + hash.slice(prior.length);
+	}
 	const i = articles.findIndex(({ id }) => hash === id || hash.startsWith(id + '-'));
+	const notice = document.querySelector('#missing-bookmark');
+	if (notice) notice.hidden = !hash || i >= 0;
 	const current = Math.max(i, 0);
 	const page = articles[current];
 	if (search.value) {

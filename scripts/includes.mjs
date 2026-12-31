@@ -5,6 +5,7 @@ import { blocks } from '../src/lib/markdown/blocks.js';
 import { apiMarkup } from '../src/lib/markdown/api-links.js';
 import { parseMarkdown } from '../src/lib/markdown/metadata.js';
 import { hasApiContent } from '../src/lib/markdown/render-content.js';
+import { visibilityReason } from '../src/lib/visibility.js';
 import { pythonResolver } from './python-api.mjs';
 import {
 	fencedApiReferences,
@@ -17,6 +18,8 @@ import {
 	isLicense,
 	isPublicPath,
 	literalEntries,
+	markdownExtension as markdown,
+	markdownExtensions,
 	projectDocument,
 	publicEntry,
 	resolveDirectory
@@ -33,7 +36,6 @@ const codeFile =
 	/\.(?:[cm]?[jt]sx?|py|rs|go|java|kt|c|cc|cpp|h|hpp|cs|rb|php|swift|sh|bash|sql|css|html?|svelte|vue|toml|json|ya?ml|xml|txt)$/i;
 const exampleFile =
 	/\.(?:output|out|tcss|hh|cxx|cmake|build|bazel|manifest|lua|ini|scala|dart|gradle|bat|ps1|properties|graphql|proto|csv)$|(?:^|\/)(?:Makefile|Dockerfile|BUILD|buildfile|manifest|testscript)$/i;
-const markdown = /\.(?:md|markdown)$/i;
 const term = /^\{\{%\s*glossary-term\s+(?:"([\w -]+)"|([\w-]+))\s*%\}\}(?=\s|$)/;
 const includeStart =
 	/\{\{(?:#(?:include|playground|rustdoc_include)|[<%]\s*(?:include|glossary-term))\s|\{\*\s|@\[code\]\(@snippets\/|\{(?:literal)?include\}/;
@@ -218,7 +220,7 @@ export function fileIncludes(context, source, body) {
 		// Track both locations so creating, moving or removing a definition
 		// invalidates the including page, even if it was previously ambiguous.
 		const candidates = ['glossary', 'quick-reference/glossary']
-			.map((dir) => path.posix.join(edition, dir, slug + '.md'))
+			.flatMap((dir) => markdownExtensions.map((ext) => path.posix.join(edition, dir, slug + ext)))
 			.filter((file) => {
 				if (!files.has(file)) files.set(file, { absolute: path.join(contentRoot, file) });
 				return publicEntry(contentRoot, file)?.isFile();
@@ -229,7 +231,7 @@ export function fileIncludes(context, source, body) {
 				: !candidates.length
 					? 'missing glossary term'
 					: undefined;
-		return { file: candidates[0] ?? slug, root: true, raw: match[0], problem };
+		return { file: candidates[0] ?? slug, root: true, raw: match[0], problem, glossary: true };
 	}
 	function extension(onUnavailable, onReference, api, onFencedApi) {
 		if (onUnavailable) snippetRequests.length = 0;
@@ -366,7 +368,10 @@ export function fileIncludes(context, source, body) {
 			if (!isPublicPath(relative) || (!example && (prefix || (!markdown.test(relative) && !svg))))
 				return unavailable('unsupported include path');
 			const absolute = path.join(dir, relative);
-			files.set(identity, { absolute, prefix, relative, repositoryFile });
+			// A case mismatch can resolve on the author's disk but fail on
+			// the build host. Neither may publish an entire excerpt source.
+			const snippet = !repositoryFile && !spec.glossary && /\.markdown$/i.test(name);
+			files.set(identity, { absolute, prefix, relative, repositoryFile, snippet });
 			if (spec.myst) {
 				if (!mystRoots.has(dir)) mystRoots.set(dir, literalEntries(dir));
 				if (!mystRoots.get(dir).entry(relative)?.isFile())
@@ -401,7 +406,15 @@ export function fileIncludes(context, source, body) {
 			let { text } = input;
 			if (markdown.test(name)) {
 				const parsed = parseMarkdown(text, name);
-				if (parsed.data.draft && !includeDrafts) return unavailable('cannot include a draft');
+				const reason = visibilityReason(parsed.data, name);
+				if (reason && !(reason === 'draft' && includeDrafts)) {
+					files.get(identity).snippet = false;
+					return unavailable(
+						reason === 'draft'
+							? 'cannot include a draft'
+							: 'cannot include excluded Markdown (' + reason + ')'
+					);
+				}
 				text = parsed.content;
 			}
 			text = spec.myst

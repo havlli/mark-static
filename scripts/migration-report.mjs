@@ -1,40 +1,22 @@
 import { lstatSync, readFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { URL } from 'node:url';
 import { Parser } from 'htmlparser2';
+import {
+	compareMigration,
+	readImportReport,
+	importWarning
+} from '../src/lib/server/import-report.js';
 import { sourceOf } from './compile-docs.mjs';
 import { filenameKey, isPublicPath } from './content-paths.mjs';
 import { relativeDir } from './detect-import.mjs';
 import { count, line } from './guide-links.mjs';
-import { isRedirectPath, planRedirects } from './redirects.mjs';
+import { isRedirectPath, planRedirects, redirectHtml } from './redirects.mjs';
+
+export { omittedPages } from '../src/lib/server/import-report.js';
 
 const MiB = 1024 * 1024;
-
-// Reuse the compiler's directory listings. Never open a draft, a symlink or
-// a skipped MDX file just to explain its absence from the public manifest.
-export function omittedPages(content, cache, pages) {
-	const omitted = [];
-	for (const [dir, entries] of cache.directories) {
-		for (const entry of entries) {
-			if (
-				entry.isDirectory() ||
-				entry.name.startsWith('.') ||
-				!/\.(?:mdx?|markdown|mdown|mkd|rst)$/i.test(entry.name)
-			)
-				continue;
-			const file = path.join(dir, entry.name);
-			const source = relativeDir(content, file);
-			if (pages.has(source)) continue;
-			let reason = 'unsupported extension';
-			if (entry.isSymbolicLink()) reason = 'symlink';
-			else if (!entry.isFile()) continue;
-			else if (cache.documents.get(file)?.frontmatter.draft) reason = 'draft';
-			else if (/\.mdx$/i.test(source)) reason = 'MDX disabled';
-			omitted.push({ source, reason });
-		}
-	}
-	return omitted.sort((a, b) => (a.source < b.source ? -1 : a.source > b.source ? 1 : 0));
-}
 
 // Match the selected tree to its nearest site. docs_dir is a comparison
 // only, never a request to read another directory. Leave YAML tags inert.
@@ -204,13 +186,19 @@ function checkedMappings(claims, compiled, staticRoot, conflicts) {
 	const mappings = [];
 	const context = { sources, routes: new Map(), staticRoot };
 	for (const [key, claim] of claims) {
-		const { from, source, evidence } = claim;
+		const { from, source, evidence, fragments } = claim;
 		const reject = (reason) => conflicts.push({ from, reason, sources: [...claim.sources] });
 		if (!source) {
 			reject('Multiple or unpublished destinations.');
 			continue;
 		}
-		const mapping = { from, source, to: sources.get(source).route, evidence: [...evidence] };
+		const mapping = {
+			from,
+			source,
+			to: sources.get(source).route,
+			evidence: [...evidence],
+			...(fragments.size && { fragments: [...fragments] })
+		};
 		if (live.has(key)) {
 			if (live.get(key) !== source) reject('Conflicts with a published page.');
 			else mappings.push({ ...mapping, status: 'published' });
@@ -257,18 +245,25 @@ export async function planMigration(options, compiled, legacy, sitemap = []) {
 	const site = await mkdocs(options, conflicts);
 	const claims = new Map();
 	const lookup = new Map();
-	function claim(from, source, evidence) {
+	function claim(from, source, evidence, fragment) {
 		if (!safePath(from) || source?.includes('#')) {
 			unmapped.push({ source, reason: 'Unsupported historical URL.' });
 			return;
 		}
 		const key = clean(from);
 		if (!claims.has(key))
-			claims.set(key, { from, source, sources: new Set(), evidence: new Set() });
+			claims.set(key, {
+				from,
+				source,
+				sources: new Set(),
+				evidence: new Set(),
+				fragments: new Set()
+			});
 		const current = claims.get(key);
 		if (source) current.sources.add(source);
 		if (current.source !== source) current.source = null;
 		current.evidence.add(evidence);
+		if (fragment) current.fragments.add(fragment);
 	}
 	const includedPages = compiled.manifest.pages.map((page) => ({
 		source: sourceOf(page),
@@ -279,7 +274,8 @@ export async function planMigration(options, compiled, legacy, sitemap = []) {
 		const from = oldPath(name, true);
 		add(lookup, clean(from), source);
 		add(lookup, clean(route), source);
-		if (site && /\.md$/i.test(source)) claim(oldPath(name, site.directories), source, 'MkDocs');
+		if (site && /\.(?:md|markdown)$/i.test(source))
+			claim(oldPath(name, site.directories), source, 'MkDocs');
 		const { permalink } = compiled.pages.get(source);
 		if (!compiled.manifest.singleFile && typeof permalink === 'string' && permalink.startsWith('/'))
 			claim(permalink, source, 'permalink');
@@ -309,9 +305,9 @@ export async function planMigration(options, compiled, legacy, sitemap = []) {
 			unmapped.push({ from, reason: 'No matching published page.' });
 			continue;
 		}
-		if (fragment && source && !compiled.pages.get(source).anchors.has(fragment))
-			unmapped.push({ from: from + '#' + fragment, reason: 'Missing heading.' });
-		claim(match?.from ?? from, source, 'sitemap');
+		const missing = fragment && source && !compiled.pages.get(source).anchors.has(fragment);
+		if (missing) unmapped.push({ from: from + '#' + fragment, reason: 'Missing heading.' });
+		claim(match?.from ?? from, source, 'sitemap', missing ? undefined : fragment);
 	}
 	// A permalink must not silently take a different article's clean path.
 	// Index explicit HTML aliases after collecting the entire sitemap so
@@ -330,22 +326,32 @@ export async function planMigration(options, compiled, legacy, sitemap = []) {
 			!compiled.redirects.has(key)
 		) {
 			for (const evidence of record.evidence) owner.evidence.add(evidence);
+			for (const fragment of record.fragments) owner.fragments.add(fragment);
 			claims.delete(key);
 		}
 	}
 	const mappings = checkedMappings(claims, compiled, options.staticRoot, conflicts);
-	const proposals = mappings
-		.filter((item) => item.status === 'proposed')
-		.map(({ from, source }) => [clean(from), source]);
+	// Preserve approved sitemap sections as explicit redirect entries so that
+	// future checks catch a removed heading even when its page still exists.
+	const proposals = [];
+	for (const { from, source, status, fragments } of mappings) {
+		if (status !== 'proposed') continue;
+		const route = clean(from);
+		proposals.push([route, source]);
+		for (const id of fragments ?? []) proposals.push([route + '#' + id, source + '#' + id]);
+	}
 	return {
 		proposals,
-		report({ diagnostics, redirects, omittedPages }) {
+		report(final) {
+			const { diagnostics, redirects, omittedPages } = final;
+			const report = options.config.singleFile ? undefined : readImportReport(options.contentDir);
 			const active = [...redirects].map(([from, { targets }]) => {
 				const { page } = targets.get('');
 				return { from, source: sourceOf(page), to: page.route };
 			});
 			return {
 				...(options.config.singleFile && { singleFile: true }),
+				...compareMigration(final, final.pages, report),
 				includedPages,
 				omittedPages,
 				unresolved: diagnostics.map(({ severity, kind, source, target, hash }) => ({
@@ -367,6 +373,7 @@ export async function planMigration(options, compiled, legacy, sitemap = []) {
 }
 
 export function printMigration({
+	download,
 	singleFile,
 	includedPages,
 	omittedPages,
@@ -376,6 +383,8 @@ export function printMigration({
 	conflicts,
 	unmapped
 }) {
+	const warning = importWarning(download);
+	if (warning) console.log(warning);
 	const reasons = [...Map.groupBy(omittedPages, (page) => page.reason)].map(
 		([reason, pages]) => pages.length + ' ' + reason
 	);
@@ -390,7 +399,9 @@ export function printMigration({
 		for (const { source, route } of includedPages.slice(0, 3))
 			console.log(line(`  Included ${source} → ${route}`));
 	for (const { source, reason } of omittedPages
-		.filter((item) => item.reason !== 'draft')
+		.filter(
+			(item) => !['draft', 'hidden', 'private', 'unpublished', 'snippet'].includes(item.reason)
+		)
 		.slice(0, 3))
 		console.log(line(`  Omitted ${source} (${reason})`));
 	if (singleFile) return;
@@ -416,4 +427,38 @@ export function printMigration({
 	console.log(
 		'Use --json for the full migration inventory and --sitemap <file> to check a local XML sitemap.'
 	);
+}
+
+// The adapter can fail to emit an expected page even after the compiler has
+// validated a route. Check the actual files before replacing the last build.
+// Never execute a script from the output or follow an external destination.
+export async function verifyBookmarks(output, redirects, base) {
+	const destinations = new Map();
+	let total = 0;
+	for (const [from, redirect] of redirects) {
+		const expected = redirectHtml(redirect, base);
+		for (const file of redirect.files) {
+			const stub = await fs.readFile(path.join(output, file), 'utf8').catch(() => undefined);
+			if (stub !== expected) throw new Error('Missing or changed redirect in build: ' + from);
+		}
+		for (const { page, id } of redirect.targets.values()) {
+			if (!destinations.has(page.route)) destinations.set(page.route, new Set());
+			if (id) destinations.get(page.route).add(id);
+			total++;
+		}
+	}
+	for (const [route, anchors] of destinations) {
+		const file = path.join(output, route === '/' ? 'index.html' : route.slice(1) + '.html');
+		const html = await fs.readFile(file, 'utf8').catch(() => undefined);
+		if (!html) throw new Error('Missing redirect destination in build: ' + route);
+		if (!anchors.size) continue;
+		new Parser({
+			onopentag(name, attrs) {
+				anchors.delete(attrs.id);
+				if (name === 'a') anchors.delete(attrs.name);
+			}
+		}).end(html);
+		if (anchors.size) throw new Error('Missing bookmarked section in build: ' + route);
+	}
+	return total;
 }

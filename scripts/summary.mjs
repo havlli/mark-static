@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { Lexer } from 'marked';
 import { headingTitle } from '../src/lib/markdown/metadata.js';
-import { indexFilenames, isPublicPath } from './content-paths.mjs';
+import { documentExtension, indexFilenames, isPublicPath } from './content-paths.mjs';
 
 // mdBook prefix and suffix chapters can be consecutive lines in one paragraph.
 // Ordinary prose containing a link, code examples and blockquotes aren't chapters.
@@ -41,7 +41,7 @@ function label(token) {
 function summaryItems(summary) {
 	function chapter(link) {
 		const file = relativeFile(link.href);
-		if (file && /\.mdx?$/i.test(file)) return { file, title: label(link), children: [] };
+		if (file && documentExtension.test(file)) return { file, title: label(link), children: [] };
 	}
 	function list(block, parent) {
 		for (const item of block.items) {

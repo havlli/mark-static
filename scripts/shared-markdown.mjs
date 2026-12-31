@@ -3,11 +3,11 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { lexer, walkTokens } from 'marked';
 import { parseMarkdown } from '../src/lib/markdown/metadata.js';
-import { isPublicPath, literalEntries } from './content-paths.mjs';
+import { visibilityReason } from '../src/lib/visibility.js';
+import { isPublicPath, literalEntries, markdownExtension as markdown } from './content-paths.mjs';
 import { relativeDir } from './detect-import.mjs';
 
 const limit = 1024 * 1024;
-const markdown = /\.(?:md|markdown)$/i;
 
 function validPath(name) {
 	return isPublicPath(name) && markdown.test(name) && !/[%?#\p{Cc}\p{Bidi_Control}]/u.test(name);
@@ -29,7 +29,7 @@ function reader(root) {
 			if (!isUtf8(bytes) || bytes.includes(0)) return null;
 			const raw = bytes.toString();
 			const { content, data } = parseMarkdown(raw);
-			if ((data.draft !== undefined && data.draft !== false) || data.ref !== undefined) return null;
+			if (visibilityReason(data, name) || data.ref !== undefined) return null;
 			if (!raw.endsWith(content) || !content.trim()) return null;
 			bodies.set(name, content);
 		}

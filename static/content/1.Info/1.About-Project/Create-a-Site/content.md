@@ -8,7 +8,7 @@ order: 2
 
 ## Start with Markdown
 
-[Preview your own Markdown](https://havlli.github.io/mark-static/#try-files) in your browser. Paste text or choose files, a folder or a ZIP. Your files stay in the tab. Use **Edit Markdown** to revise pasted text and preview it again. Keep a copy of your source before clearing the preview or closing the tab.
+[Preview your own Markdown](https://havlli.github.io/mark-static/#try-files) in your browser. Paste text, open a GitHub URL or choose local files, a folder or a ZIP. Local files stay on your device until you publish. Use **Edit Markdown** to revise pasted text and preview it again. Use **Save project** on a trusted device to store the selected Markdown and referenced images in this browser. Reopen or remove saved copies from the file picker. Keep your original files as a backup.
 
 For a project ZIP, the preview starts in a common folder such as `docs/` when available. Check the folder and use **Choose pages** to leave out private notes. Only selected pages and the local images they reference enter the download. Review any missing links, headings or images before sharing. A link to a missing heading opens the top of its page.
 
@@ -25,6 +25,8 @@ npx mark-static build
 
 The CLI looks for `docs/` and other common folders. Run `npx mark-static` to choose interactively or `npx mark-static sources` to list likely paths. Counts include drafts. Choose a specific folder when a project has several manuals, for example `npx mark-static dev ./handbook`. Use the same path for the build.
 
+The CLI and browser support `.md` and `.markdown`. The CLI automatically selects a lone root README when no documentation folder is found. Both exclude drafts by default and skip pages with `hidden: true`, `private: true` or `published: false`. Use boolean values. Check the actual files before sharing and keep confidential content outside the selected folder.
+
 For one page, use `npx mark-static dev README.md` and `npx mark-static build README.md`. This includes the selected page and referenced images in its directory tree. Other articles, downloads and file includes stay out. If a link needs another article, preview the folder containing both. Only choose `.` if the whole folder is intended for readers.
 
 The preview uses a temporary application directory. The source files stay where they are. [Publish your site](../Publishing/content.md) on GitHub Pages or another static host. For a deployment under `/my-docs`, use `--base /my-docs`. Select a different output directory with `--out-dir site`.
@@ -39,7 +41,7 @@ Already have the files? Start in the original checkout. Run `npx mark-static imp
 
 ### Import from a URL
 
-Paste a public GitHub or docs URL into [Move existing docs](https://havlli.github.io/mark-static/#move-docs) to get a single command for import and preview. Run it in a terminal where `manual/` does not yet exist. Your browser prepares the command locally. The CLI downloads the files when you run it.
+Paste a public GitHub or docs URL into [Move existing docs](https://havlli.github.io/mark-static/#move-docs) to get a single command for import and preview. Run it in a terminal where `manual/` does not yet exist. Your browser prepares the command locally. The CLI downloads the files when you run it. For a public GitHub file, folder or repository, you can also choose **Preview directly from GitHub** to open it in your browser.
 
 To review the import before previewing it, choose one command below and replace the example URL. Use a new output directory. You need permission to reuse the content.
 
@@ -55,7 +57,7 @@ cd manual
 npx mark-static dev
 ```
 
-- GitHub imports take a snapshot at one commit. Use `--ref` for a branch, tag or commit. Omit `--path` to detect common folders, or use `--path .` for an entire docs repository. Choose a smaller folder if the import exceeds 250 files.
+- GitHub imports take a snapshot at one commit. Paste a GitHub file URL ending in `.md` or `.markdown` for a single page. Use `--ref` for a branch, tag or commit. Omit `--path` to detect common folders, or use `--path .` for an entire docs repository. Choose a smaller folder if the import exceeds 250 files.
 - Website imports follow links within the starting HTTPS directory. Start with the guide's root URL. The importer attempts 25 pages by default. It records original paths relative to that directory as permalinks. When a linked heading is missing in the copy, the report flags the link and leaves it pointing to the original site. Choose 1 to 100 with `--max-pages`. Check the formatting and links in the converted Markdown. Dynamic content, forms, scripts and authenticated pages cannot be reproduced.
 - Both use public HTTPS without credentials. Each import allows two minutes and 32 MiB of downloads. Each article can be up to 2 MiB and each raster image up to 5 MiB. Simple SVGs up to 1 MiB are rebuilt without scripts, animation and external resources. Use a local checkout for large manuals, private projects, MDX and custom framework configuration.
 
@@ -91,6 +93,8 @@ Open **Unresolved links and images** above the article. The panel is called **Co
 Run `npx mark-static check ./docs` for all diagnostics and `npx mark-static import ./docs --guide` to review suggested repairs. Production builds still fail on missing local pages, assets and cross-page headings. Add `--strict` to fail on warnings as well. After a successful build, run `npx mark-static preview` without a directory to serve the built site.
 
 ## Share a static preview
+
+For an imported manual, keep `mark-static-import.json` beside `docs/`. The review compares the downloaded pages with output and flags skipped downloads, changed code or links that still need the old website. A strict build stops on partial imports. For an automatically detected folder, use `npx mark-static build --review --sitemap sitemap.xml` to review old URLs too.
 
 To share the current state of a migration, build a review site and serve the saved files locally.
 

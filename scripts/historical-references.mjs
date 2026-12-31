@@ -1,15 +1,17 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { isPublicPath, publicEntry } from './content-paths.mjs';
+import { isPublicPath, markdownExtensions, publicEntry } from './content-paths.mjs';
 import { parseMarkdown } from '../src/lib/markdown/metadata.js';
 import { prepareMarkdown } from '../src/lib/markdown/render-content.js';
+import { visibilityReason } from '../src/lib/visibility.js';
 
 // A filename alone is weak evidence. Require the product and release
 // number in both an announcement's filename and its single H1.
 function release(source, page) {
-	const match = /^(?:announcing|release)[-_]([a-z][a-z-]*?)[-_]?v?(\d+)(?:[-.](\d+))?\.mdx?$/i.exec(
-		path.posix.basename(source)
-	);
+	const match =
+		/^(?:announcing|release)[-_]([a-z][a-z-]*?)[-_]?v?(\d+)(?:[-.](\d+))?\.(?:mdx?|markdown)$/i.exec(
+			path.posix.basename(source)
+		);
 	if (!match) return;
 	const titles = page.headingGroups[0].filter(({ depth }) => depth === 1);
 	const title =
@@ -105,7 +107,7 @@ function generatedGuide(links, pages, hosted, homepage, major) {
 		!major ||
 		!pages.get(target)?.generatedSections ||
 		!links.every((link) => link.url === '/' + file + '#' + hash && link.target === target) ||
-		target !== file + '.md'
+		!markdownExtensions.some((ext) => target === file + ext)
 	)
 		return;
 	const mounts = new Set(),
@@ -115,7 +117,7 @@ function generatedGuide(links, pages, hosted, homepage, major) {
 	for (const { origin, pathname } of hosted) {
 		if (origin !== homepage) continue;
 		const match = /^(\/(?:[\w-]+\/)*)v\d+\/(.+?)\/?$/.exec(pathname);
-		if (!match || !pages.has(match[2] + '.md')) continue;
+		if (!match || !markdownExtensions.some((ext) => pages.has(match[2] + ext))) continue;
 		mounts.add(match[1]);
 		paths.add(match[2]);
 		if (match[2].startsWith(stem)) sameDirectory = true;
@@ -136,7 +138,7 @@ function archivedPath(links, hosted, homepage) {
 	if (
 		!match ||
 		!/^[\w/-]+(?:\.[\w-]+)*\/?$/.test(match[3]) ||
-		/\.(?:[cm]?[jt]sx?|mdx?|json|pdf|svg|png)$/i.test(file)
+		/\.(?:[cm]?[jt]sx?|mdx?|markdown|json|pdf|svg|png)$/i.test(file)
 	)
 		return;
 	if (
@@ -185,8 +187,8 @@ function typedoc(links, pages, hosted, site) {
 		paths = new Set();
 	for (const { origin, pathname, hostname } of hosted) {
 		if (hostname.split('.')[0] !== match[1] || !pathname.endsWith('.html')) continue;
-		const local = pathname.slice(1, -5) + '.md';
-		if (!pages.has(local)) continue;
+		const local = pathname.slice(1, -5);
+		if (!markdownExtensions.some((ext) => pages.has(local + ext))) continue;
 		origins.add(origin);
 		paths.add(local);
 	}
@@ -201,15 +203,16 @@ function typedoc(links, pages, hosted, site) {
 // A repository's releases page is a plausible changelog only when the
 // project explicitly points readers there. Never infer it from Git alone.
 export async function changelogLink(root, site, missing) {
-	if (!root || !site.repositoryUrl || !missing.some(({ file }) => /^changelog\.md$/i.test(file)))
+	if (
+		!root ||
+		!site.repositoryUrl ||
+		!missing.some(({ file }) => /^changelog\.(?:md|markdown)$/i.test(file))
+	)
 		return;
-	const entry = publicEntry(root, 'README.md');
-	if (!entry?.isFile() || entry.size > 1024 * 1024) return;
-	const { content, data } = parseMarkdown(
-		await fs.readFile(path.join(root, 'README.md'), 'utf8'),
-		'README.md'
-	);
-	if (data.draft) return;
+	const name = ['README.md', 'README.markdown'].find((name) => publicEntry(root, name)?.isFile());
+	if (!name || publicEntry(root, name).size > 1024 * 1024) return;
+	const { content, data } = parseMarkdown(await fs.readFile(path.join(root, name), 'utf8'), name);
+	if (visibilityReason(data)) return;
 	const releases = site.repositoryUrl + '/releases';
 	const { resources } = await prepareMarkdown(content);
 	if (resources.some(({ key, url }) => key === 'href' && url === releases)) return releases;
@@ -245,12 +248,12 @@ export function historicalSuggestions(
 				generatedGuide(links, pages, hosted, homepage, major);
 		} else if (
 			releases &&
-			/^changelog\.md$/i.test(pattern) &&
+			/^changelog\.(?:md|markdown)$/i.test(pattern) &&
 			links.every(({ label }) => /^change\s*log$/i.test(label))
 		) {
 			candidate = {
 				url: releases,
-				evidence: 'Changelog label and a link to this repository’s releases in README.md'
+				evidence: 'Changelog label and a link to this repository’s releases in the project README'
 			};
 		} else {
 			candidate = archivedPath(links, hosted, homepage) ?? typedoc(links, pages, hosted, site);
