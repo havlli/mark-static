@@ -218,11 +218,17 @@ test('a sole root README selects one file, never sibling directories or an ambig
 	assert.deepEqual(plan.config.content, { dir: readme });
 	assert.deepEqual(plan.migration.includedPages, [{ source: readme, route: '/' }]);
 	assert.doesNotMatch(JSON.stringify(plan), /NOT_SELECTED|other\.md/);
-	for (const competing of ['notes.md', 'README.md', 'notes.markdown', 'notes.mdx']) {
+	for (const competing of ['notes.md', 'notes.markdown', 'notes.mdx']) {
 		await write(competing, '# Other');
 		assert.throws(() => defaultDirectory(root), /mark-static dev ReadMe\.MARKDOWN/);
 		await fs.unlink(file(competing));
 	}
+	await write('README.md', '# Another README');
+	assert.throws(
+		() => defaultDirectory(root),
+		/mark-static dev README\.md or mark-static dev ReadMe\.MARKDOWN/
+	);
+	await fs.unlink(file('README.md'));
 	await write('docs/start.markdown', '# Start');
 	assert.equal(defaultDirectory(root), file('docs'));
 	assert.deepEqual(discoverInputs(root), [{ path: 'docs', pages: 1, mdx: 0, truncated: false }]);

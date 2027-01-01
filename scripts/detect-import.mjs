@@ -192,13 +192,13 @@ function inventory(root, { samples = false, preset } = {}) {
 			roots.add(src);
 	}
 	if (!starlight) book('');
-	let readme;
+	const readmes = [];
 	let rootDocuments = 0;
 	const complete = scan(root, remaining, (entry) => {
 		if (!starlight && entry.isDirectory() && language(entry.name)) book(entry.name + '/');
 		if (entry.isFile() && documentExtension.test(entry.name) && !instructionFile.test(entry.name)) {
 			rootDocuments++;
-			if (/^readme\.(?:md|markdown)$/i.test(entry.name)) readme = entry.name;
+			if (/^readme\.(?:md|markdown)$/i.test(entry.name)) readmes.push(entry.name);
 		}
 	});
 	// Look one level into known collections only. A workspace's top-level
@@ -247,8 +247,8 @@ function inventory(root, { samples = false, preset } = {}) {
 	}
 	return {
 		choices: [...choices.values()].sort((a, b) => a.path.localeCompare(b.path, 'en')),
-		readme,
-		soleReadme: complete && rootDocuments === 1 && readme
+		readmes,
+		soleReadme: complete && rootDocuments === 1 && readmes[0]
 	};
 }
 
@@ -317,7 +317,7 @@ export async function presetInputs(root, preset) {
 }
 
 export function defaultDirectory(root, repository = false) {
-	const { choices, readme, soleReadme } = inventory(root);
+	const { choices, readmes, soleReadme } = inventory(root);
 	if (choices.length === 1 && !choices[0].truncated) return path.join(root, choices[0].path);
 	const hint = repository ? 'Specify --repository-path' : 'Pass a Markdown directory explicitly';
 	if (choices.length) {
@@ -334,12 +334,18 @@ export function defaultDirectory(root, repository = false) {
 	// A root README grants access only to that single file. Never widen
 	// discovery to the entire checkout, even when it contains other notes.
 	if (!repository && soleReadme) return path.join(root, soleReadme);
+	// Directory iteration order varies by filesystem. Show explicit choices
+	// without picking a default when more than one README is present.
+	const examples = repository
+		? []
+		: readmes
+				.sort()
+				.slice(0, 2)
+				.map((name) => 'mark-static dev ' + name);
 	throw new Error(
 		'Cannot identify the documentation directory. ' +
 			hint +
-			(!repository && readme
-				? ' or run mark-static dev ' + readme + ' to preview only that file.'
-				: '.')
+			(examples.length ? '. To preview one file, run ' + examples.join(' or ') + '.' : '.')
 	);
 }
 
