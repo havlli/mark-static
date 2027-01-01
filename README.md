@@ -646,6 +646,8 @@ Search runs locally in the browser. The first time you open it, the site loads a
 
 ## Upgrade a standalone site
 
+Use the same CLI version for the plan, preview and migration. With pnpm 12, `@latest` can select an older version during the default 24-hour waiting period for new releases. To use a release you have verified, replace `@latest` in all three commands with its exact version, such as `@0.7.0`.
+
 From the root of a project scaffolded with pnpm, inspect the proposed changes and try the packaged renderer.
 
 ```bash
@@ -1069,6 +1071,8 @@ npx mark-static export ./handbook --out-dir ../handbook-app --deploy netlify
 ## Scaffold a standalone SvelteKit project
 
 Choose this workflow when you want to maintain the SvelteKit app yourself. The scaffold uses pnpm 10. Previously generated apps keep their own source and dependencies until you migrate them.
+
+If you use pnpm 12 to run the generator, its default `minimumReleaseAge` of 24 hours can make `pnpm dlx mark-static@latest` select an older release. Check the registry tag with `pnpm view mark-static@latest version`. For a specific release you trust, use an exact version such as `pnpm dlx mark-static@0.7.0 init`. This leaves the age policy in place for other packages.
 
 Use the published package CLI to scaffold into the current empty directory:
 
@@ -1540,10 +1544,14 @@ npm whoami
 pnpm publish --access public
 ```
 
-After publishing, verify the public scaffold path:
+After publishing, check that the registry's `latest` tag matches this checkout. Pin the scaffold command to that exact version so pnpm's release age policy cannot silently select an older one.
 
 ```bash
-pnpm dlx mark-static@latest init
+version=$(node -p "require('./package.json').version")
+target=$(mktemp -d)
+test "$(pnpm view mark-static@latest version)" = "$version" &&
+  pnpm dlx "mark-static@$version" init "$target" --yes &&
+  test "$(node -p "require(process.argv[1]).version" "$target/package.json")" = "$version"
 ```
 
 ## Maintainer Development

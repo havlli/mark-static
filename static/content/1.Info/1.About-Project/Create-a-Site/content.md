@@ -324,6 +324,8 @@ Use the exact path to a public Markdown file. The CLI skips drafts, symlinks and
 
 ## Upgrade a standalone site
 
+Keep the CLI version the same for the plan, preview and migration. If you need a specific release, replace `@latest` in all three commands with a version you have verified, such as `@0.7.0`.
+
 From the root of an existing pnpm scaffold, inspect the migration plan and preview the packaged renderer.
 
 ```bash
@@ -375,7 +377,9 @@ Setup writes only the selected provider file. If you have an existing file, use 
 
 ## Scaffold a standalone app
 
-To own and customize the application source, use pnpm 10 in an empty directory.
+The generated project uses pnpm 10. If you run the generator with pnpm 12, its default 24-hour minimum release age can make `@latest` select an older version. Check the registry tag with `pnpm view mark-static@latest version`. To scaffold with a specific release you trust, use an exact version such as `pnpm dlx mark-static@0.7.0 init`.
+
+To scaffold in an empty directory with the version pnpm selects, run the following command.
 
 ```bash
 pnpm dlx mark-static@latest init
