@@ -9,6 +9,8 @@ import GithubSlugger, { slug } from 'github-slugger';
 import { visibleSnippets } from '../../../scripts/pymdown-snippets.mjs';
 import { headingTitle, MarkdownTokenizer, parseMarkdown, splitHeading } from './metadata.js';
 import { docsBlock, escapeHtml, renderQuote } from './blocks.js';
+import { footnotes, headingText } from './footnotes.js';
+import { visibleHtml } from './visible-html.js';
 import { parseArticle } from './component-anchors.js';
 import { addArticleControls } from './controls.js';
 import { apiDirective, apiMarkup, symbolicReference } from './api-links.js';
@@ -45,6 +47,7 @@ const sanitizeRenderedMarkdown = (html) =>
 		]),
 		allowedAttributes: {
 			...sanitizeHtml.defaults.allowedAttributes,
+			'*': [{ name: 'aria-hidden', values: ['true', 'false'] }],
 			a: ['href', 'id', 'name', 'target', 'rel', 'title', 'data-ms-ref', 'data-ms-myst'],
 			code: ['class'],
 			h1: headingAttrs,
@@ -58,13 +61,14 @@ const sanitizeRenderedMarkdown = (html) =>
 			details: ['id', 'open'],
 			img: ['src', 'alt', 'title', 'width', 'height', 'loading', 'data-ms-image'],
 			pre: ['class', 'data-ms-snippet'],
-			span: ['class', 'id', 'data-ms-api', 'data-ms-myst'],
+			span: ['class', 'id', 'data-ms-api', 'data-ms-myst', 'data-ms-footnote'],
 			div: [
 				'id',
 				'data-ms-notice',
 				'data-ms-tabs',
 				'data-ms-panel',
 				'data-ms-default',
+				'data-ms-footnote',
 				'data-ms-myst'
 			],
 			table: ['width', 'data-ms-align'],
@@ -272,7 +276,7 @@ function createParser(
 	includeExtension,
 	refs,
 	api,
-	{ literalTitles, escapedApis, images, snippets, escapedSnippets, myst }
+	{ literalTitles, escapedApis, images, snippets, escapedSnippets, myst, notes }
 ) {
 	const slugger = new GithubSlugger();
 	const explicit = new Set();
@@ -288,6 +292,7 @@ function createParser(
 				}
 			},
 			{ name: 'blockquote', renderer: renderQuote },
+			...notes.extensions,
 			...myst.extensions,
 			mystTable,
 			...(includeExtension ? [includeExtension] : []),
@@ -354,14 +359,14 @@ function createParser(
 				return `<strong id="${id}">${this.parser.parseInline(tokens)}</strong>`;
 			},
 			heading({ tokens, depth, id, attrs }) {
-				const title = headingTitle(tokens);
+				const title = headingTitle(tokens).trim();
 				if (!id) {
 					do id = slugger.slug(title);
 					while (explicit.has(id));
 				}
 				// Before API linking, the entire reference was visible in the
 				// heading. Preserve bookmarks based on that spelling as aliases.
-				const literal = headingTitle(tokens, true);
+				const literal = headingTitle(tokens, true).trim();
 				if (literal !== title) literalTitles.set(id, literal);
 				const attributes = Object.entries(attrs)
 					.map(([name, value]) => ` ${name}="${escapeHtml(value)}"`)
@@ -456,6 +461,9 @@ function indexSections(document) {
 		}
 		if (node.type !== 'tag') return;
 		const { name, attribs, children } = node;
+		if (attribs.role === 'doc-noteref' || attribs.role === 'doc-backlink') return;
+		if (name === 'li' && attribs.id && node.parent.parent?.attribs?.role === 'doc-endnotes')
+			start(attribs.id);
 		if (attribs['data-ms-panel'] && children[0]?.name === 'strong') {
 			// A match in a non-default example must open that panel. Resume
 			// indexing the surrounding section after the tab group.
@@ -475,7 +483,7 @@ function indexSections(document) {
 		}
 		const id = attribs.id || attribs.name;
 		if (isHeading(node) || (name === 'a' && id && !attribs.href)) {
-			const title = clean(innerText(node));
+			const title = clean(headingText(node));
 			if (isHeading(node) && id && title) {
 				const heading = { depth: Number(name[1]), id, title };
 				headings.push(heading);
@@ -659,7 +667,7 @@ export function hasApiContent(markdown) {
 		}
 	});
 	if (unexpanded) return false;
-	const document = parseDocument(sanitizeRenderedMarkdown(parser.parser(tokens)));
+	const document = parseDocument(sanitizeRenderedMarkdown(visibleHtml(parser.parser(tokens))));
 	if (inspectArticle(document, escapedApis).apiDirectives.length) return false;
 	return indexSections(document).sections.some(({ text, code }) => text || code);
 }
@@ -682,6 +690,7 @@ export async function prepareMarkdown(
 	const fencedApis = [];
 	const api = apiMarkup();
 	const myst = mystMarkup(mystTitles);
+	const notes = footnotes();
 	const extension = includes?.extension(
 		(file) => unavailable.set(file, (unavailable.get(file) ?? 0) + 1),
 		(ref) => apiReferences.push(ref),
@@ -695,6 +704,7 @@ export async function prepareMarkdown(
 	const escapedSnippets = new Map();
 	const parser = createParser(extension, tokenizer.refs, api, {
 		myst,
+		notes,
 		literalTitles,
 		escapedApis,
 		images,
@@ -702,7 +712,7 @@ export async function prepareMarkdown(
 		escapedSnippets
 	});
 	const html = await parser.parse(body, { tokenizer });
-	const document = parseArticle(html, sanitizeRenderedMarkdown);
+	const document = parseArticle(visibleHtml(html), sanitizeRenderedMarkdown);
 	const anchors = new Set();
 	const elements = findAll(
 		({ attribs }) =>
@@ -724,6 +734,7 @@ export async function prepareMarkdown(
 		if (attribs.name) anchors.add(attribs.name);
 	}
 	const { targets: mystTargets, roles, implicit, emptyLinks } = myst.collect(elements, anchors);
+	const footnoteIssues = notes.collect(document, anchors);
 	const repositoryImages = new Set();
 	const links = elements.filter(({ attribs }) => {
 		if (images.marker && attribs['data-ms-image'] === images.marker) repositoryImages.add(attribs);
@@ -767,6 +778,7 @@ export async function prepareMarkdown(
 	const { headings, headingGroups, sections } = indexSections(document);
 	return {
 		anchors,
+		footnoteIssues,
 		mystTargets,
 		emptyLinks,
 		mystIssues: myst.issues,

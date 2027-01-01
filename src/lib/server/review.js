@@ -1,4 +1,4 @@
-import { importWarning } from './import-report.js';
+import { cutoverReview, firstRecovery, importWarning, trialResult } from './import-report.js';
 import { actions } from '../../../scripts/link-suggestions.mjs';
 import { escapeHtml } from '../markdown/blocks.js';
 import { groupTargets, issueSummary, labels } from '../preview.js';
@@ -36,16 +36,21 @@ function nextStep(issue, link, base, option) {
 </div>${manual}`;
 }
 
-function recoveryAdvice(recovery) {
+function recoveryAdvice(recovery, folder) {
 	if (!recovery) return '';
 	if (recovery.unavailable)
-		return '<p>Project recovery could not be checked. Run <code>mark-static import ./docs --dry-run</code> to inspect the cause.</p>';
+		return '<p>Project recovery could not be checked. Run <code>mark-static import</code> on the selected folder with <code>--dry-run</code> to inspect the cause.</p>';
 	const notes = [];
-	if (recovery.hint) {
-		notes.push(`<h2>Recover from the original repository</h2>
-<p>${escapeHtml(recovery.hint)}</p>
-<code>npx mark-static build ./docs --review --repository ../upstream</code>
-<p>Use a trusted checkout of the same release. For nested docs add <code>--repository-path docs/en</code> with the original folder. Review the rebuilt snapshot before selecting fixes. Only the author chooses the checkout.</p>`);
+	const { checkout } = recovery.guidance ?? {};
+	if (checkout) {
+		const flags =
+			'--repository ../upstream' + (checkout.flag ? ' ' + escapeHtml(checkout.flag) : '');
+		notes.push(`<h2 id="checkout">Recover from the original repository</h2>
+<p>${escapeHtml(checkout.hint)}</p>
+<p>Replace <code>../upstream</code> with a trusted checkout of the same release. ${checkout.flag ? 'Confirm the original GitHub folder before running these commands.' : 'If several manuals match, choose the original folder from the listed <code>--repository-path</code> options.'}</p>
+<code>npx mark-static import ${folder} ${flags} --dry-run</code>
+<p>Check added files and external links, then rebuild the review before choosing repairs.</p>
+<code>npx mark-static build ${folder} --review ${flags}</code>`);
 	}
 	const recovered = [
 		[recovery.examples, 'example file'],
@@ -59,16 +64,16 @@ function recoveryAdvice(recovery) {
 	if (recovery.matched || recovered.length) {
 		notes.push(`<h2>Repository recovery</h2>
 <p>${recovered.length ? 'The import found ' + recovered.join(', ') + '.' : 'The documentation matches the supplied checkout.'}
-${recovery.links ? 'Open repository links to check whether readers need a running example or the source files.' : ''}
+${recovery.links ? 'These links open external source files or directories. Check reader access and the target version before publishing.' : ''}
 ${recovery.matched ? 'Keep the same checkout and repository options when importing.' : 'Keep the original source files available when building.'}</p>`);
 	}
 	if (recovery.mirror)
 		notes.push(
-			'<p>For remaining template markers, compare rendered Markdown from the same release with <code>mark-static import ./docs --generated-docs ../rendered --dry-run</code>. Inspect the generated sections before saving.</p>'
+			`<p>For remaining template markers, compare rendered Markdown from the same release with <code>mark-static import ${folder} --generated-docs ../rendered --dry-run</code>. Inspect the generated sections before saving.</p>`
 		);
 	if (recovery.mdxConflict)
 		notes.push(
-			'<p>The static MDX trial failed. Run <code>mark-static import ./docs --static-mdx --dry-run</code> to inspect the conflict before including these files.</p>'
+			`<p>The static MDX trial failed. Run <code>mark-static import ${folder} --static-mdx --dry-run</code> to inspect the conflict before including these files.</p>`
 		);
 	return notes.join('\n');
 }
@@ -77,64 +82,93 @@ function code(value) {
 	return '<code><bdi>' + escapeHtml(value) + '</bdi></code>';
 }
 
-function oldPaths(historical, redirects, base) {
-	const pending = historical?.mappings.filter((item) => item.status !== 'active') ?? [];
-	let proposals = 0;
-	const attention = (historical?.conflicts ?? 0) + (historical?.unmapped ?? 0);
-	const rows = [];
-	function add(from, to, status) {
-		rows.push(
-			`<tr><td>${code(from)}</td><td><a href="${escapeHtml(base + to)}">${code(to)}</a></td><td>${status}</td></tr>`
-		);
-	}
-	for (const { from, to, status, fragments } of pending) {
-		add(from, to, status);
-		for (const fragment of fragments ?? [])
-			add(from + '#' + fragment, to + '#' + encodeURIComponent(fragment), status);
-		if (status === 'proposed') proposals += 1 + (fragments?.length ?? 0);
-	}
-	for (const [from, { targets }] of redirects) {
-		for (const [fragment, { page, id }] of targets) {
-			add(
-				from + (fragment ? '#' + fragment : ''),
-				page.route + (id ? '#' + encodeURIComponent(id) : ''),
-				'active'
-			);
-		}
-	}
-	const advice = proposals
-		? `<p>Check that each proposed URL opens the right version. Preview all proposed redirects with <code>mark-static import ./docs${historical.sitemap ? ' --sitemap &lt;file&gt;' : ''} --accept-redirects --dry-run</code>. Use the same folder and options. Replace <code>--dry-run</code> with <code>--write</code> to save a new config. Keep your previous config and build so you can restore them.</p>`
+function cutoverDetails({ urls, bookmarks, steps }, historical, base, folder) {
+	const test = (path) => base + path.replace(/(#|$)/, '?cutover=1$1');
+	const rows = bookmarks.map(({ from, to, status }) => {
+		const old =
+			status === 'proposed' ? code(from) : `<a href="${escapeHtml(test(from))}">${code(from)}</a>`;
+		return `<tr><td>${old}</td><td><a href="${escapeHtml(base + to)}">${code(to)}</a></td><td>${status}</td></tr>`;
+	});
+	const advice = urls.proposed
+		? `<p>Preview the redirects with <code>mark-static import ${folder}${historical.sitemap ? ' --sitemap &lt;file&gt;' : ''} --accept-redirects --dry-run</code>. Keep your previous config and build so you can restore them.</p>`
 		: '';
-	return `<details><summary>Old URLs · ${rows.length - proposals} covered · ${proposals} proposed · ${attention} unresolved</summary>
+	return `<div id="cutover">
+<h2>Cutover checklist</h2>
+<details${urls.unresolved || urls.proposed ? ' open' : ''}><summary>Old URLs · ${urls.covered} covered · ${urls.proposed} proposed · ${urls.unresolved} unresolved</summary>
 ${rows.length ? `<table><thead><tr><th>Old path</th><th>Destination</th><th>Status</th></tr></thead><tbody>${rows.join('')}</tbody></table>` : '<p>No matching paths were found.</p>'}
-${attention ? `<p>${historical.conflicts} conflicts and ${historical.unmapped} unmatched entries. Inspect the local inventory before approving redirects.</p>` : ''}
+${urls.covered ? '<p>Open a covered old path to try it in this build. Check that the destination keeps <code>?cutover=1</code> and opens the expected section. The staging host still needs to be tested separately.</p>' : ''}
+${urls.unresolved ? `<p>${historical.conflicts} conflicts and ${historical.unmapped} unmatched entries. Inspect the local inventory before approving redirects.</p>` : ''}
 ${advice}
-<p>Compare additional old URLs with <code>mark-static import ./docs --sitemap &lt;file&gt; --json</code>. Test the saved config with <code>mark-static build --strict</code> before switching sites.</p></details>`;
+<p>Compare additional old URLs with <code>mark-static import ${folder} --sitemap &lt;file&gt; --json</code>.</p></details>
+<ol>${steps.map((step) => '<li>' + escapeHtml(step) + '</li>').join('')}</ol>
+</div>`;
 }
 
-function migrationComparison(inventory, recovery, base) {
+function sourceReferences(comparison, base) {
+	const pages = comparison.filter((page) => page.sourceLinks);
+	if (!pages.length) return '';
+	const rows = pages.map(({ route, source, sourceLinks, sourceReferences }) => {
+		const examples = (sourceReferences ?? []).map(
+			({ kind, path, count }) => kind + ' ' + code(path) + repeats(count)
+		);
+		return `<tr><td><a href="${escapeHtml(base + route)}">${code(source)}</a></td><td>${sourceLinks}</td><td>${examples.join('<br>') || 'Inspect the page'}</td></tr>`;
+	});
+	return `<details open><summary>Still on the original site · ${count(pages.length, 'page')}</summary>
+<p>Check links and images in these rendered pages. Examples show up to 20 public paths per page and omit query strings.</p>
+<table><thead><tr><th>Open page</th><th>Uses</th><th>Original paths</th></tr></thead><tbody>${rows.join('')}</tbody></table>
+</details>`;
+}
+
+function recommendation(recovery, choices) {
+	const first = firstRecovery(recovery?.guidance, recovery?.options ?? [], choices);
+	if (!first) return '';
+	const { checkout, item, id, trial, occurrences } = first;
+	if (checkout) {
+		const where = checkout.folder
+			? ', including ' + checkout.occurrences + ' under ' + code(checkout.folder)
+			: '';
+		const tested = recovery.guidance.repairTrial;
+		const rule = tested && recovery.options.find((item) => item.id === tested.id);
+		const alternative = rule
+			? `<br><a href="#proposal-${rule.id}">URL prefix for ${count(rule.occurrences, 'link')}</a> · ${trialResult(tested)}`
+			: '';
+		return `<p><a href="#checkout">Try the matching checkout first</a> · Estimated scope of ${count(checkout.errors, 'error')}${where}. Run the import preview to measure the result.${alternative}</p>`;
+	}
+	const action =
+		item.setting === 'urlPrefixes'
+			? 'Review the URL prefix first'
+			: item.kind === 'heading'
+				? 'Review the suggested heading first'
+				: item.suggestion
+					? 'Review the suggested destination first'
+					: 'Review the project option first';
+	const result = trial
+		? trialResult(trial)
+		: 'Estimated scope · ' + count(occurrences, 'reference');
+	const mapping =
+		item.setting === 'urlPrefixes'
+			? `<br>${code(item.from)} → ${code(item.to)} · ${count(occurrences, 'link')}`
+			: '';
+	return `<p><a href="#proposal-${id}">${action}</a> · ${result}. Check the destination before approving.${mapping}</p>`;
+}
+
+function migrationComparison(inventory, recovery, base, choices, folder) {
 	if (!inventory) return '';
-	const { comparison, download, omitted, redirects, singleFile, errors, warnings } = inventory;
+	const { comparison, download, omitted, singleFile, errors, warnings } = inventory;
 	const warning = importWarning(download);
 	const banner = warning ? `<p class="attention"><strong>${escapeHtml(warning)}</strong></p>` : '';
 	if (!comparison?.length) return banner;
 	const before = recovery?.initialIssues;
 	const pages = comparison.length;
-	const sum = (value) => comparison.reduce((total, page) => total + value(page), 0);
-	const references = sum((page) => page.imageReferences);
-	const images = sum((page) => page.images),
-		remote = sum((page) => page.remoteImages);
-	const links = sum((page) => page.externalLinks);
-	const source = sum((page) => page.code.source),
-		rendered = sum((page) => page.code.rendered);
-	const matched = sum((page) => page.code.matched);
+	const cutover = cutoverReview(inventory, recovery?.historical);
+	const { references, local, external: remote } = cutover.images;
+	const links = comparison.reduce((total, page) => total + page.externalLinks, 0);
+	const { source, rendered, matched } = cutover.code;
 	const differences = source !== matched || rendered !== matched;
 	const imported = download && !download.invalid;
 	const skipped = Object.entries(download?.skippedByReason ?? {}).map(
 		([reason, total]) => total + ' · ' + escapeHtml(reason)
 	);
-	const first = recovery?.options?.[0];
-	const impact = first?.occurrences ?? first?.links?.length ?? 0;
 	const reasons = [...Map.groupBy(omitted, (item) => item.reason)].map(
 		([reason, entries]) => `<b>${entries.length}</b> ${escapeHtml(reason)}`
 	);
@@ -170,23 +204,25 @@ function migrationComparison(inventory, recovery, base) {
 <h2>Migration comparison</h2>
 <p>${singleFile ? 'Single Markdown file' : recovery?.frameworks?.length ? recovery.frameworks.map(escapeHtml).join(' · ') : 'Markdown folder'} → static documentation</p>
 ${banner}
-${imported ? `<p><strong>${download.kind === 'website' ? 'Website' : 'GitHub'} download</strong> · ${count(download.pages, 'page')} · ${count(download.images, 'image file')} · ${download.skippedCount} skipped. ${download.pages - download.missingPages} of ${download.pages} downloaded pages included.</p>` : ''}
+${imported ? `<p><strong>${download.kind === 'html' ? 'HTML import' : download.kind === 'website' ? 'Website download' : 'GitHub download'}</strong> · ${count(download.pages, 'page')} · ${count(download.images, 'image file')} · ${download.skippedCount} skipped. ${download.pages - download.missingPages} of ${download.pages} downloaded pages included.</p>` : ''}
 ${skipped.length ? `<details><summary>Skipped at download</summary><p>${skipped.join('<br>')}</p></details>` : ''}
 <table class="overview"><thead><tr><th>Measure</th><th>Source</th><th>This build</th></tr></thead><tbody>
 <tr><th>Pages</th><td>${pages + omitted.length} selected</td><td>${pages} included · ${omitted.length} omitted</td></tr>
-<tr><th>Images</th><td>${count(references, 'reference')}</td><td>${images - remote} local · ${remote} external</td></tr>
+<tr><th>Images</th><td>${count(references, 'reference')}</td><td>${local} local · ${remote} external</td></tr>
 <tr><th>Code blocks</th><td>${source} in Markdown</td><td>${rendered} rendered · ${matched} matched</td></tr>
 <tr><th>Issues</th><td>${before ? count(before.errors, 'error') + ' · ' + count(before.warnings, 'warning') : 'No baseline'}</td><td>${count(errors, 'error')} · ${count(warnings, 'warning')}</td></tr>
 </tbody></table>
-${impact > 1 ? `<p><a href="#proposal-${first.id}">Review the largest project repair</a> · ${count(impact, 'reference')}${first.affectedPages ? ' across ' + count(first.affectedPages, 'page') : ''}</p>` : ''}
-${reasons.length ? `<p><strong>Omitted</strong> · ${reasons.join(' · ')}. Run <code>mark-static import ./docs --json</code> locally to see excluded filenames.</p>` : ''}
+${errors ? recommendation(recovery, choices) : ''}
+${recovery?.guidance?.checkoutTrial ? '<p>' + trialResult(recovery.guidance.checkoutTrial, true) + '</p>' : ''}
+${reasons.length ? `<p><strong>Omitted</strong> · ${reasons.join(' · ')}. Run <code>mark-static import ${folder} --json</code> locally to see excluded filenames.</p>` : ''}
 ${links || remote ? `<p>${count(links, 'external link')} and ${count(remote, 'external image')} depend on other sites. Check their availability before sharing.</p>` : ''}
 ${download?.code?.blocks ? `<p>Website conversion · ${count(download.code.blocks, 'code block')} · ${download.code.reconstructed} reconstructed · ${count(download.code.warnings, 'warning')}. Compare the original formatting with the imported Markdown.</p>` : ''}
 <details${differences ? ' open' : ''}><summary>Compare ${count(pages, 'included page')}${differences ? ' · Check code differences' : ''}</summary>
 <p>Image and code counts run from Markdown to rendered page. Code matching checks block text and indentation, allowing one final line break. Generated examples and custom directives can change the counts.</p>
 <table><thead><tr><th>Source file</th><th>Open page</th><th>Images</th><th>Code</th></tr></thead><tbody>${rows.join('')}</tbody></table>
 </details>
-${singleFile ? '' : oldPaths(recovery?.historical, redirects, base)}
+${sourceReferences(comparison, base)}
+${singleFile ? '' : cutoverDetails(cutover, recovery?.historical, base, folder)}
 </div>`;
 }
 
@@ -347,7 +383,7 @@ ${controls}
 </div>`;
 }
 
-function selection(choices, errors, projectCount, websites) {
+function selection(choices, errors, projectCount, websites, folder) {
 	if (!choices.length && !projectCount && !websites) return '';
 	const fallbacks = choices.filter((link) => link.suggestion.pageOnly).length;
 	const counts = [
@@ -368,7 +404,7 @@ function selection(choices, errors, projectCount, websites) {
 </div>
 <details id="review-steps">
 <summary>How to check selected repairs</summary>
-<p>Save <code>mark-static-repairs.json</code> in the project directory. Replace <code>./docs</code> with your Markdown folder and keep the same repository options. Download again after changing a selection.</p>
+<p>Save <code>mark-static-repairs.json</code> in the project directory. Check the Markdown folder and keep the same repository options. Download again after changing a selection.</p>
 ${
 	websites
 		? `<div id="website-command" hidden>
@@ -383,7 +419,7 @@ ${
 </div>`
 		: ''
 }
-<code class="command" id="review-command">npx mark-static import ./docs --review-file mark-static-repairs.json --dry-run</code>
+<code class="command" id="review-command">npx mark-static import ${folder} --review-file mark-static-repairs.json --dry-run</code>
 <button type="button" class="controls" id="copy-review">Copy offline command</button>
 <p id="local-save">Inspect the settings and remaining issues. Use <code>--write</code> in place of <code>--dry-run</code> to create a new config.</p>
 <p>If you have a config, keep a backup and merge the settings you want by hand. Run <code>mark-static check</code> and <code>mark-static build --strict</code> before publishing.</p>
@@ -401,6 +437,7 @@ export function reviewHtml(
 	recovery,
 	inventory
 ) {
+	const folder = escapeHtml(recovery?.folder ?? './docs');
 	const { affected, total } = issueSummary(unresolved);
 	let errors = 0;
 	for (const page of affected) {
@@ -487,6 +524,8 @@ a { color: var(--accent); text-underline-offset: .2em; }
 h1 { margin-bottom: 0; font-size: 1.75rem; }
 h2 { font-size: 1.1rem; }
 .migration { margin-block: 1.5rem; border-block: 1px solid var(--line); padding-bottom: .8rem; }
+#cutover { scroll-margin-top: 5rem; }
+#cutover li { margin-block: .6rem; }
 .migration summary { font-weight: 600; padding-block: .6rem; color: var(--accent); }
 .migration details + details { border-top: 1px solid var(--line); }
 table { border-collapse: collapse; width: 100%; text-align: left; font-size: .925rem; margin-bottom: .8rem; font-variant-numeric: tabular-nums; }
@@ -546,12 +585,13 @@ input[type="checkbox"] { accent-color: var(--accent); width: 1.1rem; height: 1.1
 <body><main>
 <a href="${escapeHtml(base)}/">← ${escapeHtml(siteName)}</a>
 <h1>Review report</h1>
-${migrationComparison(inventory, recovery, base)}
+${folder === './YOUR-MARKDOWN-FOLDER' ? '<p>Replace <code>./YOUR-MARKDOWN-FOLDER</code> in these commands with the folder you reviewed. Local paths outside the project stay private.</p>' : ''}
+${migrationComparison(inventory, recovery, base, choices, folder)}
 <p><strong>${count(errors, 'build error')} · ${count(total - errors + otherWarnings.length, 'warning')}</strong></p>
 <p>${total ? count(total, 'link or content issue') + ' across ' + count(affected.length, 'page') + '. Select a target to jump to its first occurrence.' : inventory?.download?.partial ? 'No local link or content issues found. Review the partial import before publishing.' : 'No link or content issues found.'}</p>
-<p>Run <code>mark-static import --guide</code> to review repairs and <code>mark-static check</code> for all validation results before publishing.</p>
-${recoveryAdvice(recovery)}
-${selection(choices, errors, options.length, websites.length)}
+<p>Run <code>mark-static import${recovery?.folder ? ' ' + folder : ''} --guide</code> to review repairs and <code>mark-static check</code> for all validation results before publishing.</p>
+${recoveryAdvice(recovery, folder)}
+${selection(choices, errors, options.length, websites.length, folder)}
 ${projectOptions(options, local, base)}
 ${websiteOptions(websites, recovery?.website, byReference)}
 ${sections.join('\n')}

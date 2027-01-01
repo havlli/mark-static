@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="referrer" content="no-referrer" />
+		<meta name="robots" content="noindex" />
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+		/>
+		<title>Connect with Netlify · mark-static</title>
+		<script>
+			(() => {
+				const fragment = location.search ? '' : location.hash.slice(1);
+				history.replaceState(null, '', location.pathname);
+				if (!window.opener) return;
+				// Other GitHub Pages projects can share this origin.
+				const root = location.pathname.replace(/\/netlify-callback\.html$/, '');
+				let openerPath;
+				try {
+					openerPath = window.opener.location.pathname;
+				} catch {
+					return;
+				}
+				if (![root, root + '/', root + '/index.html'].includes(openerPath)) return;
+				window.opener.postMessage({ type: 'mark-static:netlify', fragment }, location.origin);
+			})();
+		</script>
+	</head>
+	<body>
+		Return to your mark-static preview. If this window stays open, close it and reconnect.
+	</body>
+</html>

@@ -1,8 +1,14 @@
 // Included verbatim in the local preview and in index.html. No network or storage.
+/* global enhanceTabs */
 const navigation = document.querySelector('nav');
 const links = [...navigation.querySelectorAll('a')];
 const content = document.querySelector('#content');
 const articles = [...content.querySelectorAll('article')];
+const tabs = new WeakMap();
+// In a shared single-file reader the host supplies only the heading.
+// Resolve it against this document's own generated page ID.
+const focused = articles.length === 1 && window.location.hash.startsWith('#read=');
+if (focused) document.body.classList.add('reader');
 const search = document.querySelector('input');
 const index = articles.map((article, i) =>
 	(links[i].textContent + ' ' + article.textContent).toLowerCase()
@@ -22,6 +28,10 @@ function filter() {
 
 function showPage(focus) {
 	let hash = window.location.hash.slice(1);
+	if (focused && hash.startsWith('read=')) {
+		const heading = hash.slice(5);
+		hash = articles[0].id + (heading ? '-' + heading : '');
+	}
 	const prior = hash.match(/^page-[0-9]+(?=-|$)/)?.[0];
 	if (prior) {
 		const match = articles.find((article) => article.dataset?.legacy === prior);
@@ -55,7 +65,23 @@ function showPage(focus) {
 	} catch {
 		// A malformed fragment still opens its page.
 	}
-	if (!page.contains(target)) target = page;
+	if (!page.contains(target)) {
+		if (focused && notice && hash && hash !== page.id) {
+			notice.textContent = 'This heading was not found. Showing the start of the file.';
+			notice.hidden = false;
+		}
+		target = page;
+	}
+	if (!tabs.has(page) && typeof enhanceTabs === 'function')
+		tabs.set(page, enhanceTabs(page, 'Examples', false));
+	tabs.get(page)?.revealTarget(target);
+	for (
+		let parent = target.parentElement;
+		parent && parent !== page;
+		parent = parent.parentElement
+	) {
+		if (parent.tagName === 'DETAILS') parent.open = true;
+	}
 	content.scrollTop = target === page ? 0 : target.offsetTop - 16;
 	navigation.scrollTo(link.offsetLeft - 12, link.offsetTop - 12);
 	if (focus) target.focus({ preventScroll: true });

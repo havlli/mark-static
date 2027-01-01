@@ -7,10 +7,12 @@ import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
+import { runInNewContext } from 'node:vm';
 import { unzipSync } from 'fflate';
 import { collectSite, deploySite, publish } from '../scripts/publish.mjs';
 import { deploymentChecks } from '../src/lib/netlify.js';
-import { publishReader } from '../src/website/try-publish.js';
+import { connectNetlify } from '../src/website/netlify-oauth.js';
+import { changes, publishReader, readerDestination } from '../src/website/try-publish.js';
 
 const id = '76543210-0001-4abc-9999-000000000001';
 const api = 'https://api.netlify.com/api/v1';
@@ -28,6 +30,147 @@ const token = 'secret-placeholder';
 const wait = async () => {};
 const ready = { id: 'abc123', site_id: id, state: 'ready', draft: true, deploy_ssl_url: preview };
 const response = (value) => globalThis.Response.json(value);
+const origin = 'https://manuals.github.io';
+const callbackPath = '/mark-static/netlify-callback.html';
+
+function signIn() {
+	const popup = {
+		location: new globalThis.URL(origin + callbackPath),
+		close() {
+			this.closed = true;
+		}
+	};
+	const browser = {
+		crypto: globalThis.crypto,
+		location: new globalThis.URL(origin + '/mark-static/?reader=private#try-files'),
+		open(href) {
+			this.auth = new globalThis.URL(href);
+			return popup;
+		},
+		addEventListener(type, receive) {
+			this[type] = receive;
+		},
+		removeEventListener(type, receive) {
+			assert.equal(receive, this[type]);
+			delete this[type];
+		},
+		setInterval(check) {
+			this.check = check;
+		},
+		clearInterval() {
+			delete this.check;
+		},
+		setTimeout(expire) {
+			this.expire = expire;
+		},
+		clearTimeout() {
+			delete this.expire;
+		}
+	};
+	const controller = new globalThis.AbortController();
+	const connected = connectNetlify('public-id', callbackPath, {
+		browser,
+		signal: controller.signal
+	});
+	const state = browser.auth.searchParams.get('state');
+	const send = (fragment, other) =>
+		browser.message({
+			origin,
+			source: popup,
+			data: { type: 'mark-static:netlify', fragment },
+			...other
+		});
+	return { browser, popup, connected, controller, state, send };
+}
+
+test('Netlify OAuth accepts only the initiating popup at the exact Pages callback and clears the fragment', async () => {
+	const { browser, popup, state, connected, send } = signIn();
+	assert.equal(browser.auth.origin + browser.auth.pathname, 'https://app.netlify.com/authorize');
+	assert.ok(state);
+	assert.deepEqual(Object.fromEntries(browser.auth.searchParams), {
+		client_id: 'public-id',
+		response_type: 'token',
+		redirect_uri: origin + callbackPath,
+		state
+	});
+	const spoof = 'state=' + state + '&access_token=other';
+	send(spoof, { origin: 'https://unrelated.example' });
+	send(spoof, { source: {} });
+	popup.location.pathname = '/other/netlify-callback.html';
+	send(spoof);
+	assert.ok(!popup.closed);
+
+	const callback = await fs.readFile(
+		new globalThis.URL('../static/netlify-callback.html', import.meta.url),
+		'utf8'
+	);
+	const script = callback.match(/<script>([\s\S]*?)<\/script>/)[1];
+	for (const pathname of ['/other/', '/mark-static/']) {
+		popup.location.href = origin + callbackPath + '#access_token=' + token + '&state=' + state;
+		const history = {
+			replaceState(data, title, path) {
+				assert.equal(path, callbackPath);
+				popup.location.href = origin + path;
+			}
+		};
+		const opener = {
+			location: { pathname },
+			postMessage(data, target) {
+				assert.equal(popup.location.hash, '');
+				assert.equal(target, origin);
+				assert.equal(pathname, '/mark-static/');
+				browser.message({ origin, source: popup, data });
+			}
+		};
+		runInNewContext(script, { location: popup.location, history, window: { opener } });
+		assert.equal(popup.location.hash, '');
+	}
+	assert.equal(await connected, token);
+	assert.ok(popup.closed);
+	assert.ok(!browser.message && !browser.check && !browser.expire);
+});
+
+test('OAuth rejects replay, malformed credentials and denied access without exposing callback data', async () => {
+	const old = signIn();
+	old.controller.abort();
+	await assert.rejects(old.connected, /cancelled/);
+	for (const fragment of [
+		'access_token=' + token,
+		'state=' + old.state + '&access_token=' + token,
+		'state=STATE&state=STATE&access_token=' + token,
+		'state=STATE&access_token=first&access_token=' + token,
+		'state=STATE&error=access_denied&error_description=' + token,
+		'state=STATE&access_token=' + token + '%0A'
+	]) {
+		const { browser, popup, connected, send, state } = signIn();
+		assert.notEqual(state, old.state);
+		send(fragment.replaceAll('STATE', state));
+		await assert.rejects(connected, (error) => {
+			assert.match(error.message, /Netlify/);
+			assert.ok(!error.message.includes(token));
+			return true;
+		});
+		assert.ok(popup.closed);
+		assert.ok(!browser.message && !browser.check && !browser.expire);
+	}
+});
+
+test('OAuth fails safely when unavailable, blocked, cancelled or timed out', async () => {
+	const browser = { location: { origin }, crypto: globalThis.crypto, open: () => null };
+	for (const path of ['https://unrelated.example' + callbackPath, callbackPath + '?x', '/wrong']) {
+		await assert.rejects(connectNetlify('id', path, { browser }), /unavailable/);
+	}
+	await assert.rejects(connectNetlify('', callbackPath, { browser }), /unavailable/);
+	await assert.rejects(connectNetlify('id', callbackPath, { browser }), /pop-ups/);
+	const cancelled = signIn();
+	cancelled.popup.close();
+	cancelled.browser.check();
+	await assert.rejects(cancelled.connected, /cancelled/);
+	const expired = signIn();
+	expired.browser.expire();
+	await assert.rejects(expired.connected, /timed out/);
+	assert.ok(expired.popup.closed);
+});
 
 async function fixture(t) {
 	const root = await fs.mkdtemp(path.join(tmpdir(), 'publish-'));
@@ -166,6 +309,79 @@ test('the browser publishes only the reviewed HTML and verification headers, wit
 	}
 });
 
+test('a project keeps only public deployment metadata and compares Markdown and image contents', () => {
+	const a = 'a'.repeat(64);
+	const b = 'b'.repeat(64);
+	const manifest = { 'index.md': a, 'old.md': a, 'img/a.png': a, 'old.svg': b, 'stay.md': b };
+	const saved = {
+		site: id,
+		url,
+		pages: ['index.md', 'old.md', 'stay.md'],
+		manifest,
+		deploy: 'old'
+	};
+	assert.deepEqual(readerDestination({ ...saved, token, blob: html }), saved);
+	for (const invalid of [
+		{ site: '' },
+		{ url: 'https://other.invalid/' },
+		{ deploy: undefined },
+		{ deploy: '../bad' },
+		{ pages: ['missing.md'] },
+		{ manifest: { ...manifest, 'index.md': token } },
+		{ manifest: { ...manifest, '../private.md': a } },
+		{ manifest: { ...manifest, 'private.md': a } }
+	])
+		assert.equal(readerDestination({ ...saved, ...invalid }), null);
+	assert.deepEqual(
+		changes(manifest, { 'index.md': b, 'img/a.png': b, 'stay.md': b, 'new.md': a, 'new.jpg': b }),
+		{
+			added: ['new.md', 'new.jpg'],
+			removed: ['old.md', 'old.svg'],
+			edited: ['index.md', 'img/a.png']
+		}
+	);
+});
+
+test('a verified project receives the new deployment ID and rejects stale or incomplete records before upload', async () => {
+	const blob = new globalThis.Blob([html]);
+	const saved = {
+		site: id,
+		url,
+		deploy: 'old',
+		pages: ['index.md'],
+		manifest: { 'index.md': 'a'.repeat(64) }
+	};
+	for (const destination of [null, saved]) {
+		const provider = netlify();
+		const result = await publishReader(blob, token, destination, {
+			...provider,
+			includeDeploy: true
+		});
+		assert.deepEqual(result, { site: id, url, deploy: ready.id });
+		assert.equal(provider.state.live, result.deploy);
+	}
+	for (const live of ['newer', null]) {
+		const provider = netlify({ live });
+		await assert.rejects(
+			publishReader(blob, token, saved, { ...provider, includeDeploy: true }),
+			/changed since.*No files were uploaded/
+		);
+		assert.deepEqual(
+			provider.state.calls.map(({ method }) => method),
+			['GET']
+		);
+		assert.equal(provider.state.live, live);
+	}
+	for (const deploy of [null, undefined, '../bad']) {
+		const provider = netlify();
+		await assert.rejects(
+			publishReader(blob, token, { ...saved, deploy }, provider),
+			/Cannot verify/
+		);
+		assert.equal(provider.state.calls.length, 0);
+	}
+});
+
 test('selection checks only the homepage for a self-contained export and skips redirect stubs', () => {
 	const single = {
 		'index.html': entries['index.html'],
@@ -247,6 +463,31 @@ test('simultaneous changes are not overwritten on promotion or rollback', async 
 		);
 		assert.equal(provider.state.live, 'other');
 		assert.deepEqual(provider.state.restores, changedAt === url ? ['abc123'] : []);
+	}
+});
+
+test('rollback verifies a lost restore response and stops if the site address changes', async () => {
+	for (const renamed of [false, true]) {
+		const provider = netlify({
+			intercept(target, state) {
+				if (target === url) return new globalThis.Response('wrong');
+				if (target.endsWith('/old/restore')) {
+					state.live = 'old';
+					throw new Error(token);
+				}
+				if (renamed && target === api + '/sites/' + id && state.live === ready.id)
+					return response({
+						id,
+						ssl_url: 'https://renamed.netlify.app/',
+						published_deploy: { id: state.live }
+					});
+			}
+		});
+		await assert.rejects(
+			deploySite(entries, { ...provider, site: id, expectedDeploy: 'old' }),
+			renamed ? /Could not confirm rollback/ : /Restored the previous deployment/
+		);
+		assert.equal(provider.state.live, renamed ? ready.id : 'old');
 	}
 });
 
@@ -501,4 +742,206 @@ test('dry run lists production files without credentials, drafts or saved output
 	assert.match(stdout, /No files uploaded or saved/);
 	assert.doesNotMatch(stdout, /secret|placeholder|Wrote site to/);
 	assert.deepEqual((await fs.readdir(cwd)).sort(), ['docs', 'markstatic.config.js']);
+});
+
+test('hosted reader preflight requires the exact callback at the public Pages path', async () => {
+	const { checkCallback } = await import('../scripts/check-reader-publishing.mjs');
+	const { readFile } = await import('node:fs/promises');
+	const source = await readFile(
+		new globalThis.URL('../static/netlify-callback.html', import.meta.url)
+	);
+	const base = 'https://owner.github.io/manual';
+	const expected = base + '/netlify-callback.html';
+	const check = (body, status = 200) =>
+		checkCallback(base, {
+			request: async (url, options) => {
+				assert.equal(url, expected);
+				assert.equal(options.credentials, 'omit');
+				assert.equal(options.redirect, 'error');
+				return new globalThis.Response(body, {
+					status,
+					headers: { 'Content-Type': 'text/html; charset=utf-8' }
+				});
+			}
+		});
+	assert.equal(await check(source), expected);
+	await assert.rejects(check('Another site'), /differs/);
+	await assert.rejects(check('Missing', 404), /HTTP 404/);
+	await assert.rejects(checkCallback('https://user@example.com/'), /HTTPS/);
+});
+
+test('publication compares effective repairs and matched bookmarks separately from file edits', async () => {
+	const { readerSession } = await import('../src/website/try-session.js');
+	const read = readerSession('', '');
+	const files = [
+		['index.md', '[A](/old/a) [B](/old/b)'],
+		['a.md', '# A'],
+		['b.md', '# B']
+	].map(([path, text]) => ({ path, file: new globalThis.Blob([text]) }));
+	const original = await read({ files });
+	const first = await read({ repairs: [{ from: '/old/', to: '/' }] });
+	const pages = original.included;
+	const dest = { site: id, deploy: ready.id, url, pages, manifest: original.manifest };
+	const stored = readerDestination({ ...dest, token });
+	assert.deepEqual(stored, dest);
+	assert.deepEqual(changes(stored.manifest, first.manifest), {
+		added: [],
+		removed: [],
+		edited: [],
+		settings: ['Link repairs']
+	});
+	const legacy = (n) =>
+		new globalThis.Blob([
+			'<nav aria-label="Pages"><a href="#page-' + n + '">Home<small>index.md</small></a></nav>'
+		]);
+	const second = await read({ legacy: legacy(1) });
+	const third = await read({ legacy: legacy(2) });
+	assert.deepEqual(changes(first.manifest, second.manifest).settings, ['Old page bookmarks']);
+	assert.deepEqual(changes(third.manifest, second.manifest).settings, ['Old page bookmarks']);
+	assert.deepEqual(changes(original.manifest, third.manifest).settings, [
+		'Link repairs',
+		'Old page bookmarks'
+	]);
+	const copy = await read({ save: true });
+	const reopened = await readerSession('', '')({ files: copy.snapshot, saved: copy });
+	assert.deepEqual(changes(third.manifest, reopened.manifest), {
+		edited: [],
+		added: [],
+		removed: []
+	});
+	const old = Object.fromEntries(pages.map((path) => [path, original.manifest[path]]));
+	assert.ok(readerDestination({ ...dest, manifest: old }));
+	assert.equal(changes(old, first.manifest).untracked, true);
+	for (const bad of [{ ':repairs': token }, { ':unexpected': 'a'.repeat(64) }]) {
+		assert.equal(readerDestination({ ...dest, manifest: { ...original.manifest, ...bad } }), null);
+	}
+});
+
+test('preflight checks the actual homepage OAuth configuration, including disabled builds', async () => {
+	const { checkCallback, checkClient } = await import('../scripts/check-reader-publishing.mjs');
+	const { publicClientId } = await import('../src/website/netlify-oauth.js');
+	const source = await fs.readFile(
+		new globalThis.URL('../static/netlify-callback.html', import.meta.url)
+	);
+	const base = 'https://owner.github.io/manual/';
+	const marker = (id) => '<meta name="mark-static-netlify-client" content="' + id + '" />';
+	const request = async (target, options) => {
+		assert.equal(options.redirect, 'error');
+		assert.equal(options.credentials, 'omit');
+		assert.ok([base, base + 'netlify-callback.html'].includes(target));
+		return new globalThis.Response(target === base ? marker('app-id') : source, {
+			headers: { 'content-type': 'text/html' }
+		});
+	};
+	assert.equal(
+		await checkCallback(base, { request, clientId: 'app-id' }),
+		base + 'netlify-callback.html'
+	);
+	await assert.rejects(checkCallback(base, { request, clientId: '' }), /configuration differs/);
+	assert.doesNotThrow(() => checkClient(marker(''), ''));
+	for (const html of ['', marker(''), marker('app-id') + marker('app-id'), marker(token)]) {
+		assert.throws(
+			() => checkClient(html, 'app-id'),
+			(error) => !error.message.includes(token)
+		);
+	}
+	assert.equal(publicClientId('  app-id '), 'app-id');
+	for (const invalid of ['nfp_Secret', '<script>', 'x?y', 'id-with\nnewline']) {
+		assert.throws(() => publicClientId(invalid), /public OAuth/);
+	}
+});
+
+test('sign in, publish, reopen and update the same reader while protecting a concurrent release', async () => {
+	const { readerSession } = await import('../src/website/try-session.js');
+	const read = readerSession('', '');
+	const first = await read({
+		files: [{ path: 'index.md', file: new globalThis.Blob(['# First']) }]
+	});
+	let live;
+	let generation = 0;
+	const uploads = new Map();
+	const restores = [];
+	let badResponse = false;
+	const request = async (target, options) => {
+		const deploy = 'rev' + generation;
+		const draft = 'https://' + deploy + '--example-manual.netlify.app/';
+		if (!target.startsWith(api + '/')) {
+			assert.equal(options.headers, undefined);
+			assert.equal(options.credentials, 'omit');
+			if (target === draft) return new globalThis.Response(uploads.get(deploy));
+			if (target === url)
+				return new globalThis.Response(badResponse ? 'old CDN version' : uploads.get(live));
+			assert.fail('Unexpected verification address');
+		}
+		assert.equal(options.headers.Authorization, 'Bearer ' + token);
+		if (target === api + '/sites') {
+			assert.equal(generation, 0);
+			return response({ id });
+		}
+		if (target === api + '/sites/' + id)
+			return response({
+				id,
+				ssl_url: url,
+				published_deploy: live ? { id: live, site_id: id } : null
+			});
+		if (target === api + '/sites/' + id + '/deploys') {
+			const body = JSON.parse(options.body);
+			assert.equal(body.draft, true);
+			assert.deepEqual(Object.keys(body.files).sort(), ['/_headers', '/index.html']);
+			generation++;
+			return response({
+				id: 'rev' + generation,
+				site_id: id,
+				draft: true,
+				state: 'prepared',
+				required: Object.values(body.files)
+			});
+		}
+		if (target === api + '/deploys/' + deploy + '/files/index.html') {
+			uploads.set(deploy, options.body);
+			return response({});
+		}
+		if (target === api + '/deploys/' + deploy + '/files/_headers') return response({});
+		if (target === api + '/deploys/' + deploy)
+			return response({
+				id: deploy,
+				site_id: id,
+				draft: true,
+				state: 'ready',
+				deploy_ssl_url: draft
+			});
+		if (target.endsWith('/restore')) {
+			live = target.split('/').at(-2);
+			restores.push(live);
+			return response({});
+		}
+		assert.fail('Unexpected API request');
+	};
+	async function publishPage(page, destination) {
+		const login = signIn();
+		login.send('state=' + login.state + '&access_token=' + token);
+		const result = await publishReader(page.preview, await login.connected, destination, {
+			includeDeploy: true,
+			request,
+			wait
+		});
+		assert.equal(result.url, url);
+		assert.equal(result.deploy, live);
+		assert.deepEqual(uploads.get(live), new Uint8Array(await page.preview.arrayBuffer()));
+		return readerDestination({ ...result, pages: page.included, manifest: page.manifest });
+	}
+	const destination = await publishPage(first, null);
+	const saved = globalThis.structuredClone({ ...(await read({ save: true })), destination });
+	const open = readerSession('', '');
+	const reopened = await open({ files: saved.snapshot, saved });
+	assert.deepEqual(reopened.manifest, destination.manifest);
+	const edit = await open({ edit: { path: 'index.md', text: '# Updated' } });
+	const updated = await publishPage(edit, readerDestination(saved.destination));
+	assert.deepEqual(restores, ['rev1', 'rev2']);
+	await assert.rejects(publishPage(first, saved.destination), /No files were uploaded/);
+	assert.equal(generation, 2);
+	badResponse = true;
+	await assert.rejects(publishPage(first, updated), /Restored the previous deployment/);
+	assert.equal(live, 'rev2');
+	assert.deepEqual(restores, ['rev1', 'rev2', 'rev3', 'rev2']);
 });

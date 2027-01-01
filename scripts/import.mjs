@@ -4,7 +4,15 @@ import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { compileDocs } from './compile-docs.mjs';
-import { commonJSConfig, detectImport, relativeDir } from './detect-import.mjs';
+import { footnoteLabels } from '../src/lib/markdown/footnotes.js';
+import {
+	commonJSConfig,
+	detectImport,
+	formatInput,
+	migrationPresets,
+	presetInputs,
+	relativeDir
+} from './detect-import.mjs';
 import { siblingDocuments } from './sibling-docs.mjs';
 import { collectReferences, localRepairs } from './automatic-repairs.mjs';
 import { suggestExternalLinks } from './external-link-suggestions.mjs';
@@ -26,7 +34,10 @@ import {
 	detectRepository,
 	recoveryReport,
 	repositoryHint,
-	repositoryFlags
+	repositoryOptions,
+	repositoryFlags,
+	repositoryPathFlag,
+	shellPath
 } from './repository-recovery.mjs';
 import { configSource, resolveContent, resolveRepositoryContent } from './project.mjs';
 import {
@@ -36,10 +47,84 @@ import {
 	trustedWebsite
 } from './review-recovery.mjs';
 import { apiReview, verifyWebsite } from './verify-api.mjs';
-import { importWarning } from '../src/lib/server/import-report.js';
+import { firstRecovery, importWarning, trialResult } from '../src/lib/server/import-report.js';
+import { readReaderProject, readerApprovals } from '../src/lib/server/reader-project.js';
 import { websiteScope } from '../src/lib/review-website.js';
+import { safePath } from '../src/lib/import-source.js';
+import { isDraftSource } from '../src/lib/visibility.js';
 
 const filename = 'markstatic.config.js';
+
+// Show copyable POSIX commands only for paths that survive terminal display.
+function presetCommand(id, dir, mdx = false) {
+	const source = shellPath(dir.startsWith('-') ? './' + dir : dir);
+	if (!source) return;
+	return `npx mark-static import ${source} --preset ${id}${mdx ? ' --static-mdx' : ''} --guide`;
+}
+
+async function chooseManual(root, id, interactive) {
+	const { name, source } = migrationPresets[id];
+	const matches = await presetInputs(root, id);
+	if (!matches.length)
+		throw new Error(
+			`Cannot identify the ${name} manual. Look for ${source}. Run npx mark-static sources or pass the Markdown directory to npx mark-static import --preset ${id}.`
+		);
+	if (matches.length === 1 && !matches[0].truncated && !matches[0].explicit) return matches[0].path;
+	const choices = matches.slice(0, 20);
+	const lines = [`Choose a ${name} manual before importing.`];
+	for (const [i, item] of choices.entries()) {
+		const label = item.explicit
+			? '. includes all public Markdown under the project root, even unlisted files.'
+			: formatInput(item);
+		lines.push(`  ${i + 1}. ${label}`);
+		const dir = relativeDir(process.cwd(), path.join(root, item.path));
+		const command = presetCommand(id, dir, !item.pages && item.mdx);
+		if (command) lines.push('     ' + command);
+	}
+	if (matches.length > choices.length) lines.push('Run npx mark-static sources for more folders.');
+	if (!interactive) throw new Error(lines.join('\n'));
+	console.log(lines.join('\n'));
+	const rl = createInterface({ input: process.stdin, output: process.stdout });
+	try {
+		const answer = (await rl.question('Choose a manual by number: ')).trim();
+		if (!/^[1-9]\d*$/.test(answer) || !choices[answer - 1])
+			throw new Error('Invalid manual number. No files changed.');
+		return choices[answer - 1].path;
+	} finally {
+		rl.close();
+	}
+}
+
+function migrationGuide(plan, values) {
+	const id = values.preset;
+	const { name, advice } = migrationPresets[id];
+	const commands = {};
+	// Do not suggest a simplified import that drops recovery flags or reviewed repairs.
+	const simple = Object.entries(values).every(
+		([key, value]) =>
+			['preset', 'static-mdx', 'guide', 'json', 'dry-run', 'write'].includes(key) ||
+			(Array.isArray(value) && !value.length)
+	);
+	const dir = plan.readerProject ? path.dirname(plan.config.content.dir) : plan.config.content.dir;
+	const command = simple && presetCommand(id, dir, plan.config.staticMdx);
+	if (command) {
+		if (plan.mdxFiles && !plan.config.staticMdx) commands.mdx = presetCommand(id, dir, true);
+		if (!values.write && !lstatSync(filename, { throwIfNoEntry: false }))
+			commands.write = command + ' --write';
+	}
+	commands.check = 'npx mark-static check';
+	commands.review = 'npx mark-static build --review';
+	commands.preview = 'npx mark-static preview --review';
+	return { id, name, advice, commands };
+}
+
+function printPreset({ name, advice, commands }) {
+	console.log(`\n${name} migration\n${advice}`);
+	if (commands.mdx) console.log('Review MDX as static Markdown\n  ' + commands.mdx);
+	if (commands.write) console.log('Review and save the current settings\n  ' + commands.write);
+	console.log('After saving or merging the config, check and preview the migration');
+	console.log('  ' + commands.check + '\n  ' + commands.review + '\n  ' + commands.preview + '\n');
+}
 
 // Always reconstruct local destinations from current renderer proposals.
 function reviewedLinksById(links, ids) {
@@ -82,6 +167,40 @@ async function validateImport(options) {
 		diagnostics,
 		prefixes: suggestUrlPrefixes(evidence.missing, options.siblings?.conflicts)
 	};
+}
+
+// Try just the leading local rule without mutating the plan or approving it.
+// The review form offers per-source heading repairs, not global aliases.
+async function trialRepair(options, repairs, links, recovery, before) {
+	const rule = repairs.find(
+		({ setting }) => setting === 'urlPrefixes' || (!recovery && setting === 'fragmentAliases')
+	);
+	const heading =
+		recovery &&
+		links.find(
+			(link) =>
+				link.kind === 'heading' &&
+				link.severity === 'error' &&
+				link.suggestion &&
+				!link.suggestion.pageOnly
+		);
+	if (!rule && !heading) return;
+	const config = globalThis.structuredClone(options.config);
+	let id;
+	if (heading && (!rule || heading.occurrences > rule.occurrences)) {
+		id = heading.suggestion.id;
+		applyLinkRepairs(config, links, reviewedLinksById(links, [id]));
+	} else {
+		id = recovery
+			? recovery.options.find(
+					(item) => item.setting === rule.setting && item.from === rule.from && item.to === rule.to
+				)?.id
+			: rule.id;
+		if (!id) return;
+		applyRepairs(config, [rule], [rule.id]);
+	}
+	const trial = await compileDocs({ ...options, config });
+	return { id, before, after: trial.errors.length };
 }
 
 // A single file may sit beside an entire checkout. Keep the same scope as
@@ -141,7 +260,9 @@ export async function planImport(
 		linkRepairs = [],
 		groupRepairs = [],
 		reviewIds = [],
+		project,
 		recovery,
+		compare = true,
 		website,
 		websiteBase,
 		checkWebsite,
@@ -149,7 +270,12 @@ export async function planImport(
 		onManifest
 	} = {}
 ) {
-	const detected = detectRepository(content, repository);
+	// A portable snapshot has no implicit checkout. Keep discovery inside
+	// the selected sources unless the user supplies a companion repository.
+	const detected = detectRepository(
+		content,
+		repository ?? (project && { root: content, source: content })
+	);
 	const { config, frameworks, repositoryRoot, homepage, major, packages } = detected;
 	if (mirror) {
 		for (const [name, version] of detectImport(mirror).packages) {
@@ -164,6 +290,7 @@ export async function planImport(
 		}
 	}
 	config.content = { dir: relativeDir(root, content) };
+	if (project?.imagePaths.size) config.readerImages = [...project.imagePaths];
 	const notes = new Set();
 	if (staticMdx) config.staticMdx = true;
 	const hosted = new Set();
@@ -221,10 +348,6 @@ export async function planImport(
 					Object.values(config.includeRoots).join(', ') +
 					'.'
 			);
-	}
-	if (config.siblingAssets) {
-		if (!compiled.siblingImages.size) delete config.siblingAssets;
-		else notes.add('Review referenced images from ' + config.siblingAssets + ' before publishing.');
 	}
 	if (!staticMdx && mdxFiles)
 		notes.add(
@@ -295,10 +418,12 @@ export async function planImport(
 	let anchors = sourceAnchors(compiled);
 	const suggestions = suggestRepairs(content, compiled, externalLinkSuggestions, roots, anchors);
 	const reviewed = recovery?.mappings(compiled, suggestions, externalLinkSuggestions) ?? [];
+	const readerProject = project && (await readerApprovals(project, compiled));
+	const approved = readerProject?.applied.map(({ id }) => id) ?? [];
 	const repairs = applyRepairs(
 		config,
 		suggestions,
-		[...repairIds, ...reviewed],
+		[...repairIds, ...reviewed, ...approved],
 		acceptExternalLinks
 	);
 	if (repairs.appliedRepairs.length) {
@@ -427,6 +552,17 @@ export async function planImport(
 				'. Reimport to refresh the saved navigation.'
 		);
 	}
+	const siblings = [...compiled.siblingImages.keys()].sort();
+	if (!siblings.some((name) => name.startsWith('assets/'))) delete config.siblingAssets;
+	if (config.siblingMedia) {
+		const files = siblings
+			.filter((name) => name.startsWith('media/'))
+			.map((name) => name.slice('media/'.length));
+		if (files.length) config.siblingMedia.files = files;
+		else delete config.siblingMedia;
+	}
+	if (siblings.length)
+		notes.add('Review referenced images before publishing (' + siblings.join(', ') + ').');
 	if (compiled.repositoryImages.size)
 		notes.add(
 			'Review images referenced by repository documents before publishing: ' +
@@ -434,17 +570,55 @@ export async function planImport(
 				'.'
 		);
 	onManifest?.(manifest);
-	const recoveryHint = !repository && repositoryHint(compiled);
-	if (recovery) {
-		recovery.hint = recoveryHint;
-		recovery.mirror = needsMirror;
-	}
+	if (recovery) recovery.mirror = needsMirror;
 	const inventory = migration.report(compiled);
 	const warning = importWarning(inventory.download);
 	if (warning) warnings.push(warning);
+	const guidance = {};
+	if (!repository) {
+		const checkout = repositoryHint(compiled);
+		if (checkout) {
+			const download = inventory.download;
+			if (download?.repositoryPath && download.pages > download.missingPages)
+				checkout.flag = repositoryPathFlag(download.repositoryPath);
+			guidance.checkout = checkout;
+		}
+	}
+	if (compare && repairs.appliedRepairs.every(({ id }) => approved.includes(id))) {
+		if (repository?.matchedSource && !mirror && !acceptRedirects) {
+			// Compare the same published copy with discovery confined to the copy.
+			// Do not look for a second checkout or repeat online verification.
+			const detached = await planImport(
+				root,
+				content,
+				staticMdx,
+				false,
+				undefined,
+				[],
+				{ root: content, source: content },
+				undefined,
+				{ compare: false, project }
+			).catch(() => undefined);
+			if (detached)
+				guidance.checkoutTrial = { before: detached.errors.length, after: errors.length };
+		}
+		if (errors.length) {
+			const trial = await trialRepair(
+				options,
+				repairs.repairSuggestions,
+				unresolvedLinks,
+				recovery,
+				errors.length
+			).catch(() => undefined);
+			if (trial) guidance.repairTrial = trial;
+		}
+	}
 	return {
 		config,
-		repositoryRecovery: recoveryReport(root, content, detected, compiled),
+		...(Object.keys(guidance).length && { guidance }),
+		...(readerProject && { readerProject }),
+		repositoryRecovery:
+			project && !repository ? undefined : recoveryReport(root, content, detected, compiled),
 		frameworks,
 		pages: manifest.pages.length,
 		migration: { ...inventory, initialIssues },
@@ -460,7 +634,7 @@ export async function planImport(
 		...repairs,
 		...(websiteVerification && { websiteVerification }),
 		issueGroups: groupIssues(compiled.diagnostics, anchors),
-		notes: recoveryHint ? [recoveryHint, ...notes] : [...notes],
+		notes: guidance.checkout ? [guidance.checkout.hint, ...notes] : [...notes],
 		errors,
 		warnings
 	};
@@ -472,12 +646,18 @@ export async function planReview({ root, content, repository }, sitemap) {
 	const inspect = (recovery, mdx = false) =>
 		planImport(root, content, mdx, false, undefined, [], repository, undefined, {
 			recovery,
+			compare: !mdx,
 			sitemap,
 			websiteBase: ''
 		});
 	const recovery = reviewRecovery();
 	const plan = await inspect(recovery);
-	const { options, hint } = recovery;
+	const { options } = recovery;
+	// A shareable report must never reveal an absolute path, parent folders
+	// outside the project or the location of a private checkout.
+	const dir = relativeDir(root, content);
+	const selected = !repository || repository.matchedSource;
+	const folder = selected && safePath(dir) && !isDraftSource(dir + '/') && shellPath('./' + dir);
 	const { images = 0, examples = 0, links = 0 } = plan.repositoryRecovery ?? {};
 	const { initialIssues, mappings, conflicts, unmapped } = plan.migration;
 	const summary = {
@@ -499,7 +679,8 @@ export async function planReview({ root, content, repository }, sitemap) {
 				website,
 				occurrences
 			})),
-		hint,
+		folder: folder || (dir === '.' ? '.' : './YOUR-MARKDOWN-FOLDER'),
+		guidance: plan.guidance,
 		images,
 		examples,
 		links,
@@ -537,6 +718,7 @@ export async function planReview({ root, content, repository }, sitemap) {
 function printContentIssues(issues) {
 	if (!issues.length) return;
 	const labels = {
+		...footnoteLabels,
 		'myst-label': 'ambiguous MyST label',
 		'myst-role': 'unsupported MyST role',
 		'myst-directive': 'unsupported MyST directive',
@@ -633,11 +815,91 @@ function printRepairs(items, numbered) {
 	}
 }
 
+function printGuidance(plan) {
+	const { checkout, checkoutTrial, repairTrial } = plan.guidance ?? {};
+	if (checkoutTrial) console.log(trialResult(checkoutTrial, true));
+	const first = plan.errors.length && firstRecovery(plan.guidance, plan.repairSuggestions);
+	if (first?.checkout) {
+		const where = checkout.folder
+			? ' including ' + checkout.occurrences + ' under ' + checkout.folder
+			: '';
+		console.log(
+			'Try the matching checkout first. Estimated scope · ' +
+				count(checkout.errors, 'error') +
+				where +
+				'. Confirm the result with a dry run.'
+		);
+		if (repairTrial) {
+			const rule = plan.repairSuggestions.find(({ id }) => id === repairTrial.id);
+			console.log(line('  ' + rule.from + ' → ' + rule.to + ' · ' + trialResult(repairTrial)));
+		}
+	} else if (first) {
+		const { item, trial, occurrences } = first;
+		const label =
+			item.setting === 'fragmentAliases'
+				? 'heading alias'
+				: item.setting === 'urlPrefixes'
+					? 'URL prefix'
+					: item.setting;
+		const result = trial
+			? trialResult(trial)
+			: 'Estimated scope · ' + count(occurrences, 'reference');
+		console.log('Review the ' + label + ' first. ' + result + '.');
+		if (item.from) console.log(line('  ' + item.from + ' → ' + item.to));
+		console.log('  Preview with --accept-repair ' + item.id + ' --dry-run before saving.');
+	}
+	if (checkout) {
+		console.log(checkout.hint);
+		const dir = plan.readerProject
+			? path.dirname(plan.config.content.dir)
+			: plan.config.content.dir;
+		const selected = shellPath(dir.startsWith('-') ? './' + dir : dir);
+		if (selected)
+			console.log(
+				'  npx mark-static import ' +
+					selected +
+					' --repository ../upstream' +
+					(checkout.flag ? ' ' + checkout.flag : '') +
+					(plan.config.staticMdx ? ' --static-mdx' : '') +
+					' --dry-run'
+			);
+		console.log(
+			'Use a trusted checkout of the same release. Review added files and external links before publishing.'
+		);
+	}
+}
+
 function printReport(plan, source, guide, interactive, reviewFile = false) {
 	console.log(
 		line(`Found ${count(plan.pages, 'documentation page')} in ${plan.config.content.dir}.`)
 	);
+	if (plan.readerProject) {
+		const { version, applied, resolved, stale } = plan.readerProject;
+		console.log(
+			'Opened an extracted mark-static project. Revalidated ' +
+				count(applied.length, 'reader repair') +
+				'.'
+		);
+		if (version === 1 && applied.length)
+			console.log(
+				'This older project stored prefix pairs only. Check the current matches before saving.'
+			);
+		for (const { from, occurrences } of resolved)
+			console.log(
+				line(
+					'No repair needed for ' +
+						from +
+						'. The CLI already resolves ' +
+						count(occurrences, 'link') +
+						'.'
+				)
+			);
+		for (const { from, to, reason } of stale)
+			console.log(line('Skipped stale reader repair ' + from + ' → ' + to + '. ' + reason));
+	}
 	if (plan.frameworks.length) console.log('Detected ' + plan.frameworks.join(', ') + '.');
+	printGuidance(plan);
+	if (plan.preset) printPreset(plan.preset);
 	printMigration(plan.migration);
 	if (plan.config.sharedMarkdown)
 		console.log(
@@ -667,6 +929,14 @@ function printReport(plan, source, guide, interactive, reviewFile = false) {
 					count(links, 'repository link') +
 					'.'
 			);
+		if (matchedSource) {
+			const flag = repositoryPathFlag(path);
+			if (flag) console.log('To repeat this match, pair --repository with ' + flag + '.');
+			if (links)
+				console.log(
+					'Repository links are external. Check reader access and the target version before publishing.'
+				);
+		}
 	}
 	if (!guide && source.length <= 3000) console.log('\n' + source);
 	else
@@ -711,8 +981,9 @@ function printReport(plan, source, guide, interactive, reviewFile = false) {
 				count(plan.imageRepairs.length, 'image reference') +
 				' by removing URL prefixes. Use --json to review the paths.'
 		);
-	for (const note of plan.notes.slice(0, 5)) console.log(line(note));
-	if (plan.notes.length > 5) console.log('Use --json to see all import notes.');
+	const notes = plan.notes.filter((note) => note !== plan.guidance?.checkout?.hint);
+	for (const note of notes.slice(0, 5)) console.log(line(note));
+	if (notes.length > 5) console.log('Use --json to see all import notes.');
 	const { repairSuggestions, appliedRepairs } = plan;
 	if (appliedRepairs.length) {
 		console.log('Applied ' + count(appliedRepairs.length, 'reviewed repair') + '.');
@@ -745,12 +1016,15 @@ function printReport(plan, source, guide, interactive, reviewFile = false) {
 	printRepairs(guide ? repairSuggestions : repairSuggestions.slice(0, 5), interactive);
 	if (!guide)
 		console.log('Use --guide to review all suggestions and choose repairs in a terminal.');
-	if (!interactive)
+	if (!interactive) {
+		const initial = firstRecovery(plan.guidance, repairSuggestions);
+		const id = initial?.id ?? repairSuggestions[0].id;
 		console.log(
 			'Preview a fix with --accept-repair ' +
-				repairSuggestions[0].id +
+				id +
 				' --dry-run. Repeat --accept-repair to combine fixes.'
 		);
+	}
 	if (repairSuggestions.some(({ setting }) => setting === 'externalLinks'))
 		console.log('Use --accept-external-links to include all suggested HTTPS mappings.');
 }
@@ -779,8 +1053,9 @@ async function guideImport(plan, buildPlan, write, commonJS, manifest) {
 		}
 		if (plan.unresolvedLinks.length)
 			plan = await guideLinks(rl, plan, manifest, (repairs) => buildPlan(ids, repairs));
-		if (plan.appliedRepairs.length)
-			console.log('To repeat this selection, add ' + replayFlags(plan.appliedRepairs));
+		const automatic = new Set(plan.readerProject?.applied.map(({ id }) => id));
+		const chosen = plan.appliedRepairs.filter(({ id }) => !automatic.has(id));
+		if (chosen.length) console.log('To repeat this selection, add ' + replayFlags(chosen));
 		if (write) {
 			const source = configSource(plan.config, commonJS);
 			if (source.length <= 3000) console.log('\n' + source);
@@ -802,6 +1077,7 @@ export async function importDocs(args) {
 			'dry-run': { type: 'boolean' },
 			json: { type: 'boolean' },
 			guide: { type: 'boolean' },
+			preset: { type: 'string' },
 			'accept-repair': { type: 'string', multiple: true, default: [] },
 			'review-file': { type: 'string' },
 			website: { type: 'string' },
@@ -819,6 +1095,8 @@ export async function importDocs(args) {
 	});
 	if (positionals.length > 1) throw new Error('Expected one Markdown file or directory.');
 	if (values.write && values['dry-run']) throw new Error('Choose --write or --dry-run.');
+	if (values.preset !== undefined && !Object.hasOwn(migrationPresets, values.preset))
+		throw new Error('Choose a migration preset: ' + Object.keys(migrationPresets).join(', '));
 	const root = process.cwd();
 	const reviewApi = apiReview(values['verify-api']);
 	const selection =
@@ -831,11 +1109,33 @@ export async function importDocs(args) {
 	const reviewIds = selection?.repairs ?? [];
 	const recovery = selection?.recovery && reviewRecovery(selection.recovery);
 	if (selection?.recovery?.some((id) => id.startsWith('mdx-'))) values['static-mdx'] = true;
-	const { content, repository, singleFile } = await resolveRepositoryContent(
-		root,
-		positionals[0],
-		values
-	);
+	const ids = values['accept-repair'];
+	const interactive =
+		values.guide &&
+		!values.json &&
+		!values['accept-external-links'] &&
+		!selection &&
+		!values['repair-link'].length &&
+		!values['repair-group'].length &&
+		!ids.length &&
+		process.stdin.isTTY &&
+		process.stdout.isTTY;
+	let [directory] = positionals;
+	const project =
+		directory !== undefined || values.repository === undefined
+			? readReaderProject(path.resolve(directory ?? root))
+			: undefined;
+	if (project) directory = project.content;
+	if (values.preset && directory === undefined && values['repository-path'] === undefined) {
+		const checkout = repositoryOptions(values.repository);
+		const manual = await chooseManual(checkout?.root ?? root, values.preset, interactive);
+		if (checkout) values['repository-path'] = manual;
+		else directory = manual;
+	}
+	const { content, repository, singleFile } =
+		project && values.repository === undefined && values['repository-path'] === undefined
+			? { content: await resolveContent(directory) }
+			: await resolveRepositoryContent(root, directory, values);
 	const sitemap = readSitemap(values.sitemap);
 	const mirror =
 		values['generated-docs'] === undefined
@@ -853,20 +1153,15 @@ export async function importDocs(args) {
 					ids,
 					repository,
 					reviewApi,
-					{ ...repairs, sitemap, acceptRedirects: values['accept-redirects'] }
+					{
+						...repairs,
+						project,
+						sitemap,
+						acceptRedirects: values['accept-redirects'],
+						compare: !values.write && !selection
+					}
 				);
-	const ids = values['accept-repair'];
 	const commonJS = commonJSConfig(root);
-	const interactive =
-		values.guide &&
-		!values.json &&
-		!values['accept-external-links'] &&
-		!selection &&
-		!values['repair-link'].length &&
-		!values['repair-group'].length &&
-		!ids.length &&
-		process.stdin.isTTY &&
-		process.stdout.isTTY;
 	let manifest;
 	let plan = await buildPlan(ids, {
 		reviewIds,
@@ -888,8 +1183,18 @@ export async function importDocs(args) {
 	}).catch((error) => {
 		if (values.json && error.websiteVerification)
 			console.log(JSON.stringify({ websiteVerification: error.websiteVerification }, null, 2));
+		if (
+			values.preset &&
+			error.message.startsWith('No Markdown content pages') &&
+			error.message.includes('--static-mdx')
+		) {
+			const command = presetCommand(values.preset, relativeDir(root, content), true);
+			if (command)
+				error.message += '\nReview MDX as static Markdown. JSX does not run.\n  ' + command;
+		}
 		throw error;
 	});
+	if (values.preset) plan.preset = migrationGuide(plan, values);
 	if (interactive) {
 		printReport(plan, '', true, true);
 		plan = await guideImport(plan, buildPlan, values.write, commonJS, manifest);

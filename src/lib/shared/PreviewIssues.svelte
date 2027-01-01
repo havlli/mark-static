@@ -57,6 +57,15 @@
 			<a href={asset(reportFile)} data-sveltekit-reload class="underline underline-offset-2">
 				View full report
 			</a>
+			{#if !import.meta.env.MARK_STATIC_SINGLE_FILE}
+				<a
+					href={asset(reportFile + '#cutover')}
+					data-sveltekit-reload
+					class="underline underline-offset-2"
+				>
+					Cutover checklist
+				</a>
+			{/if}
 		</div>
 	{/if}
 	{#if report.importIssue}

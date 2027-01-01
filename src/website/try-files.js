@@ -126,25 +126,23 @@ export async function inspectFiles(files) {
 }
 
 export function initialScope({ choices, paths, folders, prefix = '' }) {
+	const readme = paths.find((path) => /^readme\.(md|markdown)$/i.test(path));
 	// Dropping the manual itself is already a choice. A chapter named
 	// "guide" or a table of contents must not replace the rest of the manual.
 	if (
 		paths.length <= 200 &&
 		(docsDirectories.includes(prefix.slice(0, -1).toLowerCase()) ||
-			(choices.length === 1 &&
+			(!readme &&
+				choices.length === 1 &&
 				choices[0].path === 'guide' &&
 				paths.some((path) => !path.includes('/') && !/^readme\./i.test(path))))
 	)
 		return { folder: '' };
 	if (choices.length === 1) return { folder: choices[0].path + '/' };
 	if (choices.length > 1) return { choices };
-	const readme = paths.find((path) => /^readme\.(md|markdown)$/i.test(path));
-	if (
-		readme &&
-		paths.some((path) => path.includes('/')) &&
-		!paths.every((path) => /(?:^|\/)readme\.(?:md|markdown)$/i.test(path)) &&
-		paths.every((path) => path === readme || path.includes('/'))
-	) {
+	// A changelog or a second README must never opt the rest of a checkout
+	// into a one-page preview. Known manuals above keep their normal scope.
+	if (readme && paths.length > 1 && paths.length <= 200) {
 		return { folder: '', excluded: paths.filter((path) => path !== readme) };
 	}
 	if (paths.length > 200 && folders.length) {
@@ -159,7 +157,7 @@ export function initialScope({ choices, paths, folders, prefix = '' }) {
 	return { folder: '' };
 }
 
-export async function readFiles(files, folder = '') {
+export async function readFiles(files, folder = '', reuse, progress) {
 	const index = Array.isArray(files) ? await inspectFiles(files) : files;
 	const { items, bytes, label } = index;
 	const selected = new Set();
@@ -181,7 +179,7 @@ export async function readFiles(files, folder = '') {
 				});
 			continue;
 		}
-		const { size } = entry;
+		const size = index.edits?.get(path)?.length ?? entry.size;
 		if (!Number.isSafeInteger(size) || size < 0 || (total += size) > 32 * MiB)
 			throw new Error('Choose up to 32 MB of Markdown and images after extraction.');
 		if (markdown.test(path)) {
@@ -201,7 +199,11 @@ export async function readFiles(files, folder = '') {
 		folders = new Set();
 	for (const [path, entry] of items) {
 		if (!selected.has(entry.name)) continue;
-		const file = extracted ? extracted[entry.name] : entry.file;
+		const file =
+			index.edits?.get(path) ??
+			reuse?.sources.get(path) ??
+			reuse?.images.get(path) ??
+			(extracted ? extracted[entry.name] : entry.file);
 		if (markdown.test(path)) documents.push({ path, file });
 		else images.set(path, file);
 	}
@@ -210,6 +212,7 @@ export async function readFiles(files, folder = '') {
 	for (let start = 0; start < documents.length; start += 6) {
 		const batch = documents.slice(start, start + 6);
 		const bytes = await Promise.all(batch.map(({ file }) => fileBytes(file)));
+		if (documents.length > 6) progress?.({ done: start + batch.length, total: documents.length });
 		for (const [i, { path }] of batch.entries()) {
 			const data = bytes[i];
 			let page;
@@ -240,6 +243,12 @@ export async function readFiles(files, folder = '') {
 			omitted.push({ path, reason: 'Included excerpt · review with the CLI' });
 		}
 	}
+	if (!docs.length && omitted.some((entry) => /\.mdx$/i.test(entry.path))) {
+		const count = omitted.filter((entry) => /\.mdx$/i.test(entry.path)).length;
+		throw new Error(
+			`Found ${count} MDX ${count === 1 ? 'file' : 'files'} and no readable public Markdown. The browser skips MDX. Review a static conversion with the CLI. Interactive components need manual review.`
+		);
+	}
 	if (!docs.length)
 		throw new Error(
 			'No readable public Markdown found. Choose a non-empty .md or .markdown file without draft, hidden or private flags.'
@@ -264,6 +273,13 @@ export function siteZip(html) {
 	return zipSync({ 'index.html': strToU8(html) }, { level: 6 });
 }
 
+export function projectPath(path) {
+	const name = 'project/' + path;
+	if (!included(name))
+		throw new Error('Shorten long or deeply nested paths before saving the project.');
+	return name;
+}
+
 // A project is a snapshot of the reviewed sources. Never serialize the
 // unfiltered checkout, excluded pages or a provider credential.
 export async function snapshotFiles(collection, { folder, included, references }) {
@@ -272,7 +288,7 @@ export async function snapshotFiles(collection, { folder, included, references }
 		const bytes =
 			collection.sources.get(source) ?? (await fileBytes(collection.images.get(source)));
 		files.push({
-			path: 'project/' + source.slice(folder.length),
+			path: projectPath(source.slice(folder.length)),
 			file: new globalThis.Blob([bytes])
 		});
 	}

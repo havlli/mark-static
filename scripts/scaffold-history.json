@@ -25,7 +25,8 @@
 			"36a905930dbb9f3fce1c",
 			"0adea938f9c2273b521a",
 			"be217a6124f6010a3041",
-			"c6090e6d994145a5b19e"
+			"c6090e6d994145a5b19e",
+			"d088e49d4b0c1b608a18"
 		],
 		"scripts/generate-content.mjs": [
 			"5b431ca131ac4cb7acf1",
@@ -39,7 +40,8 @@
 			"6bc2d11251ced6aa6b7d",
 			"4aad2c40f187accb1e99",
 			"6fe5bb3bbe8c2b28f58d",
-			"4c73ca10afeafca41544"
+			"4c73ca10afeafca41544",
+			"86c4d0af630151dabb5a"
 		],
 		"src/app.css": [
 			"8f493f682471246a58d6",
@@ -53,7 +55,8 @@
 		"src/lib/markdown/metadata.js": [
 			"6ede403dc1305553ba43",
 			"88ee5f56ee37e16d5c0a",
-			"53a07654de7420e7f864"
+			"53a07654de7420e7f864",
+			"4c4025bf69ec6c6ec4eb"
 		],
 		"src/lib/markdown/render-content.js": [
 			"6d7f8f708e8b2bfc97fa",
@@ -64,7 +67,8 @@
 			"d609a9545791bea4b80e",
 			"2f1b1b850b4d3e6c2c1f",
 			"1b2fd724779cba880485",
-			"88e6b0bc4b287f5d6caa"
+			"88e6b0bc4b287f5d6caa",
+			"2ad143d117f523d656a2"
 		],
 		"src/lib/messages.js": ["068b8392014b6894dbea", "669195aa6ebecd32d4af"],
 		"src/lib/shared/BaseAnchor.svelte": ["c6e303bc50d19586b84a", "f87f72b8507ed32009a7"],
@@ -102,7 +106,8 @@
 			"756964ebc132271ca3f3",
 			"321af4fa3f81b0917863",
 			"dcb4d6cd69dc46853a81",
-			"27594d4349b0e6fd995b"
+			"27594d4349b0e6fd995b",
+			"ffb7d7011829e2ac1ca5"
 		],
 		"src/routes/+page.svelte": [
 			"2b280de3ccfcdbe26812",
@@ -164,7 +169,8 @@
 			"e46338283fcc196b3d5e",
 			"812bea7b98bc9f1289c3",
 			"e6439d7f8e90a0a4a6b5",
-			"8f7211c2be25f9b4f0a6"
+			"8f7211c2be25f9b4f0a6",
+			"81b1158c8ba9e1757a0d"
 		],
 		"vite.config.js": ["0524f6a285f43b70908a", "4eb37a7ca1bc92f82e32", "2fa177cfb2eff8c5e571"]
 	},
@@ -207,7 +213,8 @@
 		"src/lib/shared/PreviewIssues.svelte": [
 			"975594b6e69d81363d8e",
 			"9cfe450725042357b62d",
-			"53d4caa375ac441d3f0e"
+			"53d4caa375ac441d3f0e",
+			"a54c894eb01150e4fa56"
 		],
 		"src/lib/server/review.js": [
 			"6eec99bff6215f2f519f",
@@ -217,7 +224,8 @@
 			"f6334077341e804ddf6b",
 			"a12dd44c264c3c92b9ff",
 			"8bf2e8a23debd20887ce",
-			"677faa1f74843a5a1b63"
+			"677faa1f74843a5a1b63",
+			"17b6be0de113020f75c6"
 		],
 		"scripts/link-suggestions.mjs": [
 			"46a300e07b50bf872b72",
@@ -229,7 +237,8 @@
 			"864b54c9a096f6c7e01c",
 			"c90a58cb4fdd329624cc",
 			"134265474cb42dba21c3",
-			"5fa0627608509bb7775c"
+			"5fa0627608509bb7775c",
+			"ffc0ef9ee14703734085"
 		],
 		"src/lib/review-selection.js": [
 			"725184edca21349e637e",
@@ -246,7 +255,8 @@
 			"c86846304665ba7640fe",
 			"1a938cc19a7c67adeaa6",
 			"bdaaca4215d1a25eb300",
-			"1c4a8f32ec90acf670cd"
+			"1c4a8f32ec90acf670cd",
+			"e561dc0207b68d1bb60a"
 		],
 		"src/hooks.server.js": ["0cae2ef16af9431c33cc"],
 		"src/lib/markdown/article.css": [
@@ -254,7 +264,11 @@
 			"512ed9d9d3a4a73bc329",
 			"a9548fc1713e17f8cc9b"
 		],
-		"src/lib/markdown/blocks.css": ["de75963482916bef3d22", "efe7e0ae72fdd517993d"],
+		"src/lib/markdown/blocks.css": [
+			"de75963482916bef3d22",
+			"efe7e0ae72fdd517993d",
+			"9f127fc46fc02a5a24cc"
+		],
 		"src/lib/shared/ArticleOutline.svelte": ["54b56d638251eda3330d"],
 		"src/lib/markdown/homepage.js": ["77b93cb228b9d9126464", "a17747ff79756198be8c"],
 		"src/lib/shared/ArticleNavigation.svelte": ["4d53ed4ab5d4f0983b65"],
@@ -262,7 +276,8 @@
 			"ccdb0555269f97421a54",
 			"2c6dfc2176f8cc15fa1c",
 			"c5a02f101be81903c7b4",
-			"ac0f2968de37e3795a5f"
+			"ac0f2968de37e3795a5f",
+			"f25778211c05d86a19ab"
 		],
 		"scripts/summary.mjs": ["231ef5f0aee5e8314428", "9b7fdc3398bb7f4425bc"],
 		"scripts/myst.mjs": ["57d1495f9a9411d0a2cf", "843632af5e9a73e2ec10"],
@@ -271,7 +286,13 @@
 		"scripts/navigation-config.mjs": ["ccad9885b91ac216848e", "27c019961db73054d941"],
 		"scripts/historical-references.mjs": ["96eba458709fcefff03d"],
 		"scripts/shared-markdown.mjs": ["c7cceeaaacb89ec049ba"],
-		"src/lib/import-source.js": ["da2992e08ccbd8876c4a"]
+		"src/lib/import-source.js": ["da2992e08ccbd8876c4a", "cafd0c94871c36a84142"],
+		"src/lib/markdown/blocks.js": ["d8db250fa9583ef7a967"],
+		"src/lib/markdown/component-anchors.js": ["b16ecd65afbacaeca718"],
+		"src/lib/markdown/controls.js": ["692412f543aed51b27c7"],
+		"src/lib/markdown/tabs.js": ["ebe9f6fd72fa55d338a0"],
+		"src/lib/netlify.js": ["81aed5f874f5a2eb528a"],
+		"src/lib/server/import-report.js": ["5f327199fde38dbd2c9c"]
 	},
 	"dependencies": {
 		"dom-serializer": "^3.1.1",

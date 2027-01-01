@@ -1,6 +1,10 @@
 export const reportFile = 'mark-static-review.html';
 
 export const labels = {
+	'missing-footnote': 'Missing footnote definition',
+	'duplicate-footnote': 'Duplicate footnote definition',
+	'unused-footnote': 'Unused footnote definition',
+	'empty-footnote': 'Empty footnote',
 	'myst-label': 'Ambiguous MyST label',
 	'myst-role': 'Unsupported MyST role',
 	'myst-directive': 'Unsupported or incomplete MyST directive',

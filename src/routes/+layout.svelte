@@ -1,7 +1,7 @@
 <script module>
 	import { contentManifest } from 'virtual:mark-static/content';
 	import { createReader } from '#lib/editions.js';
-	import { site } from '#lib/site-config.js';
+	import { site, siteConfig } from '#lib/site-config.js';
 	import { asset } from '$app/paths';
 
 	const read = createReader(contentManifest, site.docsLabel, async (file) => {
@@ -71,6 +71,12 @@
 <svelte:head>
 	{#if import.meta.env.MARK_STATIC_REVIEW}
 		<meta name="robots" content="noindex, nofollow" />
+	{/if}
+	{#if siteConfig.canonicalBase && (page.route.id === '/' || page.data.page)}
+		<link
+			rel="canonical"
+			href={siteConfig.canonicalBase + encodeURI(page.data.page?.route ?? '/')}
+		/>
 	{/if}
 	{#if alternates.length > 1}
 		{#each alternates as item (item.locale)}

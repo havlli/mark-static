@@ -337,6 +337,12 @@ async function indexDocument(context, file) {
 async function indexDirectory(context, absolutePath, pending) {
 	const { excluded } = context;
 	const entries = await readDirectory(context, absolutePath);
+	// A previous production snapshot inside the source may contain Markdown
+	// for articles that are private or deleted in the current selection.
+	if (entries.some((entry) => entry.name === '.mark-static-build' && entry.isFile())) {
+		context.pageEntries.set(absolutePath, []);
+		return;
+	}
 	const pageEntries = entries.filter((entry) => {
 		const file = path.join(absolutePath, entry.name);
 		if (entry.name.startsWith('.') || entry.name === 'node_modules' || excluded.has(file))

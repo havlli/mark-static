@@ -4,10 +4,12 @@ import { parseDocument } from 'htmlparser2';
 import { Marked, Tokenizer } from 'marked';
 import sanitizeHtml from 'sanitize-html';
 import { docsBlock } from './blocks.js';
+import { footnoteDefinition, footnoteReference } from './footnotes.js';
+import { visibleTokens } from './visible-html.js';
 import { mystLabel, mystRole } from './myst.js';
 import { mystDirective } from './myst-directives.js';
 
-const extensions = [docsBlock, mystLabel, mystRole];
+const extensions = [docsBlock, footnoteDefinition, footnoteReference, mystLabel, mystRole];
 const markdownLexer = new Marked({ extensions: [...extensions, mystDirective()] });
 
 // Metadata and rendered headings need the same inline URL boundaries.
@@ -139,7 +141,7 @@ function homeContent({ pageType, layout, title, hero, features }) {
 }
 
 export function headingTitle(tokens, literalReferences = false) {
-	return tokens
+	return visibleTokens(tokens)
 		.map((token) => {
 			const label = token.tokens
 				? headingTitle(token.tokens, literalReferences)
@@ -231,7 +233,8 @@ function markdownPageTitle(tokens) {
 	// Some imported articles start at level two, sometimes after an attribution.
 	// A later subsection or one of several peer headings isn't a page title.
 	const first = tokens.find(
-		(token) => !['space', 'def', 'blockquote', 'mystLabel'].includes(token.type)
+		(token) =>
+			!['space', 'def', 'footnoteDefinition', 'blockquote', 'mystLabel'].includes(token.type)
 	);
 	if (
 		first?.type === 'heading' &&
@@ -316,13 +319,14 @@ export function extractMetadata(markdown, includes) {
 		? new Marked({ extensions: [...extensions, include, mystDirective(include.expandMyst)] })
 		: markdownLexer;
 	const tokens = lexer.lexer(markdown, { ...lexer.defaults, tokenizer: new MarkdownTokenizer() });
-	const headings = includes ? flattenIncludes(tokens) : tokens;
+	const visible = visibleTokens(tokens);
+	const headings = includes ? visibleTokens(flattenIncludes(visible)) : visible;
 	return {
 		references: tokens.links,
-		setupScripts: tokens
+		setupScripts: visible
 			.filter(({ type, raw }) => type === 'html' && /^<script setup(?:\s[^>]*)?>/.test(raw))
 			.map(({ raw }) => raw),
-		generatedSections: tokens.some(
+		generatedSections: visible.some(
 			(token) => token.type === 'html' && /^<!--\s*auto[- ]?generated\b/i.test(token.raw)
 		),
 		markdownTitle: markdownPageTitle(headings),

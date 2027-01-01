@@ -127,3 +127,19 @@
 .page-content [data-ms-panel] > :last-child {
 	margin-bottom: 0;
 }
+
+.page-content [role='doc-endnotes'] {
+	margin-top: 2rem;
+	border-top: 1px solid var(--ms-border);
+	padding-top: 0.75rem;
+	font-size: 0.925em;
+}
+
+.page-content [role='doc-endnotes'] li,
+.page-content [role='doc-noteref'] {
+	scroll-margin-top: 4rem;
+}
+
+.page-content [role='doc-backlink'] {
+	white-space: nowrap;
+}

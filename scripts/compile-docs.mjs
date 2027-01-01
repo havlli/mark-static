@@ -7,6 +7,7 @@ import {
 	prepareMarkdown,
 	resolveFragment
 } from '../src/lib/markdown/render-content.js';
+import { mappedImages, projectImages } from '../src/lib/reader-project.js';
 import { messagesFor } from '../src/lib/messages.js';
 import { websiteAsset } from '../src/lib/review-website.js';
 import { createContentManifest, isLandingFile, stripOrderPrefix } from './generate-content.mjs';
@@ -14,6 +15,7 @@ import { planRedirects } from './redirects.mjs';
 import { snippetRoots } from './snippet-roots.mjs';
 import { inheritedLink } from './shared-markdown.mjs';
 import { labelKey } from '../src/lib/markdown/myst.js';
+import { footnoteAdvice, footnoteLabels } from '../src/lib/markdown/footnotes.js';
 import { mappedPage, matchPrefixes, prefixPath, urlPrefixes } from './url-prefixes.mjs';
 import {
 	absent,
@@ -335,28 +337,44 @@ function prefixedImage(context, source, url, { raw, file, asset }) {
 	return match;
 }
 
-// A literal ../assets/ reference can leave a VuePress manual by one
-// directory. Never use that folder for absolute URLs, downloads or SVGs.
+function rasterImage(file) {
+	return imageExtension.test(file) && !/\.svg$/i.test(file);
+}
+
+// Discovery checks literal references against a trusted sibling directory.
+// Saved imports and exports also pin the reviewed list of filenames.
+export function resolveSiblingMedia(contentRoot, setting, discovering = false) {
+	if (setting === undefined) return;
+	const { dir, files } = setting ?? {};
+	if (typeof dir !== 'string') throw new Error('siblingMedia requires a relative dir.');
+	const root = resolveDirectory(contentRoot, dir, 'siblingMedia');
+	if (discovering && files === undefined) return { root };
+	if (!Array.isArray(files) || !files.every((file) => isPublicPath(file) && rasterImage(file)))
+		throw new Error('siblingMedia.files must list the reviewed raster image filenames.');
+	return { root, files: new Set(files) };
+}
+
+// Only a literal reference leaving the manual by one directory can use
+// its sibling folder. Never use it for absolute URLs, downloads or SVGs.
 function siblingImage(context, source, url, { raw, file }) {
-	const root = context.siblingAssets;
+	const folder = /^(?:\.\.\/)+(assets|media)\//.exec(raw)?.[1];
+	if (!folder) return;
+	const root = folder === 'assets' ? context.siblingAssets : context.siblingMedia?.root;
 	if (
 		!root ||
-		!file.startsWith('../assets/') ||
-		!/^(?:\.\.\/)+assets\//.test(raw) ||
-		!imageExtension.test(file) ||
-		/\.svg$/i.test(file) ||
+		!rasterImage(file) ||
 		context.linkRepairs.has(JSON.stringify([source, 'image', url]))
 	)
 		return;
 	const output = referenceTail(raw);
 	if (!output || '../' + output !== file || !absent(context.contentRoot, output)) return;
-	const relative = output.slice('assets/'.length);
+	const relative = output.slice(folder.length + 1);
+	if (folder === 'media' && context.siblingMedia.files?.has(relative) === false) return;
 	const stat = publicEntry(root, relative, { stayInCheckout: true });
-	const absolute = path.join(root, relative);
 	if (!stat?.isFile()) return;
+	const absolute = path.join(root, relative);
 	context.watchImage?.(absolute);
-	context.siblingImages.set(output, absolute);
-	return { output, file: absolute };
+	return { output, file: absolute, sibling: true };
 }
 
 function resolveAsset(context, source, url, key, resource) {
@@ -925,6 +943,16 @@ function resolveResource(context, page, resource, nearby) {
 		);
 		return null;
 	}
+	if (key === 'src' && context.readerImages) {
+		const image = context.readerImages.get(sourceOf(page))?.get(url);
+		if (image) {
+			const file = path.join(context.contentRoot, image.path);
+			context.watchImage?.(file);
+			const href = publishAsset(context, image.path, file);
+			if (!href) throw new Error('Conflicting reader image path: ' + image.path);
+			return href;
+		}
+	}
 	const resolved = isExternalUrl(url) ? url : resolveLocalResource(context, page, resource, nearby);
 	// Prerendering parses even off-site URLs. Check the final destination
 	// here because a local-looking label can resolve to a remote reference.
@@ -1188,6 +1216,7 @@ function resolveLocalResource(
 				resolved.output,
 				url
 			);
+		if (resolved.sibling) context.siblingImages.set(resolved.output, resolved.file);
 		return href + suffix;
 	}
 
@@ -1451,10 +1480,11 @@ export async function collectContentFiles(
 	if (externalIncludes) {
 		for (const [output, absolute] of siblingImages) {
 			files.delete(output);
+			const folder = output.split('/', 1)[0];
 			externalIncludes.set('sibling:' + output, {
 				absolute,
-				relative: output.slice('assets/'.length),
-				siblingImage: true
+				relative: output.slice(folder.length + 1),
+				siblingImage: folder
 			});
 		}
 	}
@@ -1563,6 +1593,21 @@ export async function compileDocs(options, cache = createCache()) {
 			for (const source of changed) cache.documents.delete(path.join(contentRoot, source));
 			return compileDocs(options, cache);
 		}
+	}
+	// Resolve only actual image references against the extracted project.
+	// The configuration contains no remote address or query parameters.
+	if (options.config?.readerImages !== undefined) {
+		const images = projectImages(options.config.readerImages, (file) =>
+			publicEntry(contentRoot, file, { stayInCheckout: true })?.isFile()
+		);
+		if (!images)
+			throw new Error('Invalid readerImages. Check the images in the extracted project.');
+		const readerImages = new Map();
+		for (const [source, { resources }] of prepared) {
+			const urls = resources.filter(({ key }) => key === 'src').map(({ url }) => url);
+			readerImages.set(source, await mappedImages(images, source, urls));
+		}
+		options = { ...options, readerImages };
 	}
 	// Only render HTML and update the live cache after link repairs settle.
 	const filename = indexFilenames(contentRoot, cache.directories);
@@ -1700,6 +1745,11 @@ function resolvePages(
 		singleFile: manifest.singleFile,
 		imageRoot: resolveImageRoot(contentRoot, options.config?.imageRoot),
 		siblingAssets: resolveDirectory(contentRoot, options.config?.siblingAssets, 'siblingAssets'),
+		siblingMedia: resolveSiblingMedia(
+			contentRoot,
+			options.config?.siblingMedia,
+			!!(options.autoRepair || options.importProject)
+		),
 		siblingImages: new Map(),
 		staticRoot: options.staticRoot ?? path.join(options.rootDir, 'static'),
 		onMissing: options.onMissing,
@@ -1711,6 +1761,7 @@ function resolvePages(
 		externalLinks: externalLinks(options.config?.externalLinks),
 		urlPrefixes: urlPrefixes(options.config?.urlPrefixes),
 		linkRepairs: linkRepairs(options.config?.linkRepairs),
+		readerImages: options.readerImages,
 		repositoryPath: repositoryDirectory(contentRoot, options.config?.site?.repositoryPath),
 		fragmentAliases: options.config?.fragmentAliases,
 		prepared,
@@ -1783,6 +1834,19 @@ function resolvePages(
 				file
 			);
 		const result = prepared.get(source);
+		for (const { kind, label } of result.footnoteIssues) {
+			// Keep arbitrary markup and URL parameters out of shared diagnostics.
+			const target = /^[\p{L}\p{M}\p{N}_.:-]{1,128}$/u.test(label) ? label : undefined;
+			const ref = target ? ' [^' + target + ']' : '';
+			record(source, kind, target);
+			report(
+				'linkWarning',
+				kind,
+				source + ': ' + footnoteLabels[kind] + ref + '. ' + footnoteAdvice[kind],
+				source,
+				target
+			);
+		}
 		for (const name of result.mystUnsupportedRoles) {
 			record(source, 'myst-role', name);
 			report(

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { URL } from 'node:url';
-import { findAll } from 'domutils';
+import { findAll, innerText } from 'domutils';
 import { parseDocument } from 'htmlparser2';
 import { currentHeading } from '../src/lib/shared/outline.js';
 import { parseMarkdown } from '../src/lib/markdown/metadata.js';
@@ -148,6 +148,88 @@ test('preserves IPv6 hosts without unescaping URL paths or changing examples', a
 	assert.ok(html.includes('src="https://[2001:db8::1]/image.png"'));
 	assert.ok(html.includes('<code>https://[::1]</code>'));
 	assert.ok(html.includes('href="https://example.org/%5B::1%5D"'));
+});
+
+test('footnotes preserve Markdown and give every reference a unique, collision-free backlink', async () => {
+	const prepared = await prepareMarkdown(
+		[
+			'[^other]: OtherMarker',
+			'# Notes[^café]',
+			'<a name="fnref-1"></a>',
+			'## Existing {#fn-1}',
+			'Again[^CAFE\u0301][^other]. [Plain][ordinary]',
+			'[^café]: First **marker**. [Guide](guide.md)\n\n    Second paragraph with `code`.\n\n    - A list item',
+			'[ordinary]: page.md'
+		].join('\r\n\r\n')
+	);
+	assert.deepEqual(prepared.footnoteIssues, []);
+	assert.deepEqual(
+		prepared.resources.map(({ url }) => url),
+		['page.md', 'guide.md']
+	);
+	assert.deepEqual(prepared.headings[0], { depth: 1, title: 'Notes', id: 'notes' });
+	const article = parseDocument(prepared.render([]));
+	const refs = findAll((node) => node.attribs.role === 'doc-noteref', article.children);
+	const backs = findAll((node) => node.attribs.role === 'doc-backlink', article.children);
+	const ids = findAll((node) => node.attribs.id || node.attribs.name, article.children).map(
+		({ attribs }) => attribs.id || attribs.name
+	);
+	assert.equal(new Set(ids).size, ids.length);
+	assert.equal(refs.length, 3);
+	assert.deepEqual(
+		refs.map((ref) => ref.attribs.href),
+		['#fn-1-1', '#fn-1-1', '#fn-2']
+	);
+	assert.deepEqual(
+		backs.map((back) => back.attribs.href),
+		refs.map((ref) => '#' + ref.attribs.id)
+	);
+	for (const { attribs } of [...refs, ...backs]) {
+		assert.ok(prepared.anchors.has(attribs.href.slice(1)));
+		assert.ok(attribs['aria-label']);
+	}
+	assert.match(
+		prepared.sections.find(({ id }) => id === 'fn-1-1').text,
+		/First marker\. Guide Second paragraph with code\. A list item/
+	);
+	assert.equal(prepared.sections.find(({ id }) => id === 'fn-2').text, 'OtherMarker');
+});
+
+test('footnotes keep escaped, linked, and code examples literal and sanitize every note body', async () => {
+	const prepared = await prepareMarkdown(
+		[
+			'\\[^escaped] `[^code]` <code>[^inline]</code> [Link [^literal]](page.md) [^label](guide.md)',
+			'~~~md\n[^fence]: Not a note\n[^fence]\n~~~',
+			'    [^indented]: Not a note either',
+			'See[^real].',
+			'[^real]: [Unsafe](javascript:bad()) <img src="local.png" onerror="run()"> <script>run()</script>',
+			'<span data-ms-footnote="forged">Kept</span>',
+			'<div data-ms-footnote="another">Also kept</div>'
+		].join('\n\n')
+	);
+	assert.deepEqual(prepared.footnoteIssues, []);
+	const html = prepared.render([]);
+	assert.equal(html.match(/role="doc-noteref"/g).length, 1);
+	assert.match(html, /href="page.md">Link \[\^literal\]<\/a>/);
+	assert.match(html, /href="guide.md">\^label<\/a>/);
+	assert.match(innerText(parseDocument(html).children), /\[\^fence\]: Not a note/);
+	assert.match(html, /\[\^indented\]: Not a note either/);
+	assert.match(html, /Kept[\s\S]*Also kept/);
+	assert.match(html, /src="local.png"/);
+	assert.doesNotMatch(html, /data-ms-footnote|<script|javascript:|onerror|run\(\)/);
+});
+
+test('compact Docusaurus tab groups parse only complete panels and preserve surrounding text', async () => {
+	const html = await renderMarkdownContent(
+		[
+			'<Tabs><TabItem value="a">Alpha **one**</TabItem><TabItem value="b">Beta</TabItem></Tabs>',
+			'<Tabs>Before<TabItem value="a">Between</TabItem>After</Tabs>'
+		].join('\n\n'),
+		testPage
+	);
+	assert.equal(html.match(/data-ms-panel=/g).length, 2);
+	assert.match(html, /Alpha <strong>one<\/strong>[\s\S]*Beta/);
+	assert.match(html, /BeforeBetweenAfter/);
 });
 
 test('renders labeled code groups with highlighting, fallback labels and literal delimiters', async () => {

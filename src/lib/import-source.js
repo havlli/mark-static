@@ -75,3 +75,54 @@ export function githubOptions(url, values = {}) {
 		throw new Error('Expected a safe relative folder for --path.');
 	return { project: owner + '/' + repo, ref, folder: target };
 }
+
+const displayOption =
+	/^(?:(?:raw|plain)=(?:true|false|0|1)|short_path=[a-f0-9]{7,40}|tab=readme-ov-file|ref_type=(?:heads|tags))$/;
+const anchor = /^(?:@[\w.-]+\/)?[\p{L}\p{M}\p{N}_.:-]+$/u;
+
+export function githubHeading(value) {
+	if (!value) return;
+	let heading;
+	try {
+		heading = decodeURIComponent(value);
+	} catch {
+		throw new Error('Copy the complete GitHub heading link.');
+	}
+	if (heading.length > 256 || !anchor.test(heading))
+		throw new Error('Use a GitHub heading link without extra parameters.');
+	return heading;
+}
+
+export function githubFileUrl(project, ref, file) {
+	return `https://github.com/${project}/blob/${ref}/${file.replaceAll(' ', '%20')}`;
+}
+
+// Check the original spelling before URL parsing can erase credentials, ports,
+// encoded separators or dot segments. Only %20 is decoded in a file path.
+export function githubAddress(address, values) {
+	const match =
+		typeof address === 'string' &&
+		address.length <= 2048 &&
+		/^https:\/\/(github\.com|raw\.githubusercontent\.com)\/([^?#]+)(?:\?([^#]*))?(?:#(.*))?$/i.exec(
+			address
+		);
+	if (
+		!match ||
+		!publicUrl('https://github.com/' + match[2].replaceAll('%20', '_')) ||
+		(match[3] && !match[3].split('&').every((option) => displayOption.test(option)))
+	)
+		throw new Error('Use a public HTTPS GitHub URL without credentials or private parameters.');
+	const [, host, path, , hash] = match;
+	const heading = githubHeading(hash);
+	const [owner, name, ...parts] = path.split('/');
+	if (host.toLowerCase() === 'raw.githubusercontent.com' || parts[0] === 'raw') {
+		if (host.toLowerCase() === 'github.com') parts.shift();
+		if (parts[0] === 'refs' && ['heads', 'tags'].includes(parts[1])) parts.splice(0, 2);
+		parts.unshift('blob');
+	}
+	const pathname = '/' + [owner, name, ...parts].join('/').replaceAll('%20', ' ');
+	const options = githubOptions({ pathname }, values);
+	const { project, ref, file } = options;
+	const url = file ? githubFileUrl(project, ref, file) : 'https://github.com/' + path;
+	return { ...options, heading, url: url + (heading ? '#' + encodeURIComponent(heading) : '') };
+}

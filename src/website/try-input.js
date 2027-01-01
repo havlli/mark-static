@@ -1,29 +1,14 @@
+import { included } from '../lib/reader-project.js';
+
+export { included, markdown, needsReview } from '../lib/reader-project.js';
+
 // Capture paths before passing Files to a worker. webkitRelativePath isn't
 // preserved by all structured-clone implementations.
-const ignored = /^(?:node_modules|__MACOSX|_?drafts?|dist|build|coverage|vendor)$/i;
-const supported = /\.(?:md|markdown|png|jpe?g|gif|webp|svg)$/i;
-export const markdown = /\.(?:md|markdown)$/i;
-
 export function checkCount(count) {
 	if (count > 30000)
 		throw new Error(
 			'Choose a folder or ZIP with up to 30,000 entries, or run npx mark-static dev in your project.'
 		);
-}
-
-export function included(path, directory = false) {
-	return (
-		path.length <= 512 &&
-		(directory || supported.test(path)) &&
-		!/(?:^|[/.])_?drafts?\.(?:md|markdown)$/i.test(path) &&
-		!/[\\:\p{Cc}\p{Cf}]/u.test(path) &&
-		path
-			.split('/')
-			.every(
-				(part, depth) =>
-					depth < 32 && part && part.length <= 255 && !part.startsWith('.') && !ignored.test(part)
-			)
-	);
 }
 
 // Retain names of omitted documentation for local review. No contents from

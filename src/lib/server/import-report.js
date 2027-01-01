@@ -5,10 +5,49 @@ import { Parser } from 'htmlparser2';
 import { marked } from 'marked';
 import { sourceOf } from '../../../scripts/compile-docs.mjs';
 import { relativeDir } from '../../../scripts/detect-import.mjs';
-import { safePath } from '../import-source.js';
-import { websiteBase } from '../review-website.js';
+import { githubAddress, safePath } from '../import-source.js';
+import { isDraftSource } from '../visibility.js';
+import { websiteBase, websitePath } from '../review-website.js';
 
 export const importFile = 'mark-static-import.json';
+
+// A measured trial supersedes a rule's raw occurrence count. A checkout
+// without a trial can only be ranked by the unresolved paths it might cover.
+export function firstRecovery(guidance, options, links = []) {
+	const { checkout, repairTrial } = guidance ?? {};
+	let first = checkout?.errors ? { checkout, impact: checkout.errors } : undefined;
+	for (const item of [...options, ...links]) {
+		if (item.severity === 'warning' || item.suggestion?.pageOnly) continue;
+		const id = item.suggestion?.id ?? item.id;
+		const trial =
+			id === repairTrial?.id
+				? repairTrial
+				: item.setting === 'staticMdx'
+					? { before: item.before, after: item.errors }
+					: undefined;
+		const occurrences = item.occurrences ?? item.links?.length ?? 0;
+		const impact = trial ? trial.before - trial.after : occurrences;
+		if (
+			impact > 0 &&
+			(!first || impact > first.impact || (impact === first.impact && trial && !first.trial))
+		)
+			first = { id, item, trial, impact, occurrences };
+	}
+	return first;
+}
+
+export function trialResult({ before, after }, checkout = false) {
+	const errors = (n) => n + (n === 1 ? ' error' : ' errors');
+	if (checkout)
+		return (
+			'Import comparison · ' +
+			errors(before) +
+			' in the copy alone → ' +
+			errors(after) +
+			' with the matching checkout.'
+		);
+	return 'Import trial · ' + errors(before) + ' → ' + errors(after);
+}
 
 // Both downloads and reviewer selections may come from an unfamiliar project.
 // Bound the read, reject non-regular files and never follow a report symlink.
@@ -34,8 +73,13 @@ const reasons = new Set([
 	'Image limit',
 	'Unsupported format',
 	'Non-HTML link',
+	'Ambiguous Markdown link',
+	'Heading unavailable in the imported page. Link kept on the original site.',
 	'Empty or oversized file',
 	'Omitted unsupported or out-of-scope image',
+	'Heading unavailable in the imported page',
+	'Local destination unavailable',
+	'Hidden, unsafe or linked path',
 	'draft',
 	'hidden',
 	'private',
@@ -46,8 +90,31 @@ function validCount(value) {
 	return Number.isSafeInteger(value) && value >= 0;
 }
 
+// Only show the original public folder if the pinned page URLs agree. This
+// is a display hint, never permission to read the path or use a checkout.
+function githubFolder({ source, scope, commit, pages }) {
+	if (typeof commit !== 'string' || !/^[a-f0-9]{40}$/i.test(commit)) return;
+	let origin;
+	try {
+		origin = githubAddress(source);
+	} catch {
+		return;
+	}
+	if (origin.file && (origin.file !== scope || pages.length !== 1)) return;
+	if (origin.folder && origin.folder !== scope) return;
+	const folder = origin.file ? path.posix.dirname(origin.file) : scope;
+	if (folder !== '.' && (!safePath(folder) || isDraftSource(folder + '/'))) return;
+	const prefix = 'https://raw.githubusercontent.com/' + origin.project + '/' + commit + '/';
+	for (const { file, url } of pages) {
+		const name = path.posix.join(folder, file.slice(5));
+		if (origin.file && name !== origin.file) return;
+		if (url !== prefix + name.split('/').map(encodeURIComponent).join('/')) return;
+	}
+	return folder;
+}
+
 // Downloaded projects have one fixed layout. A report never chooses a source
-// directory, link destination, command, or file to read. Older reports have
+// directory, link destination or file to read. Older reports have
 // no dependency or code totals, so also inspect the final article markup.
 export function readImportReport(contentDir) {
 	if (path.basename(contentDir) !== 'docs') return;
@@ -64,13 +131,25 @@ export function readImportReport(contentDir) {
 			skipped,
 			code,
 			partial,
+			maxPages,
+			discoveredPageUrls,
+			edits,
 			codeWarnings = [],
 			dependencies = []
 		} = data;
 		const dependencyCount = data.dependencyCount ?? dependencies.length;
 		if (
-			!['website', 'github'].includes(kind) ||
-			!websiteBase(source) ||
+			!['website', 'github', 'html'].includes(kind) ||
+			(kind === 'html'
+				? !safePath(source) || source.includes('/')
+				: !websiteBase(
+						kind === 'github' && typeof source === 'string' ? source.replaceAll('%20', '_') : source
+					)) ||
+			(edits !== undefined &&
+				(kind !== 'website' ||
+					!Array.isArray(edits?.conflicts) ||
+					!Array.isArray(edits.preserved) ||
+					edits.conflicts.length + edits.preserved.length > 100)) ||
 			!Array.isArray(pages) ||
 			!pages.length ||
 			!Array.isArray(images) ||
@@ -116,8 +195,19 @@ export function readImportReport(contentDir) {
 			if (!flagged.has(source)) flagged.set(source, []);
 			flagged.get(source).push(block);
 		}
+		const repositoryPath = kind === 'github' && githubFolder(data);
 		return {
 			kind,
+			...(repositoryPath && { repositoryPath }),
+			...(kind !== 'github' &&
+				validCount(maxPages) &&
+				maxPages > 0 &&
+				maxPages <= 100 && {
+					maxPages,
+					...(validCount(discoveredPageUrls) &&
+						discoveredPageUrls >= pages.length &&
+						discoveredPageUrls <= (kind === 'html' ? 10000 : 101) && { discoveredPageUrls })
+				}),
 			host: kind === 'website' ? new URL(source).hostname : undefined,
 			files,
 			pages: pages.length,
@@ -126,7 +216,17 @@ export function readImportReport(contentDir) {
 			skippedByReason,
 			flagged,
 			dependencyCount,
-			partial: !!(partial || skippedCount || dependencyCount || code?.warnings),
+			...(edits && {
+				editConflicts: edits.conflicts.length,
+				preservedEdits: edits.preserved.length
+			}),
+			partial: !!(
+				partial ||
+				skippedCount ||
+				dependencyCount ||
+				code?.warnings ||
+				edits?.conflicts.length
+			),
 			...(code && {
 				code: { blocks: code.blocks, reconstructed: code.reconstructed, warnings: code.warnings }
 			})
@@ -193,6 +293,7 @@ function articleStats(html, host, page) {
 		externalLinks = 0,
 		sourceLinks = 0;
 	const blocks = [];
+	const references = new Map();
 	let block;
 	new Parser({
 		onopentag(name, attrs) {
@@ -203,7 +304,23 @@ function articleStats(html, host, page) {
 			if (!/^https?:\/\//i.test(url)) return;
 			if (name === 'img') remoteImages++;
 			else externalLinks++;
-			if (host && URL.parse(url)?.hostname === host) sourceLinks++;
+			const target = host && URL.parse(url);
+			if (!target || target.hostname !== host) return;
+			sourceLinks++;
+			// Only describe links that survived rendering. Never reproduce report
+			// URLs, credentials, query strings or untrusted fragment text.
+			if (!page || target.username || target.password) return;
+			const path = target.pathname + target.hash;
+			if (
+				target.pathname === '/'
+					? target.hash && !/^#[\w.:-]+$/.test(target.hash)
+					: !websitePath(path.slice(1))
+			)
+				return;
+			const kind = name === 'img' ? 'image' : 'link';
+			const key = kind + path;
+			if (references.has(key)) references.get(key).count++;
+			else if (references.size < 20) references.set(key, { kind, path, count: 1 });
 		},
 		ontext(text) {
 			if (block !== undefined) block += text;
@@ -220,6 +337,7 @@ function articleStats(html, host, page) {
 		remoteImages,
 		externalLinks,
 		sourceLinks,
+		...(references.size && { sourceReferences: [...references.values()] }),
 		...(page && {
 			imageReferences: page.resources.filter((item) => item.key === 'src').length,
 			code: compareCode(page.body, blocks)
@@ -265,30 +383,148 @@ export function compareMigration({ manifest, html }, pages, report) {
 	};
 }
 
+// Describe the final routes, including section overrides on saved redirects.
+// The CLI can show filenames locally. The shareable report only receives
+// counts of conflicting URLs and omitted documents.
+export function cutoverReview(
+	{ comparison, download, redirects, omitted, errors, warnings },
+	historical
+) {
+	const bookmarks = [];
+	for (const { from, to, status, fragments } of historical?.mappings ?? []) {
+		const active = redirects.get(from.replace(/\/$/, ''));
+		if (!active) bookmarks.push({ from, to, status });
+		for (const id of fragments ?? []) {
+			if (active?.targets.has(id)) continue;
+			bookmarks.push({
+				from: from + '#' + id,
+				to: to + '#' + encodeURIComponent(id),
+				status: active ? 'proposed' : status
+			});
+		}
+	}
+	for (const [from, { targets }] of redirects) {
+		for (const [fragment, { page, id }] of targets)
+			bookmarks.push({
+				from: from + (fragment ? '#' + fragment : ''),
+				to: page.route + (id ? '#' + encodeURIComponent(id) : ''),
+				status: 'active'
+			});
+	}
+	const proposed = bookmarks.filter((item) => item.status === 'proposed').length;
+	const unresolved = (historical?.conflicts ?? 0) + (historical?.unmapped ?? 0);
+	const urls = {
+		covered: bookmarks.length - proposed,
+		proposed,
+		unresolved,
+		anchors: bookmarks.filter((item) => item.from.includes('#')).length
+	};
+	const code = { source: 0, rendered: 0, matched: 0 };
+	const images = { references: 0, local: 0, external: 0 };
+	for (const page of comparison) {
+		code.source += page.code.source;
+		code.rendered += page.code.rendered;
+		code.matched += page.code.matched;
+		images.references += page.imageReferences;
+		images.local += page.images - page.remoteImages;
+		images.external += page.remoteImages;
+	}
+	const steps = [];
+	if (download?.invalid)
+		steps.push('Restore the original import report before assessing completeness.');
+	if (download?.editConflicts)
+		steps.push(
+			'Compare edit conflicts in the import report with the previous project before publishing.'
+		);
+	if (download?.skippedCount || download?.missingPages || omitted.length)
+		steps.push(
+			'Check skipped and omitted items against the intended public pages. Restore missing content before switching sites.'
+		);
+	if (download?.sourceLinks)
+		steps.push(
+			'Replace references to the original site with local links or keep those destinations available.'
+		);
+	if (download?.code?.warnings || code.source !== code.matched || code.rendered !== code.matched)
+		steps.push(
+			'Compare flagged code samples with the originals, including indentation and line breaks.'
+		);
+	if (images.external || images.references !== images.local + images.external)
+		steps.push('Check missing and external images on the rendered pages.');
+	if (errors || warnings)
+		steps.push('Resolve the remaining errors and warnings before a strict build.');
+	if (!bookmarks.length && !unresolved)
+		steps.push('Compare old URLs with a local XML sitemap using --sitemap <file>.');
+	if (unresolved)
+		steps.push(
+			'Resolve URL conflicts and unmatched paths or headings in the local --json inventory.'
+		);
+	if (proposed)
+		steps.push(
+			'Review proposed destinations with --accept-redirects --dry-run. Keep the same import options and replace --dry-run with --write to save a new config.'
+		);
+	steps.push(
+		'Run npx mark-static build --strict with the saved config to check generated redirects and their destinations.',
+		'Keep the original site available. On the staging host, open old URLs with a query and a #heading. Confirm the new page, query and section before switching traffic.'
+	);
+	return {
+		urls,
+		bookmarks,
+		code,
+		images,
+		omitted: omitted.length,
+		skipped: download?.skippedCount,
+		sourceLinks: download?.sourceLinks,
+		steps
+	};
+}
+
 export function importWarning(download) {
 	if (!download?.partial) return;
 	if (download.invalid)
 		return 'Cannot verify import completeness. Expected a valid, regular mark-static-import.json up to 8 MiB beside docs/.';
-	const { skippedCount, dependencyCount, sourceLinks, missingPages, code } = download;
+	const {
+		skippedCount,
+		dependencyCount,
+		editConflicts,
+		sourceLinks,
+		missingPages,
+		code,
+		maxPages,
+		discoveredPageUrls
+	} = download;
 	const count = (n, name) => n + ' ' + name + (n === 1 ? '' : 's');
 	const parts = [
-		skippedCount + ' skipped at download',
+		skippedCount + (download.kind === 'html' ? ' skipped at import' : ' skipped at download'),
+		editConflicts && count(editConflicts, 'edit conflict'),
 		dependencyCount && count(dependencyCount, 'original site link') + ' at download',
 		download.kind === 'website' &&
 			sourceLinks +
 				(sourceLinks === 1 ? ' link or image' : ' links or images') +
 				' still on the original site',
-		missingPages && count(missingPages, 'downloaded page') + ' absent from this build',
+		missingPages &&
+			count(missingPages, download.kind === 'html' ? 'imported page' : 'downloaded page') +
+				' absent from this build',
 		code?.warnings && count(code.warnings, 'code warning')
 	].filter(Boolean);
-	return (
-		'Partial import · ' +
-		parts.join(' · ') +
-		'. Review mark-static-import.json.' +
-		(download.skippedByReason['Page limit']
-			? ' Retry the website import with a larger --max-pages in a new directory.'
-			: '')
-	);
+	let retry = '';
+	if (download.skippedByReason['Page limit'] || discoveredPageUrls > maxPages) {
+		if (download.kind === 'html')
+			retry =
+				maxPages === 100
+					? ' The 100-page limit was reached. Import smaller export folders separately.'
+					: ' Retry the HTML import with a larger --max-pages in a new directory.';
+		else if (maxPages === 100)
+			retry =
+				' The 100-page limit was reached. Import smaller sections or use the original Markdown folder.';
+		else {
+			const limit =
+				discoveredPageUrls > maxPages
+					? '--max-pages ' + Math.min(discoveredPageUrls, 100)
+					: 'a larger --max-pages';
+			retry = ' Retry the website import with ' + limit + ' in a new directory.';
+		}
+	}
+	return 'Partial import · ' + parts.join(' · ') + '. Review mark-static-import.json.' + retry;
 }
 
 export function summarizeImport(contentDir, compiled) {

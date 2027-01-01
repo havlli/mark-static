@@ -6,6 +6,7 @@ import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { deployTargets, setup } from './deploy.mjs';
+import { migrationPresets } from './detect-import.mjs';
 
 const execFileAsync = promisify(execFile);
 const scriptPath = fileURLToPath(import.meta.url);
@@ -164,12 +165,15 @@ function helpText() {
 	return `Usage:
   mark-static                         Choose a source interactively
   mark-static dev [directory|file.md] [--port 5173] [--host localhost]
-  mark-static build [directory|file.md] [--out-dir directory] [--base /docs] [--strict | --review [--website https://docs.example.org/] [--sitemap sitemap.xml]]
+  mark-static build [directory|file.md] [--out-dir directory] [--base /docs] [--site-url https://example.org/docs/]
+                     [--strict | --review [--serve] [--website https://docs.example.org/] [--sitemap sitemap.xml]]
   mark-static publish [directory|file.md] [--zip site.zip | --site id | --new | --update] [--dry-run | --yes]
   mark-static check [directory|file.md]
   mark-static sources
-  mark-static import https://... --out-dir project [--ref branch --path docs | --max-pages 25] [--json]
+  mark-static import https://... --out-dir project [--ref branch --path docs | --max-pages 25]\n                     [--resumable | --resume-from directory] [--json]
+  mark-static import <file.html|folder> --html --out-dir project [--max-pages 25] [--json]
   mark-static import [directory|file.md] [--guide] [--accept-repair id] [--dry-run | --write]
+                     [--preset ${Object.keys(migrationPresets).join('|')}]
                      [--sitemap sitemap.xml] [--accept-redirects]
                      [--repository directory] [--repository-path subdirectory]
                      [--static-mdx] [--generated-docs directory] [--verify-api https://host]
@@ -181,6 +185,9 @@ function helpText() {
   mark-static migrate [project] [--dry-run | --apply | --rollback]
   mark-static override <header|sidebar|search> [--list]
   mark-static setup <github-pages|netlify|vercel|static> [directory|file.md] [--dry-run]
+                    [--base /path] [--repo owner/name] [--bookmark '/old/#intro']
+  mark-static pages [--repo owner/name] [--url https://docs.example.org/manual/]
+                    [--bookmark '/old/?src=docs#intro'] [--json]
   mark-static eject <target> [--from directory] [--deploy target]
   mark-static export [directory] --out-dir <target>
   mark-static <directory> [options]
@@ -199,6 +206,9 @@ Commands:
                      Production writes build/. Use --strict to fail on all check warnings.
                      Use --review for a shareable static preview in build-review/ with
                      unresolved targets marked and a mark-static-review.html report.
+                     Add --serve to open a temporary local review without replacing either build.
+                     Public builds include llms.txt and Markdown. Set --site-url or site.url
+                     for absolute links and sitemap.xml.
                      Review output includes source filenames and unresolved destinations.
                      Inspect project options and local repairs together in Guided recovery.
                      Use --website to prefill the trusted HTTPS base in an automatic review.
@@ -210,9 +220,16 @@ Commands:
                      Use --no-config to skip detection, repairs and project code.
   check              Validate content, assets and links.
   import             Inspect local Markdown and suggest a config without running project code.
+                     In an extracted reader project, recheck and reuse approved repairs.
+                     Use --html for a local HTML, Notion or Confluence export folder.
+                     Use --preset to find a local manual and get migration steps.
+                     Pass a directory to select a specific manual or language.
                      Review old URLs with --sitemap and save --accept-redirects with --write.
                      An HTTPS source downloads a GitHub file, folder or public docs site
                      to a new project. Use --ref and --path for GitHub, --max-pages for sites.
+                     Use --resumable to save downloaded public HTML and images if incomplete.
+                     Use --resume-from <partial-directory> with the same website URL and a new output.
+                     Inspect preserved edits and conflicts in the new import report.
                      Review missing or unexpanded content in contentIssues with --json.
                      Review automatic heading and API repairs in fragmentAliases.
                      Use --guide to review grouped issues and choose repairs in a terminal.
@@ -240,7 +257,12 @@ Commands:
                      Use --accept-customizations after reviewing app edits.
                      Use --package <tarball> for an unreleased local build.
   override           Create one editable Svelte wrapper in theme/components.
+  pages              Check a public GitHub Pages deployment or an explicit HTTPS site.
+                     Repeat --bookmark to verify historical links and heading fragments.
   setup              Generate deployment configuration in the current project.
+                     For GitHub Pages, see the expected URL and setup steps even on
+                     a dry run. --repo owner/name overrides the repository hint only.
+                     Repeat --bookmark to verify public paths after each Pages deployment.
                      Use --base to override the deployment path, --config or
                      --no-config to choose which project settings to load.
   eject, export      Copy a managed site into an empty standalone SvelteKit project.
@@ -281,6 +303,8 @@ Examples:
   mark-static build ./docs --review
   mark-static preview --review
   mark-static preview ./docs --repository ../upstream
+  mark-static import --preset starlight --guide
+  mark-static setup github-pages ./docs --repo acme/handbook --dry-run
   mark-static build ./docs --repository ../upstream --repository-path docs/en/docs
   mark-static my-docs
   mark-static init --name "Acme Docs"
@@ -290,6 +314,9 @@ Examples:
 function listPresetsText() {
 	return `Content presets:
 ${formatChoices(contentPresets)}
+
+Migration presets (mark-static import --preset <name>):
+${formatChoices(Object.fromEntries(Object.entries(migrationPresets).map(([id, preset]) => [id, preset.source])))}
 
 Theme presets:
 ${formatChoices(themePresets)}
@@ -535,8 +562,15 @@ export async function scaffold(argv = process.argv.slice(2)) {
 		if (action === 'sources')
 			throw new Error('Run mark-static sources from your project directory without arguments.');
 		if (action === 'setup') return setup(args);
+		if (action === 'pages') return (await import('./pages.mjs')).pages(args);
 		if (action === 'import' && /^https?:\/\//i.test(args[0]))
 			return (await import('./remote-import.mjs')).remoteImport(args);
+		if (
+			action === 'import' &&
+			(args.includes('--html') ||
+				(/\.html?$/i.test(args[0]) && args.some((arg) => /^--out-dir(?:=|$)/.test(arg))))
+		)
+			return (await import('./remote-import.mjs')).localHtmlImport(args);
 		if (action === 'import') return (await import('./import.mjs')).importDocs(args);
 		if (action === 'publish') return (await import('./publish.mjs')).publish(args);
 		if (action === 'eject' || action === 'export')
@@ -704,6 +738,10 @@ export async function scaffold(argv = process.argv.slice(2)) {
 		console.log(`  cd ${path.relative(process.cwd(), targetDir) || '.'}`);
 		if (!shouldInstall) console.log('  pnpm install');
 		console.log('  pnpm dev');
+		if (deployTarget === 'github-pages')
+			console.log(
+				'\nFor the Pages URL and setup steps, run npx mark-static setup github-pages --dry-run --repo owner/name with your repository name.'
+			);
 		if (shouldInitializeGit && !shouldCreateInitialCommit) {
 			console.log(
 				`\n${ui.yellow('Tip')} Run git add . && git commit -m "Initial documentation site" when ready.`

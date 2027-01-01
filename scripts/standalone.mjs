@@ -65,6 +65,7 @@ async function updatePackageJson(targetDir, { packageName, description, project 
 	delete packageJson.publishConfig;
 	delete packageJson.scripts?.['create-site'];
 	delete packageJson.scripts?.['package:check'];
+	delete packageJson.scripts?.['publishing:check'];
 	delete packageJson.scripts?.['pack:check'];
 	delete packageJson.scripts?.['release:check'];
 	delete packageJson.scripts?.['release:dry-run'];
@@ -242,6 +243,8 @@ async function copySite(targetDir, project, config) {
 				Object.entries(config[key]).filter(([source]) => files.has(source))
 			);
 	}
+	if (config.readerImages)
+		config.readerImages = config.readerImages.filter(([, path]) => files.has(path));
 	if (config.linkRepairs)
 		config.linkRepairs = config.linkRepairs.filter(({ source }) => files.has(source));
 	// Rebase companion source directories outside static/. Never copy an entire
@@ -262,8 +265,9 @@ async function copySite(targetDir, project, config) {
 	} of external.values()) {
 		let dir;
 		if (siblingImage) {
-			dir = '../../includes/assets';
-			config.siblingAssets = dir;
+			dir = '../../includes/' + siblingImage;
+			if (siblingImage === 'assets') config.siblingAssets = dir;
+			else (config.siblingMedia ??= { dir, files: [] }).files.push(relative);
 		} else if (siteImage) {
 			dir = '.mark-static-images';
 			config.imageRoot = dir;
@@ -286,6 +290,7 @@ async function copySite(targetDir, project, config) {
 	else delete config.includeRoots;
 	if (documents.length) config.repositoryIncludes = { dir: repositoryDir, files: documents.sort() };
 	else delete config.repositoryIncludes;
+	config.siblingMedia?.files.sort();
 	if (python.size) config.pythonPackages = Object.fromEntries(python);
 	else delete config.pythonPackages;
 	if (pluginEntries(project.config.plugins).some((item) => item.local)) {
@@ -391,12 +396,19 @@ export async function eject(args) {
 	inputs.push(...resolveIncludeRoots(project.content, project.config.includeRoots).values());
 	const { resolvePythonPackages } = await import('./python-api.mjs');
 	inputs.push(...resolvePythonPackages(project.content, project.config.pythonPackages).values());
-	const { repositoryDirectory, resolveImageRoot } = await import('./compile-docs.mjs');
+	const { repositoryDirectory, resolveImageRoot, resolveSiblingMedia } =
+		await import('./compile-docs.mjs');
 	if (project.config.imageRoot !== undefined) {
 		inputs.push(resolveImageRoot(project.content, project.config.imageRoot));
 	}
 	if (project.config.siblingAssets !== undefined)
 		inputs.push(resolveImageRoot(project.content, project.config.siblingAssets));
+	const media = resolveSiblingMedia(
+		project.content,
+		project.config.siblingMedia,
+		!!project.autoRepair
+	);
+	if (media) inputs.push(media.root);
 	if (pluginEntries(project.config.plugins).some((item) => item.local))
 		inputs.push(path.join(project.root, 'plugins'));
 	if (project.standalone) inputs.push(path.join(project.root, 'static'));
@@ -417,6 +429,7 @@ export async function eject(args) {
 	// for source links even though the Markdown directory has changed name.
 	delete config.imageRoot;
 	delete config.siblingAssets;
+	delete config.siblingMedia;
 	if (config.site.repositoryUrl)
 		config.site.repositoryPath ??= repositoryDirectory(project.content);
 	config.site.basePath = normalizeBase(values.base ?? config.site.basePath);

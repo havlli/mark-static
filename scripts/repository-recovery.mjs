@@ -1,12 +1,29 @@
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import { isPublicPath, publicEntry, summaryNames } from './content-paths.mjs';
-import { defaultDirectory, detectImport, docsDirectories, relativeDir } from './detect-import.mjs';
+import { isPublicPath, literalEntries, publicEntry, summaryNames } from './content-paths.mjs';
+import {
+	defaultDirectory,
+	detectImport,
+	discoverInputs,
+	docsDirectories,
+	relativeDir
+} from './detect-import.mjs';
+import { isDraftSource } from '../src/lib/visibility.js';
 
 export const repositoryFlags = {
 	repository: { type: 'string' },
 	'repository-path': { type: 'string' }
 };
+
+export function shellPath(value) {
+	if (/[\p{Cc}\p{Bidi_Control}]/u.test(value)) return;
+	return /^[a-zA-Z0-9._/-]+$/.test(value) ? value : "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
+export function repositoryPathFlag(name) {
+	const quoted = shellPath(name);
+	if (quoted) return '--repository-path' + (name.startsWith('-') ? '=' : ' ') + quoted;
+}
 
 export function reportMatch({ root, detected }) {
 	if (!detected?.matchedSource) return;
@@ -57,8 +74,10 @@ export function repositoryDocs({ root, subdir }) {
 
 // Only compare published pages under known documentation directories. A common
 // filename alone is insufficient and a copied folder may contain local edits.
-function matchingSource(content, candidate, pages, automatic) {
-	let first;
+function matchingSource(content, candidate, pages, automatic, compare) {
+	const { entry } = literalEntries(candidate);
+	let matchedSource, firstBytes;
+	let matches = 0;
 	for (const source of pages) {
 		// Shared project instructions and licenses often appear verbatim in
 		// both source and documentation trees.
@@ -68,19 +87,24 @@ function matchingSource(content, candidate, pages, automatic) {
 			)
 		)
 			continue;
-		const file = publicEntry(candidate, source);
+		if (!isPublicPath(source)) continue;
+		const file = entry(source);
 		if (!file?.isFile() || !file.size || file.size > 1024 * 1024) continue;
 		if (publicEntry(content, source)?.size !== file.size) continue;
 		const bytes = readFileSync(path.join(content, source));
 		if (!bytes.toString().trim() || !bytes.equals(readFileSync(path.join(candidate, source))))
 			continue;
-		if (!automatic) return source;
+		matchedSource ??= source;
+		matches++;
+		if (compare) continue;
+		if (!automatic) return { matchedSource };
 		// An unrelated project may share a boilerplate index or several
 		// copies of the same page. Require two different published documents
 		// before using a checkout the user didn't explicitly select.
-		if (!first) first = { source, bytes };
-		else if (!first.bytes.equals(bytes)) return first.source;
+		if (!firstBytes) firstBytes = bytes;
+		else if (!firstBytes.equals(bytes)) return { matchedSource };
 	}
+	if (compare && matches) return { matchedSource, matches };
 }
 
 // A copied guide may be a subtree of a larger documentation site. Only try
@@ -127,6 +151,7 @@ export async function matchRepository(content, checkout, workingDir, staticMdx =
 		if (projectRoot ? projectRoot !== root : config.site.repositoryUrl) return;
 	} else if ((local === '.' || isPublicPath(local)) && (subdir === undefined || local === subdir))
 		return { root, source: content };
+	const compare = !automatic && subdir === undefined;
 	const candidates =
 		subdir === undefined
 			? new Set([
@@ -135,13 +160,22 @@ export async function matchRepository(content, checkout, workingDir, staticMdx =
 					...(automatic ? bookDirectories(root) : [path.basename(content), 'src', 'guide/src'])
 				])
 			: [subdir];
+	// Reuse the bounded manual inventory only for the author's chosen checkout.
+	// Never infer a new search root from Markdown, a report or a repair file.
+	let incomplete = false;
+	if (compare) {
+		for (const item of discoverInputs(root)) {
+			incomplete ||= item.truncated;
+			candidates.add(item.path);
+		}
+	}
 	let pages;
 	const matches = [];
 	for (const name of candidates) {
 		const source = directory(root, name);
 		if (!source || (automatic && (source === content || source.startsWith(content + path.sep))))
 			continue;
-		if (automatic && nestedCheckout(root, source)) continue;
+		if (nestedCheckout(root, source) || isDraftSource(name + '/')) continue;
 		// A draft-only copy has no matching evidence. Let the actual command
 		// decide whether to include drafts and report empty-content errors.
 		pages ??= await publishedSources(workingDir, content, staticMdx).catch((error) => {
@@ -149,21 +183,36 @@ export async function matchRepository(content, checkout, workingDir, staticMdx =
 			throw error;
 		});
 		if (!pages.length) break;
-		const matchedSource = matchingSource(content, source, pages, automatic);
-		if (matchedSource) matches.push({ root, source, matchedSource });
+		const match = matchingSource(content, source, pages, automatic, compare);
+		if (match) matches.push({ source, ...match });
 	}
 	if (automatic && matches.length !== 1) return;
-	if (matches.length > 1)
+	if (matches.length > 1 || (matches.length && incomplete)) {
+		// Frameworks can share entire reference trees. Rank the evidence but
+		// do not resolve competing matches by size, name or traversal order.
+		matches.sort((a, b) => b.matches - a.matches || a.source.localeCompare(b.source, 'en'));
+		const choices = matches.slice(0, 20).map(({ source, matches: count }) => {
+			const flag = repositoryPathFlag(relativeDir(root, source));
+			if (!flag) return '[path contains control characters]';
+			return `${flag} (${count} of ${pages.length} published pages match)`;
+		});
+		const reason =
+			matches.length > 1
+				? 'Multiple checkout directories match.'
+				: 'Checkout discovery was incomplete. Confirm the original directory.';
 		throw new Error(
-			'Multiple checkout directories match. Choose --repository-path from ' +
-				matches.map(({ source }) => relativeDir(root, source)).join(', ') +
-				'.'
+			reason +
+				' Keep the selected Markdown folder and specify --repository-path. Preview the choice with import --dry-run.\n  ' +
+				choices.join('\n  ') +
+				(matches.length > choices.length ? '\n  …' : '')
 		);
+	}
 	if (!matches.length)
 		throw new Error(
 			'No matching published Markdown page in the checkout. Check --repository-path and use the same release.'
 		);
-	return matches[0];
+	const { source, matchedSource } = matches[0];
+	return { root, source, matchedSource };
 }
 
 // Derive possible mounts from the checkout layout, never from a path in a
@@ -211,6 +260,13 @@ export function detectRepository(content, repository) {
 			'The documentation belongs to a nested checkout. Use that checkout as --repository.'
 		);
 	companionRoots(source, detected);
+	// Only an explicitly selected or matched checkout can supply ../media/.
+	// Derive the location from the verified manual, never from a copied URL.
+	if (repository && isPublicPath(relativeDir(projectRoot, source))) {
+		const media = directory(path.dirname(source), 'media');
+		if (media && media !== source && !nestedCheckout(projectRoot, media))
+			config.siblingMedia = { dir: relativeDir(content, media) };
+	}
 	if (content !== source) {
 		const copy = detectImport(content, content);
 		for (const [name, version] of copy.packages)
@@ -266,32 +322,61 @@ export function recoveryReport(root, content, detected, compiled) {
 	};
 }
 
-export function repositoryHint({ diagnostics, missing, images }) {
+// Count unresolved occurrences, excluding links that already have a project
+// prefix proposal. No checkout is searched to make this estimate.
+export function repositoryHint({ diagnostics, missing, images, prefixes, contentIssues }) {
 	const reasons = new Set();
-	if (diagnostics.some(({ kind }) => kind === 'shared-markdown')) reasons.add('shared Markdown');
-	if (diagnostics.some(({ kind }) => kind === 'api-reference'))
-		reasons.add('Python API references');
-	if (diagnostics.some(({ kind }) => kind === 'repository')) reasons.add('source links');
-	if (
-		diagnostics.some(
-			({ kind, target, message }) =>
-				kind === 'include' && (target || message.includes('include outside the Markdown directory'))
+	let errors = 0;
+	function add(reason, { severity }) {
+		reasons.add(reason);
+		if (severity === 'error') errors++;
+	}
+	for (const issue of diagnostics) {
+		const { kind, target, message } = issue;
+		if (kind === 'shared-markdown') add('shared Markdown', issue);
+		if (kind === 'api-reference') add('Python API references', issue);
+		if (kind === 'repository') add('source links', issue);
+		if (
+			kind === 'include' &&
+			(target || message.includes('include outside the Markdown directory'))
 		)
-	)
+			add('code examples', issue);
+	}
+	if (contentIssues.some(({ kind }) => kind === 'unavailable-include'))
 		reasons.add('code examples');
-	if (images.some(({ absolute }) => absolute)) reasons.add('site images');
-	if (
-		missing.some(({ file }) =>
-			/^(?:examples?|demo)(?:\/|$)|^changelog\.(?:md|markdown)$/i.test(file)
+	for (const image of images) {
+		if (image.absolute) add('site images', image);
+		else if (
+			/^\.\.\/(?:media|assets)\/.+\.(?:avif|gif|jpe?g|png|webp)$/i.test(image.file) &&
+			image.canRepair
 		)
-	)
-		reasons.add('companion links');
-	if (missing.some(({ absolute, file }) => absolute && /\/[^/]+\.(?:mdx?|markdown)$/i.test(file)))
-		reasons.add('links to sibling documentation');
-	if (reasons.size)
-		return (
-			'If you copied this folder, you may be able to recover ' +
+			add('sibling images', image);
+	}
+	const proposed = new Map(prefixes.map(({ from, to }) => [from, to]));
+	const folders = new Map();
+	for (const link of missing) {
+		const { canRepair, absolute, file, prefixMatches, severity } = link;
+		if (!canRepair || prefixMatches?.some(({ from, to }) => proposed.get(from) === to)) continue;
+		if (/^(?:examples?|demo)(?:\/|$)|^changelog\.(?:md|markdown)$/i.test(file))
+			add('companion links', link);
+		else if (
+			file.startsWith('../') ||
+			(absolute && file.includes('/') && /(?:\.(?:mdx?|markdown|html?)|\/[^/.]+)$/i.test(file))
+		)
+			add('links to sibling documentation', link);
+		else continue;
+		if (!absolute || severity !== 'error') continue;
+		const folder = file.slice(0, file.lastIndexOf('/') + 1);
+		if (/^[\w/-]+\/$/.test(folder)) folders.set(folder, (folders.get(folder) ?? 0) + 1);
+	}
+	if (!reasons.size) return;
+	const [folder, occurrences] = [...folders].sort((a, b) => b[1] - a[1])[0] ?? [];
+	return {
+		hint:
+			'If you copied this folder, a matching checkout may recover ' +
 			[...reasons].join(', ') +
-			'. Run import on the original documentation directory or add --repository <local-checkout> to this import.'
-		);
+			'. Keep the selected folder and add --repository to the same import.',
+		errors,
+		...(occurrences > 1 && { folder: '/' + folder, occurrences })
+	};
 }

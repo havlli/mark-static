@@ -5,6 +5,7 @@ import { URL } from 'node:url';
 import { Parser } from 'htmlparser2';
 import {
 	compareMigration,
+	cutoverReview,
 	readImportReport,
 	importWarning
 } from '../src/lib/server/import-report.js';
@@ -335,10 +336,14 @@ export async function planMigration(options, compiled, legacy, sitemap = []) {
 	// future checks catch a removed heading even when its page still exists.
 	const proposals = [];
 	for (const { from, source, status, fragments } of mappings) {
-		if (status !== 'proposed') continue;
+		if (status === 'published') continue;
 		const route = clean(from);
-		proposals.push([route, source]);
-		for (const id of fragments ?? []) proposals.push([route + '#' + id, source + '#' + id]);
+		if (status === 'proposed') proposals.push([route, source]);
+		// An existing page redirect may pass through a fragment without
+		// actually checking that the bookmarked heading survives the build.
+		for (const id of fragments ?? [])
+			if (!compiled.redirects.get(route)?.targets.has(id))
+				proposals.push([route + '#' + id, source + '#' + id]);
 	}
 	return {
 		proposals,
@@ -349,9 +354,26 @@ export async function planMigration(options, compiled, legacy, sitemap = []) {
 				const { page } = targets.get('');
 				return { from, source: sourceOf(page), to: page.route };
 			});
+			const inventory = compareMigration(final, final.pages, report);
+			const destinations = mappings.map((item) =>
+				redirects.has(clean(item.from)) ? { ...item, status: 'active' } : item
+			);
+			const cutover = options.config.singleFile
+				? undefined
+				: cutoverReview(
+						{
+							...inventory,
+							redirects,
+							omitted: omittedPages,
+							errors: final.errors.length,
+							warnings: final.warnings.length
+						},
+						{ mappings: destinations, conflicts: conflicts.length, unmapped: unmapped.length }
+					);
 			return {
 				...(options.config.singleFile && { singleFile: true }),
-				...compareMigration(final, final.pages, report),
+				...inventory,
+				cutover,
 				includedPages,
 				omittedPages,
 				unresolved: diagnostics.map(({ severity, kind, source, target, hash }) => ({
@@ -361,9 +383,7 @@ export async function planMigration(options, compiled, legacy, sitemap = []) {
 					target,
 					hash
 				})),
-				mappings: mappings.map((item) =>
-					redirects.has(clean(item.from)) ? { ...item, status: 'active' } : item
-				),
+				mappings: destinations,
 				redirects: active,
 				conflicts,
 				unmapped
@@ -374,6 +394,8 @@ export async function planMigration(options, compiled, legacy, sitemap = []) {
 
 export function printMigration({
 	download,
+	comparison,
+	cutover,
 	singleFile,
 	includedPages,
 	omittedPages,
@@ -405,25 +427,44 @@ export function printMigration({
 		.slice(0, 3))
 		console.log(line(`  Omitted ${source} (${reason})`));
 	if (singleFile) return;
-	if (!mappings.length && !conflicts.length && !unmapped.length) {
+	if (!download && !mappings.length && !redirects.length && !conflicts.length && !unmapped.length) {
 		console.log('No historical URLs detected. Check a local XML file with --sitemap <file>.');
 		console.log('Use --json for the full migration inventory.');
 		return;
 	}
-	const proposed = mappings.filter((item) => item.status === 'proposed');
 	console.log(
-		`Historical URLs · ${count(proposed.length, 'proposed redirect')}, ${count(redirects.length, 'active redirect')}, ${count(conflicts.length, 'conflict')}, ${unmapped.length} unmapped.`
+		`Historical URLs · ${count(cutover.urls.proposed, 'proposed redirect')}, ${count(redirects.length, 'active redirect')}, ${count(conflicts.length, 'conflict')}, ${unmapped.length} unmapped.`
 	);
-	for (const { from, to, status, source } of mappings.slice(0, 5))
-		console.log(line(`  ${from} → ${to} (${status} · ${source})`));
+	const sources = new Map(includedPages.map(({ route, source }) => [route, source]));
+	for (const { from, to, status } of cutover.bookmarks.slice(0, 5)) {
+		const source = sources.get(to.split('#')[0]);
+		console.log(line(`  ${from} → ${to} (${status}${source ? ' · ' + source : ''})`));
+	}
 	for (const { from, source, entry, reason, sources } of [...conflicts, ...unmapped].slice(0, 5)) {
 		const names = sources?.length ? ' ' + sources.slice(0, 3).join(', ') : '';
 		console.log(line(`  ${from ?? source ?? 'Sitemap entry ' + entry} · ${reason}${names}`));
 	}
-	if (proposed.length)
+	const { urls, code, images } = cutover;
+	console.log(
+		`Cutover · ${count(urls.covered, 'old URL')} covered · ${count(urls.anchors, 'section link')} reviewed · ${code.matched} of ${count(code.source, 'Markdown code block')} matched · ${images.local} local and ${images.external} external images.`
+	);
+	if (download?.skippedCount)
 		console.log(
-			'Use --accept-redirects to preview these redirects. Add --write to save them in a new config.'
+			'  Skipped at download · ' +
+				Object.entries(download.skippedByReason)
+					.map(([reason, n]) => n + ' ' + reason)
+					.join(' · ')
 		);
+	for (const page of comparison.filter((page) => page.sourceLinks).slice(0, 3)) {
+		const examples = page.sourceReferences?.slice(0, 3).map((item) => item.path);
+		console.log(
+			line(
+				`  ${page.source} · ${page.sourceLinks} on the original site` +
+					(examples?.length ? ' → ' + examples.join(', ') : '')
+			)
+		);
+	}
+	for (const step of cutover.steps) console.log('  ' + step);
 	console.log(
 		'Use --json for the full migration inventory and --sitemap <file> to check a local XML sitemap.'
 	);

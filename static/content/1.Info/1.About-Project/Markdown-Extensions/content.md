@@ -8,6 +8,20 @@ order: 3.5
 
 These examples work in an ordinary Markdown file. The same renderer runs during preview, validation, production builds and standalone exports.
 
+## Footnotes
+
+Add a marker like `[^backup]` after a sentence, then define the note on its own line. Try following this note to the end of the page and back.[^return]
+
+[^return]: Use the return arrow to jump back to the sentence you were reading.
+
+```md
+Keep a copy of the old manual.[^backup]
+
+[^backup]: Save the original Markdown and images together.
+```
+
+Reuse the label to cite the same note more than once. Each citation gets a separate return link.
+
 ## Code groups
 
 Give readers a choice of package managers. Put a label in square brackets after each fence language.

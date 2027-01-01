@@ -10,12 +10,15 @@ Check which pages and images readers will get before making your site public. In
 
 ## Get a public link in the browser
 
-1. Choose **Get a public link** in the preview. Review the included pages, images and any missing references.
-2. Select a saved destination for an update or choose a new site. Check added and removed pages. An update replaces the entire site.
-3. Enter a short-lived personal access token from your Netlify account and confirm publication. Keep the tab open during verification. The browser sends the token directly to Netlify and never saves it in a project.
-4. Open the verified link. Keep **Remember** selected to store the site ID, address and published page names on this device. Choose **Forget address** to remove a saved destination.
+For a single public GitHub Markdown file, choose **Copy reader link**. You can paste a GitHub file URL, a raw GitHub URL or a link to a heading. The reader opens the same commit, even if the branch changes. Anyone with the link needs access to the public source. If it disappears or GitHub limits requests, share an HTML download or a separately hosted copy.
 
-Only the generated reader HTML and hosting headers are uploaded. Anyone with the link can read every selected page. When replacing an earlier numbered reader, use **Import old bookmarks** with that HTML file first. The reader matches filenames, so verify renamed files and changed headings.
+For a hosted copy, choose **Get a public link**, **Publish a copy** or **Update site**. Check the pages and images. You can always download and unzip the site for [Netlify Drop](https://app.netlify.com/drop).
+
+When **Connect with Netlify** is available, approve access in the Netlify window. Confirm the destination and publication. Keep the tab open while it verifies the draft and public site. Choose **Copy public link** once verification succeeds. The preview discards access after each attempt. Only the generated reader HTML and hosting headers are uploaded.
+
+Choose **Save project** on a trusted device to keep its address and verified deployment ID. When returning, open the saved project and refresh its files. Review changed pages and images, then explicitly include any new pages you want. Check link repairs and old bookmark changes even when the file counts stay the same. If an earlier publication has no record of these settings, review them manually. An update replaces the entire site. It stops if someone else has published since your last verified deployment. Check the current version in Netlify before deciding whether to create a new site. Addresses saved before project updates lack a deployment ID and are available for reference only.
+
+When replacing an earlier numbered reader, use **Import old bookmarks** with the earlier reader HTML. The reader matches filenames, so verify renamed files and changed headings.
 
 ## Get a link from a ZIP
 
@@ -46,6 +49,8 @@ Without a token, `publish` saves `site.zip` locally. Both ZIP and direct deploym
 
 ## GitHub Pages
 
+Run `npx mark-static setup github-pages --dry-run` for an estimate of the public URL and instructions for your repository. Add `--repo owner/name` if detection is unavailable. The hint personalizes the instructions only.
+
 For a project on GitHub, you can publish every time you update the `main` branch.
 
 1. In the repository, open **Settings → Pages** and choose **GitHub Actions** as the source.
@@ -59,6 +64,18 @@ For a project on GitHub, you can publish every time you update the `main` branch
 4. In **Actions**, open **Deploy to GitHub Pages**. When the deployment finishes, open the link in the deployment summary. Test a nested page and an image.
 
 The workflow builds your Markdown and handles the project URL prefix. You can skip the local build. If your docs live in a custom folder, append the path to the setup command, for example `npx mark-static setup github-pages ./handbook`. If your primary branch has another name, update the workflow before committing it.
+
+Run `npx mark-static pages` in the checkout to check the latest public deployment workflow on `main` and the live site. Use `--repo owner/name` outside the checkout. For a custom domain or staging host, supply the public HTTPS address. Bookmark paths start at the site root, including when the site is under a subdirectory.
+
+```bash
+npx mark-static pages --url https://docs.example.org/manual/ --bookmark '/old/start/?from=guide#install'
+```
+
+Repeat `--bookmark` for up to 32 public paths. Add the same flags to `setup github-pages` to check bookmarks on every push. The generated workflow checks the live homepage against the build. Use public values only because paths appear in the workflow and logs. A failed check after deployment requires follow-up. It does not roll back GitHub Pages.
+
+Production builds include `llms.txt` and Markdown rendered from public articles under `mark-static-markdown/`. Review builds omit these files.
+
+To generate a sitemap and absolute links, run `npx mark-static build --site-url https://docs.example.org/manual/`, set `site.url` or supply `MARK_STATIC_SITE_URL`. An explicit `--base` takes precedence over the URL path. For a standalone Vite project, set the origin with `MARK_STATIC_SITE_URL=https://docs.example.org` or `site.url` and the deployment path with `BASE_PATH=/manual` or `site.basePath`.
 
 ## Netlify or Vercel
 
@@ -79,6 +96,6 @@ Upload the contents of `build/` so that `index.html` sits at the root of your si
 
 ## Troubleshooting
 
-- If the build stops on broken links, run `npx mark-static dev` and inspect the marked links. A [review snapshot](../Create-a-Site/content.md#share-a-static-preview) can contain unresolved links and source filenames. Keep it separate from production.
+- If the build stops on broken links, run the suggested `build --review --serve` command and open the report URL. A [review snapshot](../Create-a-Site/content.md#share-a-static-preview) can contain unresolved links and source filenames. Keep it separate from production.
 - If the homepage loads without styling, check the deployment prefix and upload the full output, including the `_app/` directory.
 - If a deep link returns 404, check that your host resolves clean paths such as `/content/setup` to the corresponding `.html` file.

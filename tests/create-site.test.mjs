@@ -117,6 +117,8 @@ test('prints help without scaffolding a project', async () => {
 	assert.match(stdout, /Usage:/);
 	assert.match(stdout, /mark-static init/);
 	assert.match(stdout, /mark-static setup/);
+	assert.match(stdout, /setup github-pages .*--repo acme\/handbook --dry-run/);
+	assert.match(stdout, /--preset docusaurus\|mkdocs\|starlight\|gitbook/);
 	assert.match(stdout, /mark-static eject/);
 	assert.match(stdout, /mark-static import/);
 	assert.match(stdout, /mark-static preview \[directory\|file\.md\]/);
@@ -141,6 +143,8 @@ test('prints available scaffold presets', async () => {
 
 	assert.match(stdout, /Content presets:/);
 	assert.match(stdout, /minimal/);
+	assert.match(stdout, /Migration presets/);
+	assert.match(stdout, /starlight +src\/content\/docs/);
 	assert.match(stdout, /Theme presets:/);
 	assert.match(stdout, /Deployment targets:/);
 });
@@ -296,7 +300,7 @@ test('github pages scaffold uses first-party pages deployment', async () => {
 	const fixture = await createFixture();
 	const targetDir = path.join(fixture, 'pages-docs');
 
-	await runCli([
+	const { stdout } = await runCli([
 		targetDir,
 		'--yes',
 		'--name',
@@ -309,6 +313,7 @@ test('github pages scaffold uses first-party pages deployment', async () => {
 
 	const workflow = await fs.readFile(path.join(targetDir, '.github/workflows/deploy.yml'), 'utf8');
 
+	assert.match(stdout, /setup github-pages --dry-run --repo owner\/name/);
 	assert.match(workflow, /actions\/upload-pages-artifact@v5/);
 	assert.match(workflow, /actions\/deploy-pages@v5/);
 	assert.doesNotMatch(workflow, /peaceiris/);
@@ -1154,6 +1159,62 @@ test('a VuePress manual reuses only referenced sibling examples and raster image
 	const local = await inspect('copy', '--repository', 'removed');
 	assert.equal(local.config.includeRoots, undefined);
 	assert.deepEqual(local.errors, []);
+});
+
+test('a matched checkout recovers only reviewed sibling media and exports it portably', async (t) => {
+	const snapshots = [
+		'# Snapshots',
+		'<img src="../media/snapshot-testing.png" alt="Snapshot">',
+		'~~~md\n![Example](../media/private.png)\n~~~'
+	].join('\n\n');
+	const cli = [
+		'# CLI',
+		'![Verbose](../media/verbose-reporter.png?v=2#report)',
+		'![Tap](../media/tap-reporter.png) ![Again](../media/tap-reporter.png)'
+	].join('\n\n');
+	const images = ['snapshot-testing.png', 'tap-reporter.png', 'verbose-reporter.png'];
+	const { cwd, run, inspect } = await importFixture(t, {
+		'upstream/.git/config': '',
+		'upstream/docs/04-snapshot-testing.md': snapshots,
+		'upstream/docs/05-command-line.md': cli,
+		...Object.fromEntries(images.map((name) => ['upstream/media/' + name, name])),
+		'upstream/media/private.png': 'not for publication',
+		'upstream/media/logo.svg': '<svg/>',
+		'copy/04-snapshot-testing.md': snapshots,
+		'copy/05-command-line.md': cli,
+		'copy/draft.md': '---\ndraft: true\n---\n# Draft\n\n![Hidden](../media/private.png)',
+		'media/snapshot-testing.png': 'untrusted neighbor'
+	});
+	assert.equal((await inspect('copy')).errors.length, 4);
+	assert.equal((await inspect('upstream/docs')).config.siblingMedia, undefined);
+	const args = ['copy', '--repository', 'upstream'];
+	const auto = await runCli(['import', '../copy', '--json'], { cwd: path.join(cwd, 'upstream') });
+	assert.deepEqual(JSON.parse(auto.stdout).config.siblingMedia.files, images);
+	await run('check', ...args);
+	await assert.rejects(run('export', ...args, '--out-dir', 'upstream/media/site'), /outside/);
+	await run('export', ...args, '--out-dir', 'portable');
+	const plan = await inspect(...args, '--write');
+	assert.deepEqual([...plan.errors, ...plan.warnings], []);
+	assert.equal(plan.repositoryRecovery.images, 3);
+	assert.deepEqual(plan.config.siblingMedia, { dir: '../upstream/media', files: images });
+	for (const image of images) assert.ok(plan.notes.some((note) => note.includes('media/' + image)));
+	await run('check');
+	const article = path.join(cwd, 'copy/05-command-line.md');
+	assert.equal(await fs.readFile(article, 'utf8'), cli);
+	await fs.appendFile(article, '\n\n![Extra](../media/private.png)');
+	await assert.rejects(run('check'), /Image target not found: \.\.\/media\/private\.png/);
+	const portable = path.join(cwd, 'portable');
+	const media = path.join(portable, 'includes/media');
+	assert.deepEqual((await fs.readdir(media)).sort(), images);
+	for (const image of images)
+		assert.equal(await fs.readFile(path.join(media, image), 'utf8'), image);
+	assert.equal(await exists(path.join(portable, 'static/content/media')), false);
+	assert.equal(
+		await fs.readFile(path.join(portable, 'static/content/05-command-line.md'), 'utf8'),
+		cli
+	);
+	await fs.rename(path.join(cwd, 'upstream'), path.join(cwd, 'removed'));
+	await runCli(['check'], { cwd: portable });
 });
 
 test('a checkout recovers exact sibling manuals while retaining local articles and saved repairs', async (t) => {
@@ -3046,29 +3107,48 @@ async function terminalFixture(t, files) {
 			import { syncBuiltinESMExports } from 'node:module';
 			process.stdin.isTTY = process.stdout.isTTY = true;
 			const answers = JSON.parse(process.env.ANSWERS);
+			// Choosing a manual and reviewing repairs can use separate prompts.
+			process.on('beforeExit', () => {
+				if (answers.length) throw new Error('Unused answers: ' + answers);
+			});
 			readline.createInterface = () => ({
 				async question(prompt) {
 					console.log(prompt);
 					if (!answers.length) throw new Error('Unexpected question: ' + prompt);
 					return answers.shift();
 				},
-				close() {
-					if (answers.length) throw new Error('Unused answers: ' + answers);
-				}
+				close() {}
 			});
 			syncBuiltinESMExports();
 		`
 	});
-	const guide = async (answers, mode = '--write') => {
+	const guide = async (answers, mode = '--write', ...options) => {
 		const { stdout } = await execFileAsync(
 			process.execPath,
-			['--import', './terminal.mjs', createSiteScript, 'import', '--guide', mode],
+			['--import', './terminal.mjs', createSiteScript, 'import', '--guide', mode, ...options],
 			{ cwd, env: { ...process.env, ANSWERS: JSON.stringify(answers), NO_COLOR: '1' } }
 		);
 		return stdout;
 	};
 	return { cwd, run, inspect, guide };
 }
+
+test('the preset guide scopes a manual before asking to save its settings', async (t) => {
+	const { cwd, guide } = await terminalFixture(t, {
+		'docs/en/index.md': '# Introduction',
+		'docs/fr/index.md': '# Bienvenue',
+		'mkdocs.yml': 'site_name: Guide'
+	});
+	const file = path.join(cwd, 'markstatic.config.js');
+	const choose = (...answers) => guide(answers, '--write', '--preset', 'mkdocs');
+	await assert.rejects(choose('0'), /Invalid manual number/);
+	await choose('2', 'no');
+	assert.equal(await exists(file), false);
+	const output = await choose('3', 'yes');
+	assert.match(output, /Choose a manual by number[\s\S]*Found 1 documentation page in docs\/fr/);
+	assert.match(output, /MkDocs migration/);
+	assert.equal((await import(pathToFileURL(file))).default.content.dir, 'docs/fr');
+});
 
 test('the guide reviews, replays and saves independent URL prefixes without editing Markdown', async (t) => {
 	const source = [

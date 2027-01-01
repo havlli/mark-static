@@ -32,6 +32,30 @@ body {
 	margin: auto;
 	max-width: 1280px;
 }
+body.reader {
+	grid-template-rows: minmax(0, 1fr);
+	max-width: none;
+}
+.reader header,
+.reader nav {
+	display: none;
+}
+.reader article {
+	font-size: clamp(16px, 1.5vw, 18px);
+	line-height: 1.75;
+}
+.reader #missing-bookmark {
+	position: static;
+	clip-path: none;
+	width: auto;
+	height: auto;
+	padding: 10px 20px;
+	margin: 0;
+	background: var(--panel);
+	color: var(--muted);
+	text-align: center;
+	font-size: 14px;
+}
 header,
 main {
 	display: flex;
@@ -114,6 +138,25 @@ small {
 }
 #content {
 	flex: 1;
+	--ms-border: var(--line);
+	--ms-radius-lg: 10px;
+	--ms-radius-md: 8px;
+	--ms-surface: var(--paper);
+	--ms-surface-muted: var(--panel);
+	--ms-text: var(--ink);
+	--ms-text-muted: var(--muted);
+	--ms-accent: var(--accent);
+	--ms-active-text: var(--accent);
+	--ms-focus-ring: var(--accent);
+}
+[data-ms-notice],
+[data-ms-tabs] {
+	margin-block: 1em;
+}
+button[role='tab'] {
+	font: inherit;
+	background: none;
+	border: none;
 }
 article {
 	overflow-wrap: anywhere;

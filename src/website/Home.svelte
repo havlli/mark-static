@@ -1,18 +1,33 @@
 <script>
+	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { homepage, site } from '#lib/site-config.js';
 	import PreviewIssues from '#lib/shared/PreviewIssues.svelte';
 	import Demo from './Demo.svelte';
 	import TryFiles from './TryFiles.svelte';
+	import ReaderLink from './ReaderLink.svelte';
 	import Recovery from './Recovery.svelte';
 	import Command from './Command.svelte';
 	import Mark from './Mark.svelte';
 	import { importCommand } from './import-command.js';
+	import { clientId } from './netlify-client.js';
+	import { readerSource } from './try-github.js';
 
 	let { data, firstPageRoute } = $props();
 	let address = $state('');
+	let resumable = $state(false);
 	let reader = $state();
-	const migration = $derived(importCommand(address));
+	let mounted = $state(false);
+	// The static page is generated without the visitor's URL fragment.
+	onMount(() => {
+		mounted = true;
+	});
+	const shared = $derived(mounted && readerSource(page.url.hash));
+	const title = $derived(
+		shared ? (shared.file ?? 'Reader') + ' — ' + site.name : site.name + ' — ' + homepage.title
+	);
+	const migration = $derived(importCommand(address, resumable));
 	const steps = [
 		{
 			title: 'Preview locally',
@@ -30,7 +45,8 @@
 </script>
 
 <svelte:head>
-	<title>{site.name} — {homepage.title}</title>
+	<title>{title}</title>
+	<meta name="mark-static-netlify-client" content={clientId} />
 	<meta name="description" content={homepage.description} />
 	<meta property="og:title" content={site.name + ' — ' + homepage.title} />
 	<meta property="og:description" content={homepage.description} />
@@ -54,187 +70,206 @@
 	</svg>
 {/snippet}
 
-<main class="landing">
-	<div class="intro">
-		<div class="hero">
-			<h1>Markdown in. <em>Docs out.</em></h1>
+{#if shared}
+	{#key page.url.hash}
+		<ReaderLink source={shared} />
+	{/key}
+{:else}
+	<main class="landing">
+		<div class="intro">
+			<div class="hero">
+				<h1>Markdown in. <em>Docs out.</em></h1>
+				<p>
+					Turn a Markdown file or folder into a searchable site.<br />Preview it here or use the
+					command line.
+				</p>
+				<div class="actions">
+					<a class="start" href="#try-files">
+						Preview my Markdown {@render arrow()}
+					</a>
+					<Command command={steps[0].command} />
+				</div>
+				<div class="invitation">
+					Switching tools?
+					<a href="#move-docs">Move existing docs {@render arrow()}</a>
+				</div>
+			</div>
+			{#if import.meta.env.DEV && data.preview}
+				<PreviewIssues report={data.preview} />
+			{/if}
+			<figure>
+				<Demo files={data.home.files} searchIndex={data.home.searchIndex} />
+				<figcaption>
+					<span>Try the preview. Switch files or search for “jacket”.</span>
+					<a rel="external" href={site.repositoryUrl + '/tree/main/src/website/example/docs'}>
+						View example files {@render arrow(true)}
+					</a>
+				</figcaption>
+			</figure>
+		</div>
+		<section class="workflow" id="try-files" aria-labelledby="try-title">
+			<h2 id="try-title">Preview your Markdown.</h2>
 			<p>
-				Turn a Markdown file or folder into a searchable site.<br />Preview it here or use the
-				command line.
+				Preview files locally with navigation and search. Share a public GitHub Markdown file by
+				link, download for offline use or publish a site. Local files stay on your device until you
+				publish.
 			</p>
-			<div class="actions">
-				<a class="start" href="#try-files">
-					Preview my Markdown {@render arrow()}
-				</a>
-				<Command command={steps[0].command} />
-			</div>
-			<div class="invitation">
-				Switching tools?
-				<a href="#move-docs">Move existing docs {@render arrow()}</a>
-			</div>
-		</div>
-		{#if import.meta.env.DEV && data.preview}
-			<PreviewIssues report={data.preview} />
-		{/if}
-		<figure>
-			<Demo files={data.home.files} searchIndex={data.home.searchIndex} />
-			<figcaption>
-				<span>Try the preview. Switch files or search for “jacket”.</span>
-				<a rel="external" href={site.repositoryUrl + '/tree/main/src/website/example/docs'}>
-					View example files {@render arrow(true)}
-				</a>
-			</figcaption>
-		</figure>
-	</div>
-	<section class="workflow" id="try-files" aria-labelledby="try-title">
-		<h2 id="try-title">Preview your Markdown.</h2>
-		<p>
-			Preview files locally with navigation and search. Download for offline use or publish a public
-			link. Local files stay on your device until you publish.
-		</p>
-		<noscript>Enable JavaScript for the file picker or use the commands below.</noscript>
-		<TryFiles bind:this={reader} />
-	</section>
-	<section class="workflow" aria-labelledby="workflow-title">
-		<h2 id="workflow-title">Build from your project.</h2>
-		<p>
-			Use Node.js 22.17 or newer for live edits, themes and link checks. The CLI finds common
-			folders like <code>docs/</code>. Add <code>README.md</code> to either command for a single page.
-		</p>
-		<ol>
-			{#each steps as step, i (step.command)}
-				<li>
-					<span class="number" aria-hidden="true">0{i + 1}</span>
-					<div>
-						<h3>{step.title}</h3>
-						<p>{step.description}</p>
-					</div>
-					<Command command={step.command} />
-				</li>
-			{/each}
-		</ol>
-		<div class="guide-links">
-			<a href={resolve('content/info/about-project/publishing#github-pages')}>
-				Publish with GitHub Pages {@render arrow()}
-			</a>
-			<a href={resolve('content/info/about-project/publishing')}>
-				More ways to publish {@render arrow()}
-			</a>
-		</div>
-	</section>
-	<section class="workflow" id="move-docs" aria-labelledby="move-title">
-		<h2 id="move-title">Move existing docs.</h2>
-		<p>
-			Preview a public site or GitHub project on your computer. You can also start with a local copy
-			and check which pages and bookmarks will carry over.
-		</p>
-		<div class="from-url">
-			<div class="address-label">
-				<label for="docs-url">GitHub file, folder, repository or docs URL</label>
-				<button
-					type="button"
-					onclick={() =>
-						(address = 'https://github.com/havlli/mark-static/tree/main/src/website/example/docs')}
-				>
-					Use example
-				</button>
-			</div>
-			<input
-				id="docs-url"
-				type="url"
-				autocomplete="off"
-				spellcheck="false"
-				placeholder="https://docs.example.org/guide/"
-				bind:value={address}
-				aria-invalid={Boolean(migration.error)}
-				aria-describedby="docs-help"
-			/>
-			<p class="note" id="docs-help" aria-live="polite">
-				{#if migration.error}
-					{migration.error}
-				{:else if migration.command}
-					{migration.github
-						? 'Copy a snapshot of the GitHub docs'
-						: 'Convert up to 25 linked pages of static HTML to Markdown'}
-					and start a local preview. Run this in a terminal with Node.js 22.17 or newer, where the
-					<code>manual</code> folder does not yet exist.
-				{:else}
-					Paste a public HTTPS address. Pick a GitHub preview or copy a local import command.
-				{/if}
+			<noscript>Enable JavaScript for the file picker or use the commands below.</noscript>
+			<TryFiles bind:this={reader} />
+		</section>
+		<section class="workflow" aria-labelledby="workflow-title">
+			<h2 id="workflow-title">Build from your project.</h2>
+			<p>
+				Use Node.js 22.17 or newer for live edits, themes and link checks. The CLI finds common
+				folders like <code>docs/</code>. Add <code>README.md</code> to either command for a single page.
 			</p>
-			{#if migration.command}
+			<ol>
+				{#each steps as step, i (step.command)}
+					<li>
+						<span class="number" aria-hidden="true">0{i + 1}</span>
+						<div>
+							<h3>{step.title}</h3>
+							<p>{step.description}</p>
+						</div>
+						<Command command={step.command} />
+					</li>
+				{/each}
+			</ol>
+			<div class="guide-links">
+				<a href={resolve('content/info/about-project/publishing#github-pages')}>
+					Publish with GitHub Pages {@render arrow()}
+				</a>
+				<a href={resolve('content/info/about-project/publishing')}>
+					More ways to publish {@render arrow()}
+				</a>
+			</div>
+		</section>
+		<section class="workflow" id="move-docs" aria-labelledby="move-title">
+			<h2 id="move-title">Move existing docs.</h2>
+			<p>
+				Preview a public site or GitHub project on your computer. You can also start with a local
+				copy and check which pages and bookmarks will carry over.
+			</p>
+			<div class="from-url">
+				<div class="address-label">
+					<label for="docs-url">GitHub file, folder, repository or docs URL</label>
+					<button
+						type="button"
+						onclick={() =>
+							(address =
+								'https://github.com/havlli/mark-static/tree/main/src/website/example/docs')}
+					>
+						Use example
+					</button>
+				</div>
+				<input
+					id="docs-url"
+					type="url"
+					autocomplete="off"
+					spellcheck="false"
+					placeholder="https://docs.example.org/guide/"
+					bind:value={address}
+					oninput={() => (resumable = false)}
+					aria-invalid={Boolean(migration.error)}
+					aria-describedby="docs-help"
+				/>
+				<p class="note" id="docs-help" aria-live="polite">
+					{#if migration.error}
+						{migration.error}
+					{:else if migration.command}
+						{migration.github
+							? 'Copy a snapshot of the GitHub docs'
+							: 'Convert up to 25 linked pages of static HTML to Markdown'}
+						and start a local preview. Run this in a terminal with Node.js 22.17 or newer, where the
+						<code>manual</code> folder does not yet exist.
+					{:else}
+						Paste a public HTTPS address. Pick a GitHub preview or copy a local import command.
+					{/if}
+				</p>
 				{#if migration.github}
 					<button type="button" class="github-preview" onclick={() => reader.fromGitHub(address)}>
 						Preview directly from GitHub {@render arrow()}
 					</button>
 					<p class="note">
-						Opens the public source from GitHub in this tab. To keep a Markdown copy, use the
-						command below.
+						Open a single Markdown file to copy a reader link. Readers load that version directly
+						from GitHub while the file remains public.
+					</p>
+				{:else if migration.command}
+					<label class="resume">
+						<input type="checkbox" bind:checked={resumable} />
+						Keep downloads locally to resume a partial import
+					</label>
+					{#if resumable}
+						<p class="note">
+							If the import stops early, use the suggested resume command. Keep
+							<code>.mark-static-resume.json</code> private. It contains original HTML and images.
+						</p>
+					{/if}
+				{/if}
+				{#if migration.command}
+					{#key migration.command}
+						<Command command={migration.command} />
+					{/key}
+					<p class="note">
+						Open the local URL printed in your terminal. Review skipped files in
+						<code>manual/mark-static-import.json</code> before publishing.
 					</p>
 				{/if}
-				{#key migration.command}
-					<Command command={migration.command} />
-				{/key}
-				<p class="note">
-					Open the local URL printed in your terminal. Review skipped files in
-					<code>manual/mark-static-import.json</code> before publishing.
-				</p>
-			{/if}
-		</div>
-		<div class="review">
-			<div>
-				<h3>Already have the files?</h3>
-				<p>
-					Run these read-only commands in your project. If several folders appear, add the path you
-					want to the import command.
-				</p>
-				<a href={resolve('content/info/about-project/create-a-site#move-existing-docs')}>
-					Follow the migration guide {@render arrow()}
-				</a>
 			</div>
-			<div class="commands">
-				<Command command="npx mark-static sources" />
-				<Command command="npx mark-static import" />
+			<div class="review">
+				<div>
+					<h3>Already have the files?</h3>
+					<p>
+						Run these read-only commands in your project. If several folders appear, add the path
+						you want to the import command.
+					</p>
+					<a href={resolve('content/info/about-project/create-a-site#move-existing-docs')}>
+						Follow the migration guide {@render arrow()}
+					</a>
+				</div>
+				<div class="commands">
+					<Command command="npx mark-static sources" />
+					<Command command="npx mark-static import" />
+				</div>
 			</div>
-		</div>
-	</section>
-	<section class="workflow" id="guided-recovery" aria-labelledby="recovery-title">
-		<h2 id="recovery-title">Guided recovery.</h2>
-		<p>
-			In this example, a trail page moved and its photo is missing. Select repairs to see what
-			readers will get. The original Markdown stays untouched.
-		</p>
-		<Recovery example={data.home.recovery} />
-		<p class="note">
-			This demo uses a bundled image. On your site, readers load the image from the website you
-			approve.
-		</p>
-		<div class="review">
-			<div>
-				<h3>Review your own docs</h3>
-				<p>
-					Build a separate preview in <code>build-review/</code> and open the local URL. Choose
-					<strong>View full report</strong>, then <strong>Guided recovery</strong>. Download your
-					selection and check it before importing.
-				</p>
-				<a href={resolve('content/info/about-project/create-a-site#share-a-static-preview')}>
-					Follow the recovery guide {@render arrow()}
-				</a>
+		</section>
+		<section class="workflow" id="guided-recovery" aria-labelledby="recovery-title">
+			<h2 id="recovery-title">Guided recovery.</h2>
+			<p>
+				In this example, a trail page moved and its photo is missing. Select repairs to see what
+				readers will get. The original Markdown stays untouched.
+			</p>
+			<Recovery example={data.home.recovery} />
+			<p class="note">
+				This demo uses a bundled image. On your site, readers load the image from the website you
+				approve.
+			</p>
+			<div class="review">
+				<div>
+					<h3>Review your own docs</h3>
+					<p>
+						Open the temporary local review using the URL in your terminal. Choose
+						<strong>View full report</strong>, then <strong>Guided recovery</strong>. Download your
+						selection and check it before importing.
+					</p>
+					<a href={resolve('content/info/about-project/create-a-site#share-a-static-preview')}>
+						Follow the recovery guide {@render arrow()}
+					</a>
+				</div>
+				<div class="commands">
+					<Command command="npx mark-static build --review --serve" />
+				</div>
 			</div>
-			<div class="commands">
-				<Command command="npx mark-static build --review" />
-				<Command command="npx mark-static preview --review" />
-			</div>
-		</div>
-	</section>
-	<footer>
-		<span><Mark />{site.name}</span>
-		<a href={resolve(firstPageRoute.slice(1))}>Documentation</a>
-		<a rel="external" href={site.repositoryUrl}>GitHub</a>
-		<a href="https://www.npmjs.com/package/mark-static">npm</a>
-		<a rel="external" href={site.repositoryUrl + '/blob/main/LICENSE'}>MIT License</a>
-	</footer>
-</main>
+		</section>
+		<footer>
+			<span><Mark />{site.name}</span>
+			<a href={resolve(firstPageRoute.slice(1))}>Documentation</a>
+			<a rel="external" href={site.repositoryUrl}>GitHub</a>
+			<a href="https://www.npmjs.com/package/mark-static">npm</a>
+			<a rel="external" href={site.repositoryUrl + '/blob/main/LICENSE'}>MIT License</a>
+		</footer>
+	</main>
+{/if}
 
 <style>
 	.landing {
@@ -420,7 +455,20 @@
 	.address-label button:hover {
 		text-decoration: underline;
 	}
-	.from-url input {
+	.resume {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 44px;
+		font-size: 15px;
+		cursor: pointer;
+	}
+	.resume input {
+		width: 18px;
+		height: 18px;
+		accent-color: var(--accent);
+	}
+	.from-url input[type='url'] {
 		width: 100%;
 		min-width: 0;
 		background: var(--paper);

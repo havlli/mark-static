@@ -1,10 +1,13 @@
 // Shared by the CLI and the browser. Only the API host receives authorization.
 const api = 'https://api.netlify.com/api/v1';
-const deployId = /^[a-z0-9-]+$/i;
 const pause = (ms) => new Promise((resolve) => globalThis.setTimeout(resolve, ms));
 
 export function isSiteId(value) {
 	return typeof value === 'string' && /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(value);
+}
+
+export function isDeployId(value) {
+	return typeof value === 'string' && /^[a-z0-9-]+$/i.test(value);
 }
 
 export function netlifyUrl(value) {
@@ -129,8 +132,7 @@ async function uploadDraft(site, entries, { files, paths }, call, wait) {
 		JSON.stringify({ draft: true, files })
 	);
 	const id = deploy.id;
-	if (typeof id !== 'string' || !deployId.test(id))
-		throw new Error('Missing Netlify deployment ID.');
+	if (!isDeployId(id)) throw new Error('Missing Netlify deployment ID.');
 	const endpoint = '/deploys/' + id;
 	let uploaded = false;
 	for (let i = 0; ; i++) {
@@ -166,9 +168,7 @@ function publishedId(info, site, created = false) {
 		info.id !== site ||
 		(!created && deploy === undefined) ||
 		(deploy != null &&
-			(typeof deploy.id !== 'string' ||
-				!deployId.test(deploy.id) ||
-				(deploy.site_id !== undefined && deploy.site_id !== site)))
+			(!isDeployId(deploy.id) || (deploy.site_id !== undefined && deploy.site_id !== site)))
 	)
 		throw new Error('Could not identify the current Netlify deployment.');
 	if (deploy?.locked) throw new Error('The published Netlify deployment is locked.');
@@ -187,9 +187,20 @@ function publicUrl(info, expectedUrl) {
 
 export async function deploySite(
 	entries,
-	{ site, token, expectedUrl, request = globalThis.fetch, wait = pause, onCreated }
+	{
+		site,
+		token,
+		expectedUrl,
+		expectedDeploy,
+		includeDeploy = false,
+		request = globalThis.fetch,
+		wait = pause,
+		onCreated
+	}
 ) {
 	if (site !== undefined && !isSiteId(site)) throw new Error('Expected a Netlify site ID.');
+	if (expectedDeploy !== undefined && (!site || !isDeployId(expectedDeploy)))
+		throw new Error('Invalid saved Netlify deployment ID.');
 	if (!token) throw new Error('Set NETLIFY_AUTH_TOKEN to publish directly to Netlify.');
 	const digest = await manifest(entries);
 	const checks = deploymentChecks(entries);
@@ -201,6 +212,10 @@ export async function deploySite(
 		const info = await call('/sites/' + site);
 		previous = publishedId(info, site);
 		expectedUrl = publicUrl(info, expectedUrl);
+		if (expectedDeploy !== undefined && previous !== expectedDeploy)
+			throw new Error(
+				'The live deployment has changed since your last verified publication. No files were uploaded. Review the deploys in Netlify or publish to a new site.'
+			);
 	} else {
 		const created = await call('/sites', 'POST', '{}');
 		if (!isSiteId(created.id)) throw new Error('Netlify did not return a valid site ID.');
@@ -209,7 +224,6 @@ export async function deploySite(
 	}
 
 	const endpoint = '/sites/' + site;
-	const current = async () => publishedId(await call(endpoint), site);
 	const restore = (id) => call(endpoint + '/deploys/' + id + '/restore', 'POST');
 	const draft = await uploadDraft(site, entries, digest, call, wait);
 	const preview = netlifyUrl(draft.deploy_ssl_url);
@@ -228,12 +242,17 @@ export async function deploySite(
 			'The live deployment changed during upload. Review it before publishing again.'
 		);
 	const url = publicUrl(info, draftSite);
+	const current = async () => {
+		const status = await call(endpoint);
+		publicUrl(status, url);
+		return publishedId(status, site);
+	};
 	try {
 		await restore(draft.id);
 		await verify(url, entries, checks, request, wait);
 		if ((await current()) !== draft.id)
 			throw new Error('Netlify did not confirm the requested live deployment.');
-		return { site, url };
+		return includeDeploy ? { site, url, deploy: draft.id } : { site, url };
 	} catch (error) {
 		if (!previous) throw error;
 		// A lost response to the publish request can still mean it succeeded.
@@ -243,7 +262,11 @@ export async function deploySite(
 		try {
 			live = await current();
 			if (live === draft.id) {
-				await restore(previous);
+				try {
+					await restore(previous);
+				} catch {
+					// As with promotion, a lost response does not imply a failed restore.
+				}
 				restored = (await current()) === previous;
 			}
 		} catch {

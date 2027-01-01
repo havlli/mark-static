@@ -1,6 +1,6 @@
 // The server renders every example with a visible label. Only hide panels
 // after their controls exist, so the article is readable without JavaScript.
-export function enhanceTabs(article, label) {
+export function enhanceTabs(article, label, watchHash = true) {
 	const groups = [];
 	function select(group, index, sync = true) {
 		group.panels.forEach((panel, i) => {
@@ -78,15 +78,7 @@ export function enhanceTabs(article, label) {
 		);
 	}
 
-	function reveal() {
-		if (!window.location.hash) return;
-		let id;
-		try {
-			id = decodeURIComponent(window.location.hash.slice(1));
-		} catch {
-			return;
-		}
-		const target = document.getElementById(id) || document.getElementsByName(id)[0];
+	function revealTarget(target) {
 		if (!target || !article.contains(target)) return;
 		let changed = false;
 		for (const group of groups) {
@@ -96,20 +88,33 @@ export function enhanceTabs(article, label) {
 				changed = true;
 			}
 		}
-		if (changed) target.scrollIntoView({ block: 'nearest' });
+		return changed;
+	}
+
+	function reveal() {
+		if (!window.location.hash) return;
+		let id;
+		try {
+			id = decodeURIComponent(window.location.hash.slice(1));
+		} catch {
+			return;
+		}
+		const target = document.getElementById(id) || document.getElementsByName(id)[0];
+		if (revealTarget(target)) target.scrollIntoView({ block: 'nearest' });
 	}
 
 	// A repeated click on the current fragment does not fire hashchange.
 	function follow(event) {
 		if (event.target.closest('a')?.href === window.location.href) reveal();
 	}
-	if (groups.length) {
+	if (watchHash && groups.length) {
 		window.addEventListener('hashchange', reveal);
 		document.addEventListener('click', follow, true);
 		reveal();
 	}
 	return {
 		reveal,
+		revealTarget,
 		destroy() {
 			window.removeEventListener('hashchange', reveal);
 			document.removeEventListener('click', follow, true);

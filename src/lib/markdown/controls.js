@@ -1,5 +1,6 @@
 import { parseDocument } from 'htmlparser2';
 import { appendChild, findAll, innerText, replaceElement } from 'domutils';
+import { headingText } from './footnotes.js';
 
 const wrapper = parseDocument('<div></div>').children[0];
 const copy = parseDocument(
@@ -28,7 +29,7 @@ export function addArticleControls(document, messages) {
 		let parent = node.parent;
 		while (parent && !['a', 'pre', 'code', 'summary'].includes(parent.name)) parent = parent.parent;
 		if (parent) continue;
-		const text = innerText(node).trim();
+		const text = (node.name === 'pre' ? innerText(node) : headingText(node)).trim();
 		if (node.name === 'pre') {
 			if (!text) continue;
 			const button = copy.cloneNode(true);

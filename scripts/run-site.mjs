@@ -2,11 +2,13 @@ import fs from 'node:fs/promises';
 import { findPackageJSON } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { URL } from 'node:url';
 import { parseArgs, stripVTControlCharacters } from 'node:util';
 import { loadProject, applyTheme, copyApp, normalizeBase, describeInput } from './project.mjs';
-import { reportMatch, repositoryFlags } from './repository-recovery.mjs';
+import { reportMatch, repositoryFlags, shellPath } from './repository-recovery.mjs';
 import { importWarning, summarizeImport } from '../src/lib/server/import-report.js';
 import { reportFile } from '../src/lib/preview.js';
+import { websiteBase } from '../src/lib/review-website.js';
 
 const packageRoot = path.resolve(import.meta.dirname, '..');
 const marker = '.mark-static-build';
@@ -99,16 +101,43 @@ async function buildManagedSite(builder) {
 	}
 }
 
-function shellPath(value) {
-	if (/[\p{Cc}\p{Bidi_Control}]/u.test(value)) return;
-	return /^[a-zA-Z0-9._/-]+$/.test(value) ? value : "'" + value.replaceAll("'", "'\\''") + "'";
-}
-
 function previewCommand(values) {
 	const command = 'npx mark-static preview' + (values.review ? ' --review' : '');
 	if (!values['out-dir']) return command;
 	const dir = shellPath(values['out-dir']);
 	if (dir) return command + ' --out-dir=' + dir;
+}
+
+// A recovery command must select the same pages and repairs. Never replay a
+// production destination, publishing arguments, or the strict validation flag.
+function reviewCommand(values, source, base) {
+	const selected = shellPath(source.startsWith('-') ? './' + source : source);
+	if (!selected) return;
+	const args = ['npx mark-static build', selected, '--review --serve'];
+	for (const key of [
+		'name',
+		'theme',
+		'background',
+		'config',
+		'no-config',
+		'legacy',
+		'include-drafts',
+		...Object.keys(repositoryFlags)
+	]) {
+		const value = values[key];
+		if (value === true) args.push('--' + key);
+		else if (value !== undefined) {
+			const argument = shellPath(value);
+			if (!argument) return;
+			args.push('--' + key + '=' + argument);
+		}
+	}
+	if (base || values.base !== undefined) {
+		const argument = shellPath(base || '/');
+		if (!argument) return;
+		args.push('--base=' + argument);
+	}
+	return args.join(' ');
 }
 
 // Keep the selected file or folder in follow-up commands. Skip shortcuts
@@ -169,6 +198,8 @@ export async function runSite(command, args, { publishing = false } = {}) {
 			...(build
 				? {
 						strict: { type: 'boolean' },
+						serve: { type: 'boolean' },
+						'site-url': { type: 'string' },
 						website: { type: 'string' },
 						sitemap: { type: 'string' },
 						base: { type: 'string' }
@@ -182,6 +213,10 @@ export async function runSite(command, args, { publishing = false } = {}) {
 	if (positionals.length > 1) throw new Error('Expected one Markdown file or directory.');
 	const review = values.review === true;
 	if (review && values.strict) throw new Error('Choose --review or --strict.');
+	if (values.serve && (!review || values['out-dir'] !== undefined))
+		throw new Error('Use --serve with build --review and omit --out-dir for a temporary review.');
+	if (review && values['site-url'] !== undefined)
+		throw new Error('Use --site-url only for a production build.');
 	const output = path.resolve(values['out-dir'] ?? (review ? 'build-review' : 'build'));
 	const port = Number(values.port ?? 5173);
 	if (!Number.isInteger(port) || port < 0 || port > 65535)
@@ -293,11 +328,29 @@ export async function runSite(command, args, { publishing = false } = {}) {
 		console.log(`Checked ${manifest.pages.length} documentation pages.`);
 		return;
 	}
-	if (build) await checkOutput(output, content, review);
-	const base = normalizeBase(values.base ?? process.env.BASE_PATH ?? config.site.basePath);
+	if (build && !values.serve) await checkOutput(output, content, review);
+	const address = values['site-url'] ?? process.env.MARK_STATIC_SITE_URL ?? config.site.url;
+	// Only a validated public URL belongs in generated files. Repository URLs
+	// and migration sources are not evidence of where this site is hosted.
+	delete config.site.url;
+	let siteUrl;
+	if (build && !review && address !== undefined) {
+		const valid = websiteBase(address);
+		if (!valid)
+			throw new Error(
+				'Expected a public HTTPS site URL without credentials, a port, a query or a fragment.'
+			);
+		siteUrl = new URL(valid);
+	}
+	// A bare origin also works with a project's configured subdirectory.
+	const urlPath = siteUrl?.pathname === '/' ? undefined : siteUrl?.pathname;
+	const base = normalizeBase(
+		values.base ?? process.env.BASE_PATH ?? urlPath ?? config.site.basePath
+	);
 
 	const cwd = process.cwd();
 	const workspace = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), 'mark-static-app-')));
+	const cleanup = () => fs.rm(workspace, { recursive: true, force: true });
 	let server;
 	try {
 		let recovery;
@@ -314,11 +367,12 @@ export async function runSite(command, args, { publishing = false } = {}) {
 				recovery = { unavailable: true };
 			}
 		}
-		await prepareApp(workspace, { ...config, autoRepair, review, recovery });
+		const canonicalBase = siteUrl && new URL(base + '/', siteUrl).href.slice(0, -1);
+		await prepareApp(workspace, { ...config, autoRepair, review, recovery, canonicalBase });
 		const watchTheme = await applyTheme(workspace, project);
 		process.env.MARK_STATIC_SOURCE = content;
 		process.env.MARK_STATIC_PROJECT = root;
-		process.env.MARK_STATIC_OUTPUT = output;
+		process.env.MARK_STATIC_OUTPUT = values.serve ? workspace : output;
 		process.env.BASE_PATH = base;
 		if (publishing) process.env.INCLUDE_DRAFTS = 'false';
 		else if (values['include-drafts']) process.env.INCLUDE_DRAFTS = 'true';
@@ -343,7 +397,21 @@ export async function runSite(command, args, { publishing = false } = {}) {
 						' in the generated site.'
 				);
 			}
-			await publishBuild(path.join(workspace, 'build'), output, content, review, base);
+			const built = path.join(workspace, 'build');
+			if (values.serve) {
+				// Serve directly from the owner-only workspace. A previous review
+				// (or a user directory named build-review) stays untouched.
+				process.chdir(cwd);
+				server = await serveOutput(built, base, values, port, cleanup);
+				console.log('Temporary local review. Press Ctrl+C to stop and remove it.');
+				await new Promise((resolve) => process.once('SIGINT', resolve));
+				return;
+			}
+			if (api.articles) {
+				const { writePublicExports } = await import('../src/lib/server/public-exports.js');
+				await writePublicExports(built, api.articles, config.site, base, siteUrl?.origin);
+			}
+			await publishBuild(built, output, content, review, base);
 			if (publishing) return { root, content, download: api.download };
 			if (review) {
 				console.log(`Built review site in ${output}`);
@@ -380,33 +448,52 @@ export async function runSite(command, args, { publishing = false } = {}) {
 			});
 		}
 	} catch (error) {
-		if (build && /documentation issue/.test(error.message)) {
-			console.error(previewHint);
-			if (!review && selected !== undefined)
-				console.error('Save a review copy with npx mark-static build' + selected + ' --review');
-		}
+		if (build && !review && error.reviewable) {
+			const source = positionals[0] || path.relative(cwd, content) || '.';
+			const retry = reviewCommand(values, source, base);
+			// Keep the action visible even after a long list of diagnostics.
+			error.message +=
+				'\n\n' +
+				(retry
+					? 'Run this command to review locally. Saved builds stay unchanged.\n  ' + retry
+					: 'Repeat this build with --review --serve, omitting --strict and --out-dir.');
+		} else if (build && /documentation issue/.test(error.message)) console.error(previewHint);
 		if (review && project.detected && !project.repository && /include/i.test(error.message))
 			console.error(
 				'For a copied folder, retry build --review with --repository <local-checkout> to recover project documents and examples.'
 			);
-		if (project.detected && /documentation issue|No Markdown content pages/.test(error.message))
+		if (
+			!error.reviewable &&
+			project.detected &&
+			/documentation issue|No Markdown content pages/.test(error.message)
+		)
 			console.error(importHint);
 		throw error;
 	} finally {
 		await server?.close();
 		process.chdir(cwd);
-		await fs.rm(workspace, { recursive: true, force: true });
+		await cleanup();
 	}
 }
 
-async function serveOutput(output, base, values, port) {
+async function serveOutput(output, base, values, port, cleanup) {
 	const { preview } = await import('vite');
 	const server = await preview({
 		configFile: false,
+		// Vite exits directly on SIGTERM, so also clean up in its close hook.
+		...(cleanup && {
+			root: path.dirname(output),
+			plugins: [{ name: 'mark-static-review', closePreviewServer: cleanup }]
+		}),
 		base: base + '/',
 		appType: 'mpa',
 		build: { outDir: output },
-		preview: { host: values.host, port: values.port ? port : 4173 }
+		preview: cleanup
+			? { host: '127.0.0.1', port: 0, cors: false, headers: { 'Cache-Control': 'no-store' } }
+			: { host: values.host, port: values.port ? port : 4173 }
 	});
 	server.printUrls();
+	const local = server.resolvedUrls?.local[0];
+	if (values.review && local) console.log('Open the review report at ' + local + reportFile);
+	return server;
 }

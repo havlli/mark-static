@@ -1,19 +1,15 @@
-import { githubOptions, publicUrl } from '../lib/import-source.js';
+import { publicUrl } from '../lib/import-source.js';
+import { githubSource } from './try-github.js';
 
 // Keep the pasted address a single literal argument in the copied command.
 // Validate the original spelling before URL parsing can normalize it.
-export function importCommand(input) {
-	const source = input.trim();
+export function importCommand(input, resumable = false) {
+	let source = input.trim();
 	if (!source) return {};
-	if (!publicUrl(source) || !/^[\w.:@~/-]+$/.test(source))
-		return {
-			error: 'Use a public HTTPS address without credentials, spaces, a query or a fragment.'
-		};
-	const url = new globalThis.URL(source);
-	const github = url.hostname === 'github.com';
+	const github = /^https:\/\/(?:github\.com|raw\.githubusercontent\.com)(?:[/?#]|$)/i.test(source);
 	if (github) {
 		try {
-			githubOptions(url);
+			source = githubSource(source).url.split('#')[0];
 		} catch {
 			return {
 				error:
@@ -21,11 +17,17 @@ export function importCommand(input) {
 			};
 		}
 	}
+	const literal = github ? source.replaceAll('%20', '_') : source;
+	if (!publicUrl(literal) || !/^[\w.:@~/-]+$/.test(literal))
+		return {
+			error: 'Use a public HTTPS address without credentials, spaces, a query or a fragment.'
+		};
 	return {
 		github,
 		command:
 			'npx mark-static import ' +
-			url.href +
+			new globalThis.URL(source).href +
+			(resumable && !github ? ' --resumable' : '') +
 			' --out-dir manual && cd ./manual && npx mark-static dev ./docs'
 	};
 }

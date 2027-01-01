@@ -4,9 +4,15 @@
 
 [Preview my Markdown](https://havlli.github.io/mark-static/#try-files) · [Move existing docs](#import-existing-documentation) · [Publish a site](#deployment)
 
-Paste Markdown, open a public GitHub file or drop a folder or ZIP into the preview. Check **Review files** and **Choose pages**. Download the searchable site as HTML or a ZIP, or choose **Get a public link** to publish to Netlify. The CLI adds live reload, themes, project navigation and production checks.
+Paste Markdown, open a public GitHub URL or drop files, a folder or a ZIP into the preview. If you see **README only**, choose **Review all** to inspect the rest of the manual. The reader flags names such as `internal/` and initially leaves likely working notes out when it finds other public pages. Check **Review files** before sharing. Add `private: true` to a page’s YAML frontmatter to keep it out of the reader.
 
-Local files stay on your device until you publish. **Save project** stores the selected Markdown and referenced images in this browser, including their original metadata. Clear the preview to reopen or remove a saved copy. New reader bookmarks use filenames. To keep numbered bookmarks, choose **Import old bookmarks** with the earlier reader HTML and check the matches before sharing.
+**Download HTML** saves a searchable offline copy. **Get a public link** offers hosting options. For a single public GitHub Markdown file, **Copy reader link** opens that exact revision. Relative links can open verified files and folders on GitHub after confirmation. The reader can include supported images from the same commit. External badges and remote images from other hosts stay out. The original source must remain public for the reader link to work.
+
+Use **Edit Markdown** or **Edit a page** to type alongside a live preview. Choose **Apply changes** to keep an edit or **Cancel** to discard it. **Save project** stores selected sources, referenced images and settings in this browser. You can turn on autosave for applied changes. **Clear** closes the preview. Reopen or remove saved copies from the picker.
+
+Refresh from GitHub or reselect the original files. The reader keeps drafts whose source is unchanged. For conflicts, compare the original, your draft and the incoming version, then choose which to keep per page. Check removed images and renamed files. New pages stay excluded. **Undo refresh** restores the previous local snapshot until the next edit, selection or refresh. Saving also keeps this backup on the device. A published site stays unchanged until you update it.
+
+**Download site ZIP** contains the finished site. **Download project ZIP** under **Editable project and old bookmarks** includes editable sources with their original metadata, referenced images and reviewed settings. Open it in the preview to resume work on another device. Check the source files before sharing a project. Hosting credentials and destinations stay out of both archives. The project ZIP keeps the images from a pinned GitHub file, including images from neighboring folders. It omits the GitHub connection. Links to neighboring pages may need the original source again. Save on this device to retain verified GitHub destinations.
 
 [Interactive demo](https://havlli.github.io/mark-static/) · [Example Markdown files](https://github.com/havlli/mark-static/tree/main/src/website/example/docs)
 
@@ -64,6 +70,46 @@ Run `npx mark-static dev` from a trusted project root. With no configuration fil
 
 The CLI recognizes common documentation frameworks by their files and package metadata. It looks for a GitHub origin or a package repository and derives the repository path for nested docs. An existing mark-static configuration takes precedence over detection. Use `--no-config` to skip detection, automatic repairs, configuration, plugins and theme overrides.
 
+For a local checkout, start a guided import with the preset for your current tool.
+
+```bash
+npx mark-static import --preset docusaurus --guide
+npx mark-static import --preset mkdocs --guide
+npx mark-static import --preset starlight --guide
+npx mark-static import --preset gitbook --guide
+```
+
+Choose the manual if several folders match. Pass an explicit directory to work without the picker. For example, use `npx mark-static import ./docs --preset mkdocs --json` to inspect the plan. Check the selected files carefully before using the repository root with GitBook. A summary can omit pages that are still present on disk. Add `--static-mdx` to review MDX as static Markdown. Interactive components need manual review.
+
+The browser’s **Migration review** groups unavailable references and unsupported formatting. Check neighboring files by folder and inspect the affected pages. Review any pages you want to add before applying a wider selection. Path repairs affect the generated site and leave your Markdown intact. The review compares the largest local repair with an estimate of how many other references may need a checkout. For a known GitHub folder, the suggested import command includes its original path.
+
+**Download interactive review (.html)** creates an offline checklist. A teammate can filter findings, mark decisions and return a text file. You can also download or share the text report. Both formats contain filenames and local paths, so use a private channel. The checklist has no hosted link or expiry.
+
+### Continue from a reader project
+
+Extract **Download project ZIP** and run these commands from the directory containing `mark-static-project.json` and `project/`.
+
+```bash
+npx mark-static import --dry-run
+npx mark-static import --guide
+```
+
+The reader checks saved approvals when you edit, refresh, change the page selection or reopen a project. If a link moves to another page, changes destination or disappears, the reader pauses that rule. Check the current matches and approve again or forget the saved repair. Saving or re-exporting alone keeps the original evidence.
+
+The CLI checks the paths and reuses approved rules when the occurrences and destinations match. For archived GitHub images, the generated `readerImages` setting pairs a fingerprint of each reference with a file in `project/`. Keep the referenced files with the Markdown. Review stale rules or changed matches before adding `--write`. For older projects without fingerprints, the reader asks you to review the matches again. The CLI accepts a legacy rule only when it has a unique matching proposal. Use `npx mark-static import ./project` to inspect only the Markdown. Keep a trusted copy of the original checkout for missing dependencies.
+
+### Convert an HTML export
+
+Extract a Notion or Confluence HTML export, or choose a folder of static HTML. Run the command from outside the export and use a new output directory.
+
+```bash
+npx mark-static import ./export --html --out-dir manual
+cd manual
+npx mark-static dev
+```
+
+You can also import one file with `npx mark-static import ./guide.html --out-dir guide`. The converter works locally, preserves supported article content and copies referenced images. It attempts 25 pages by default. Choose up to 100 with `--max-pages`. Check the generated Markdown, links, skipped files and dependencies in `mark-static-import.json`. Export permissions, app integrations, scripts and interactive macros do not transfer. Review access before publishing.
+
 ### Import a public repository or website
 
 Paste a public address into [Move existing docs](https://havlli.github.io/mark-static/#move-docs) to get a command that imports your manual and starts a local preview. To import only, choose one HTTPS source and a new output directory below. Use a source you have permission to reuse.
@@ -76,9 +122,31 @@ npx mark-static import https://docs.example.org/guide/ --out-dir manual
 
 Review `manual/mark-static-import.json` for copied pages, images and skipped content. Run `cd manual` and `npx mark-static dev`. GitHub imports use one commit and accept `--ref`, `--path` or a tree URL. Static websites are converted to Markdown within the starting HTTPS directory. They default to 25 page attempts (`--max-pages 1` through `100`). Both modes limit downloads to 32 MiB. Use a local checkout for private sources, larger sites, MDX, custom navigation or content generated by scripts.
 
-Keep the import report beside `docs/`. Later checks use it to identify missing pages, skipped downloads, code conversion warnings and links still pointing to the original website. Review those dependencies before taking the old site offline. For larger imports, retry with `--max-pages` in a fresh directory.
+Keep the import report beside `docs/`. Later checks use it to identify missing pages, skipped downloads, code conversion warnings and links still pointing to the original website. Review those dependencies before taking the old site offline.
+
+For a public GitHub file, the browser and the CLI also accept raw GitHub URLs, display options like `?plain=1` and spaces encoded as `%20`. Quote the URL in your terminal. A heading link opens that section in the browser. The CLI imports the whole file.
+
+For a partial website import, look for `discoveredPageUrls` and `retry` in the report. The count is a lower bound on discovered URLs. When a retry is available, review its command and run it from the original working directory. It creates a separate copy. Compare both copies before moving your edits and replaying saved choices with `--review-file` and `--dry-run`.
+
+To reuse downloads on a larger website, select **Keep downloads locally** in the import form or start with `--resumable`.
+
+```bash
+npx mark-static import https://docs.example.org/guide/ --out-dir manual --resumable
+```
+
+If the import stops at the default 25 pages, run the suggested `retry.resume` command. For example, a site with 40 discovered pages might need the following command.
+
+```bash
+npx mark-static import https://docs.example.org/guide/ --out-dir manual-retry --max-pages 40 --resume-from manual
+```
+
+Use the same starting URL and a new output directory. The private `.mark-static-resume.json` file beside `docs/` contains the original public HTML and checked images. Keep it out of version control and public output. Remove it when you finish. To fetch updated versions of every page, use the regular retry command instead.
+
+On resume, the CLI carries over edits to public Markdown when the original URL, filename and generated content still match. Check `edits.preserved` and `edits.conflicts` in the new report. If both copies changed or an older checkpoint lacks fingerprints, the new project keeps the fresh conversion where available. When both versions of a public page changed, run the suggested `git diff` command before changing directories. Lines marked `+` show your previous edits. Bring the changes you want into the new file and check any custom files and images before switching.
 
 ### Review a migration
+
+Use the **Cutover checklist** in the CLI review or `migration.cutover` in the import JSON to compare old routes, bookmarks, code samples, images, skipped files and dependencies on the original site. Test the old addresses with their queries and fragments on staging before switching traffic.
 
 Run `npx mark-static import --json` on local docs. The `migration` inventory lists included and omitted sources, diagnostics, old paths, redirects, conflicts and unmatched URLs. If available, supply a local XML sitemap with up to 10,000 URLs (2 MiB). MkDocs URL settings and page permalinks also provide evidence.
 
@@ -137,6 +205,8 @@ Run `npx mark-static check ./docs` for the complete validation report or `npx ma
 During development, the compiler caches Markdown and rendered pages in memory. An edit updates navigation and search, checks links against the new headings and routes, and reuses unchanged HTML. Changing a slug also updates pages linking to it. Only new or changed content assets need copying. Restarting the server or running a production build starts fresh.
 
 ### Share a static preview
+
+If a production build stops on broken links, run the recovery command printed at the end of the error. For a normal docs folder, use `npx mark-static build ./docs --review --serve`. Open the report URL in your terminal. Press Ctrl+C to remove the temporary review. Existing builds stay in place.
 
 Give reviewers a snapshot they can browse while you fix missing links, images and headings.
 
@@ -277,7 +347,7 @@ npx mark-static build ./docs --repository ../upstream --strict
 npx mark-static import ./docs --repository ../upstream --guide
 ```
 
-If several directories match or the original is nested, add `--repository-path` with the original directory relative to the checkout.
+The CLI searches nested documentation folders in the checkout you supply. If several folders match, it lists the matching page counts and waits for you to choose. Add `--repository-path` with the original directory relative to the checkout.
 
 ```bash
 npx mark-static import ./docs --repository ../upstream --repository-path docs/en/docs --json
@@ -292,6 +362,10 @@ The report lists the matched page and counts distinct companion images and examp
 For example, a checkout can contain both a tutorial in `book/explore.md` and a command reference in `commands/docs/explore.md`. When you import the book, `[Tutorial](explore.md)` stays local. If no local page matches `[Command](/commands/docs/explore.md)`, the CLI can link directly to the sibling file on GitHub. The book stays the only manual in the generated site.
 
 The CLI checks the referenced path in the checkout. It accepts a unique Markdown or MDX file, a clean or `.html` URL with a matching Markdown source, or a directory with one README or index. It checks fragments against GitHub-style heading IDs. Drafts, symlinks, nested checkouts and ambiguous matches stay out of automatic recovery. Inspect the exact source URLs in `config.linkRepairs`. Links use the repository's `HEAD` and keep queries and fragments. The check runs offline, so confirm that readers have access and that the default branch contains the same files.
+
+Run `npx mark-static import ./docs --repository ../upstream --dry-run` to compare the remaining errors with and without a matching checkout. A repair trial shows how many errors would remain after a proposed change. Estimates describe possible matches until the CLI can run a comparison. Check new external links before publishing.
+
+For a reference such as `![Example](../media/example.png)`, inspect `config.siblingMedia.dir` and `config.siblingMedia.files` with `--json`. A saved import allows only the reviewed raster filenames. Review new names before adding them. Standalone exports copy the used files into `includes/media/` so you can move the checkout.
 
 For a VuePress manual beside `snippets/` and `assets/`, the CLI recognizes standalone lines such as `@[code](@snippets/install.sh)` and relative images such as `../assets/diagram.png`. It displays code as escaped text without running VuePress configuration. Review `includeRoots['@snippets']` and `siblingAssets` before publishing. Only referenced raster images are copied from the sibling assets folder.
 
@@ -1383,6 +1457,30 @@ Development and builds use a live in-memory manifest. For the repository snapsho
 `pnpm check:generated` regenerates content data and fails if the committed generated manifest is stale.
 
 ## Deployment
+
+The browser offers a ZIP download and [Netlify Drop](https://app.netlify.com/drop). With Netlify sign-in configured, connect your account, check the selected pages and confirm publication. Save your project to keep its verified destination. An update shows file changes, link repairs and old bookmark changes. It stops if a different deployment went live.
+
+When hosting this demo from the source checkout, register the exact callback URL under Netlify OAuth applications. For this repository the URL is `https://havlli.github.io/mark-static/netlify-callback.html`. Set the public client ID in the GitHub Actions repository variable `VITE_NETLIFY_CLIENT_ID` or in your build environment. Never include a client secret. Without a client ID, direct OAuth publication is hidden. The CLI uses separate credentials.
+
+From the source checkout, run `pnpm publishing:check --build` after building with the public ID. Run `pnpm publishing:check` after deployment, or add `--url https://example.org/reader/` for another host. The check compares the actual homepage’s OAuth configuration with the public ID in your environment and verifies the exact callback HTML. Use `--optional` for a ZIP-only build with no configured ID. The Pages workflow checks both files before and after deployment.
+
+Run `node --test tests/publish.test.mjs` to exercise publishing without an account or browser. The tests run the callback script and simulate Netlify responses for sign-in, cancellation, first publication, reopening, an update at the same address, conflicting changes and rollback. Neither the tests nor the preflight grant access or upload files to Netlify.
+
+To test a live registration, cancel one sign-in and reconnect. Publish a disposable reader, save it and reopen the saved project in two tabs. Update the first copy and confirm the URL stays the same. Try the older copy and check that the update stops before uploading.
+
+For a GitHub Pages walkthrough, run `npx mark-static setup github-pages --dry-run`. If repository detection is unavailable, add `--repo owner/name` for the expected URL and verification steps. This hint does not change the deployment target or create a repository.
+
+Run `npx mark-static pages` in the checkout to check the latest public deployment workflow on `main` and the live site. Use `--repo owner/name` outside the checkout. For a custom domain or staging host, supply the public HTTPS address. Bookmark paths start at the site root, including when the site is under a subdirectory.
+
+```bash
+npx mark-static pages --url https://docs.example.org/manual/ --bookmark '/old/start/?from=guide#install'
+```
+
+Repeat `--bookmark` for up to 32 public paths. Add the same flags to `setup github-pages` to check bookmarks on every push. The generated workflow checks the live homepage against the build. Use public values only because paths appear in the workflow and logs. A failed check after deployment requires follow-up. It does not roll back GitHub Pages.
+
+Production builds include `llms.txt` and Markdown rendered from public articles under `mark-static-markdown/`. Review builds omit these files.
+
+To generate a sitemap and absolute links, run `npx mark-static build --site-url https://docs.example.org/manual/`, set `site.url` or supply `MARK_STATIC_SITE_URL`. An explicit `--base` takes precedence over the URL path. For a standalone Vite project, set the origin with `MARK_STATIC_SITE_URL=https://docs.example.org` or `site.url` and the deployment path with `BASE_PATH=/manual` or `site.basePath`.
 
 Run `npx mark-static publish --zip site.zip` for a fresh local production archive. Unzip it and drop the folder containing `index.html` at [Netlify Drop](https://app.netlify.com/drop) to get a public URL. Use `publish --dry-run` to see the file list without saving or uploading. The optional source path works like `build`.
 

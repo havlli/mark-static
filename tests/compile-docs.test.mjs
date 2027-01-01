@@ -857,6 +857,66 @@ test('VuePress sibling resources stay literal, inert and inside the designated f
 	assert.match(compiled.warnings.join(' '), /missing or unsafe include/);
 });
 
+test('sibling media stays inside its root and resolves only literal raster image references', async (t) => {
+	const blocked = [
+		'![Path](../../media/sub/../plot.png)',
+		'![Encoded](../../media/sub%2Fplot.png)',
+		'![Traversal](../../../media/plot.png)',
+		'![Alias](../../%6Dedia/plot.png)',
+		'![Hidden](../../media/.private/plot.png)',
+		'![Nested](../../media/nested/plot.png)',
+		'![Link](../../media/link.png)',
+		'![Linked folder](../../media/linked/plot.png)',
+		'![Vector](../../media/plot.svg)',
+		'![Audio](../../media/clip.wav)',
+		'[Download](../../media/plot.png)',
+		'![Absolute](/media/plot.png)'
+	];
+	const options = await fixture(t, {
+		'guide/start.md': [
+			'# Start',
+			'![Local](../../media/local.png)',
+			'![Chart](../../media/sub/my%20chart.png?size=2#view)',
+			...blocked
+		].join('\n\n'),
+		'media/local.png': 'local',
+		'../media/local.png': 'shadow',
+		'../media/plot.png': 'plot',
+		'../media/sub/plot.png': 'sub',
+		'../media/sub/my chart.png': 'chart',
+		'../media/.private/plot.png': 'hidden',
+		'../media/nested/.git': 'gitdir: ../other',
+		'../media/nested/plot.png': 'private',
+		'../media/plot.svg': '<svg/>',
+		'../media/clip.wav': 'audio',
+		'../outside/plot.png': 'outside'
+	});
+	const root = options.rootDir;
+	await fs.symlink('../outside/plot.png', path.join(root, 'media/link.png'));
+	await fs.symlink('../outside', path.join(root, 'media/linked'));
+	const config = { siblingMedia: { dir: '../media' } };
+	const project = { source: path.join(root, 'docs'), projectRoot: root };
+	const result = await compileDocs({ ...options, config, importProject: project });
+	assert.equal(result.errors.length, blocked.length, result.errors.join('\n'));
+	assert.deepEqual(
+		[...result.siblingImages],
+		[['media/sub/my chart.png', path.join(root, 'media/sub/my chart.png')]]
+	);
+	assert.equal(result.assets.get('media/local.png'), path.join(root, 'docs/media/local.png'));
+	assert.equal(result.assets.size, 2);
+	assert.match(
+		result.html.get('/content/guide/start'),
+		/src="\/manual\/content\/media\/sub\/my%20chart\.png\?size=2#view"/
+	);
+	await assert.rejects(compileDocs({ ...options, config }), /siblingMedia/);
+	config.siblingMedia.files = ['../outside/plot.png'];
+	await assert.rejects(compileDocs({ ...options, config }), /siblingMedia/);
+	config.siblingMedia.files = ['sub/my chart.png'];
+	await fs.rename(path.join(root, 'media'), path.join(root, 'moved'));
+	await fs.symlink('moved', path.join(root, 'media'));
+	await assert.rejects(compileDocs({ ...options, config }), /without symlinks/);
+});
+
 test('automatic sibling links refresh when anchors, drafts and local pages change', async (t) => {
 	const options = await fixture(t, {
 		'index.md':
@@ -1509,6 +1569,59 @@ test('Sphinx version notices, literal roles, PEP links and MyST tabs preserve ne
 	assert.equal(html.match(/href="\/manual\/content\/new"/g).length, 2);
 	assert.match(html, /data-ms-panel="py" data-ms-default="true"/);
 	assert.match(result.manifest.pages[0].searchText, /Windows/);
+});
+
+test('footnotes resolve on the article, preserve links and report missing, duplicate and unused definitions', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'# Acorn[^tip]',
+			'!!! warning "Before you begin"\n\n    WipeMarker will delete existing files.',
+			'=== "Linux"\n\n    RunLinuxMarker',
+			'=== "Windows"\n\n    RunWindowsMarker[^tip]',
+			'[^tip]: TipMarker\n\n    See [more](install.md#quick-start).'
+		].join('\n\n'),
+		'install.md': '# Installation\n\n## Quick start'
+	});
+	const compile = createDocsCompiler(options);
+	const first = await compile();
+	assert.deepEqual([...first.errors, ...first.warnings, ...first.contentIssues], []);
+	const html = first.html.get('/');
+	assert.match(html, /data-ms-notice="warning"/);
+	assert.match(html, /RunLinuxMarker[\s\S]*RunWindowsMarker/);
+	assert.match(html, /href="\/manual\/content\/install#quick-start"/);
+	assert.equal(html.match(/role="doc-backlink"/g).length, 2);
+	assert.equal(first.manifest.pages[0].title, 'Acorn');
+	assert.match(first.manifest.pages[0].searchText, /TipMarker/);
+	const file = path.join(options.rootDir, 'docs/index.md');
+	await fs.writeFile(
+		file,
+		[
+			'# Guide',
+			'See[^a][^a][^b][^empty][^?token=SECRET].',
+			'[^b]: FirstMarker',
+			'[^b]: DuplicateMarker',
+			'[^unused]: OrphanMarker',
+			'[^empty]: <script>NEVER_RUN()</script>'
+		].join('\n\n')
+	);
+	const next = await compile([file]);
+	assert.deepEqual(next.errors, []);
+	assert.equal(next.linkWarnings.length, 5);
+	assert.deepEqual(
+		next.contentIssues.map(({ kind, target, occurrences }) => [kind, target, occurrences]),
+		[
+			['duplicate-footnote', 'b', 1],
+			['missing-footnote', 'a', 2],
+			['missing-footnote', undefined, 1],
+			['unused-footnote', 'unused', 1],
+			['empty-footnote', 'empty', 1]
+		]
+	);
+	assert.doesNotMatch(JSON.stringify([next.contentIssues, next.warnings]), /SECRET|NEVER_RUN/);
+	assert.match(next.html.get('/'), /\[\^a\]\[\^a\]/);
+	for (const text of ['FirstMarker', 'DuplicateMarker', 'OrphanMarker'])
+		assert.ok(next.html.get('/').includes(text));
+	assert.doesNotMatch(next.html.get('/'), /TipMarker|NEVER_RUN/);
 });
 
 test('shared Markdown merges framework sections before indexing, rendering and live updates', async (t) => {
@@ -6429,6 +6542,41 @@ test('flags visible PyMdown helpers that bypass expansion without reading them o
 	]);
 	assert.equal(result.companionFiles.size, 0);
 	assert.doesNotMatch(result.html.get('/'), /private/);
+});
+
+test('hidden HTML cannot supply titles, anchors, links, search hits or footnote bodies', async (t) => {
+	const options = await fixture(t, {
+		'index.md': [
+			'<div HIDDEN="until-found">',
+			'# SECRET_HEADER',
+			'[Missing](secret.md) ![Hidden](secret.png) [^secret]',
+			'[^secret]: SECRET_NOTE',
+			'</div>',
+			'# Manual <span hidden>SECRET_NAME</span>',
+			'Before<img hidden src="secret.png">After',
+			'<Custom hidden id="secret"><span>SECRET_TEXT</span></Custom>',
+			'<span aria-hidden="true">Still visible</span>',
+			'=== "First"\n\n    Primary',
+			'=== "Second"\n\n    Alternate',
+			'\u0060<span hidden>\u0060 is literal.',
+			'~~~\n<div hidden>Example</div>\n~~~'
+		].join('\n\n'),
+		'other.md': '<h1 hidden>SECRET_HTML</h1>\n\n<h1>Guide</h1>'
+	});
+	const result = await compileDocs(options);
+	assert.deepEqual([...result.errors, ...result.warnings, ...result.contentIssues], []);
+	assert.deepEqual(
+		result.manifest.pages.map((page) => page.title),
+		['Manual', 'Guide']
+	);
+	assert.doesNotMatch(JSON.stringify([result.manifest, ...result.html]), /secret/i);
+	const html = result.html.get('/');
+	assert.match(html, /<h1 id="manual">/);
+	assert.match(html, /BeforeAfter/);
+	assert.match(html, /<span aria-hidden="true">Still visible<\/span>/);
+	assert.match(html, /Primary[\s\S]*Alternate/);
+	assert.match(html, /&lt;span hidden&gt;/);
+	assert.match(html, /&lt;div hidden&gt;Example/);
 });
 
 test('hidden setup snippets stay out of public articles, search and directory discovery', async (t) => {

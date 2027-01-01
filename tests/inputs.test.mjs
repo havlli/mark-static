@@ -267,8 +267,14 @@ test('local import and production ZIP agree on public pages, data, search and as
 	assert.match(strFromU8(zip['content/guide/topic/__data.json']), /PUBLIC_ARTICLE/);
 	const search = Object.keys(zip).filter((name) => /search.*\.json$/.test(name));
 	assert.ok(search.some((name) => strFromU8(zip[name]).includes('PUBLIC_ARTICLE')));
+	assert.deepEqual(
+		Object.keys(zip)
+			.filter((name) => /\.m(?:d|arkdown)$/i.test(name))
+			.sort(),
+		['mark-static-markdown/content/guide/topic.md', 'mark-static-markdown/index.md']
+	);
 	for (const [name, bytes] of Object.entries(zip)) {
-		assert.doesNotMatch(name, /(?:unlisted|early|plans|draft|omit-)|\.m(?:d|arkdown)$/i);
+		assert.doesNotMatch(name, /(?:unlisted|early|plans|draft|omit-)/i);
 		assert.doesNotMatch(strFromU8(bytes), /OMIT_|omit-slug|omit-redirect|omit-image/, name);
 	}
 });

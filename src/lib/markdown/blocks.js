@@ -55,6 +55,30 @@ function tabMarker(line, tag, opening, index) {
 	}
 }
 
+// Docusaurus examples also put an entire panel (or group) on one line.
+// Only consume a complete chain of literal TabItems so stray prose survives.
+function compactPanels(line, offset) {
+	const items = [];
+	const item = /(<TabItem(?:\s[^>]*)?>)(.*?)<\/TabItem>\s*/y;
+	while (item.lastIndex < line.length) {
+		const match = item.exec(line);
+		const tab = match && tabMarker(match[1], 'Tabs');
+		if (!tab || /<\/?Tab(?:s|Item)\b/.test(match[2])) return;
+		const start = offset + match.index + match[1].length;
+		items.push({ ...tab, start, end: start + match[2].length });
+	}
+	if (items.length) return items;
+}
+
+function panelBody(src, { start, end, indent }) {
+	const content = src.slice(start, end);
+	if (!indent) return content;
+	return content
+		.split('\n')
+		.map((line) => (line.startsWith(indent) ? line.slice(indent.length) : line))
+		.join('\n');
+}
+
 // Only delimiters at the current depth can close a block or start its next tab.
 // A fence may itself contain a complete example, including the closing delimiter.
 function readBlock(src, closer, kind, tag) {
@@ -112,16 +136,25 @@ function readBlock(src, closer, kind, tag) {
 		}
 		if (stack.length !== 1 || !grouped) continue;
 		const last = tabs.at(-1);
-		if (tag && delimiter === endTab && last && !last.end) {
+		const inPanel = last && !last.end;
+		if (tag && delimiter === endTab && inPanel) {
 			last.end = index;
 			continue;
+		}
+		if (tag === 'Tabs' && !inPanel && line.startsWith('<TabItem')) {
+			const panels = compactPanels(line, index + raw.indexOf('<'));
+			if (panels) {
+				for (const panel of panels) tabs.push(panel);
+				continue;
+			}
 		}
 		const tab = tabMarker(line, tag, opening, tabs.length + 1);
 		if (tab) {
 			if (last && !tag) last.end = index;
-			if (last && !last.end) return;
+			if (tag && inPanel) return;
+			if (tag === 'Tabs') tab.indent = raw.slice(0, raw.indexOf('<'));
 			tabs.push({ ...tab, start: index + raw.length + 1 });
-		} else if ((!last || last.end) && line) return;
+		} else if (!inPanel && line) return;
 	}
 }
 
@@ -167,15 +200,15 @@ export function escapeHtml(text) {
 		.replaceAll('"', '&quot;');
 }
 
-function notice(kind, title, body, id, open) {
+function notice(kind, title, body, id, open, marker = '') {
 	const label = title || kind[0].toUpperCase() + kind.slice(1);
 	const anchor = id ? ` id="${escapeHtml(id)}"` : '';
 	if (kind === 'details')
-		return `<details${anchor}${open ? ' open' : ''}><summary>${label}</summary>${body}</details>\n`;
-	return `<div data-ms-notice="${kind}"${anchor}><strong>${label}</strong>\n${body}</div>\n`;
+		return `<details${anchor}${open ? ' open' : ''}${marker}><summary>${label}</summary>${body}</details>\n`;
+	return `<div data-ms-notice="${kind}"${anchor}${marker}><strong>${label}</strong>\n${body}</div>\n`;
 }
 
-export function renderQuote(token) {
+export function renderQuote(token, blockMarker) {
 	const [first, ...rest] = token.tokens;
 	if (first?.type !== 'paragraph') return false;
 	const marker = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|INFO|DANGER)\][ \t]*(?:\n|$)/i;
@@ -186,12 +219,12 @@ export function renderQuote(token) {
 	const tokens = first.tokens.slice(1);
 	if (remaining) tokens.unshift({ ...text, text: remaining });
 	if (tokens.length) rest.unshift({ ...first, tokens });
-	return notice(match[1].toLowerCase(), '', this.parser.parse(rest));
+	return notice(match[1].toLowerCase(), '', this.parser.parse(rest), '', false, blockMarker);
 }
 
 // MkDocs and PyMdown nest Markdown under a four-space indent. Re-lex the
 // body so fences, including file snippets, stay attached to their examples.
-function indentedBody(src, start) {
+export function indentedBody(src, start) {
 	const lines = [];
 	let end = start;
 	for (const [raw] of src.slice(start).matchAll(/[^\n]*\n|[^\n]+$/g)) {
@@ -260,7 +293,8 @@ export const docsBlock = {
 		if (wrapper && !/^(?:script|pre|style|textarea)$/i.test(wrapper[1]))
 			return { type: 'html', raw: wrapper[0], text: wrapper[0], block: true };
 		const line = src.split('\n', 1)[0];
-		const opening = line.trim();
+		const compact = /^(<Tabs(?:\s[^>]*)?>)\s*(.*)<\/Tabs>$/.exec(line.trim());
+		const opening = compact?.[1] ?? line.trim();
 		if (themeImport.test(opening)) return { type: 'space', raw: line };
 		const match = container.exec(opening);
 		const slash = slashBlock.exec(opening);
@@ -277,22 +311,24 @@ export const docsBlock = {
 				? hugo.syntax + '/' + kind
 				: (match || slash)[1];
 		if (hugo?.inline !== undefined && tag) return;
-		const block =
-			hugo?.inline !== undefined
+		const block = compact
+			? { raw: line, tabs: compactPanels(compact[2], line.indexOf('<TabItem')) }
+			: hugo?.inline !== undefined
 				? { raw: line, body: hugo.inline }
 				: readBlock(src, closer, kind, tag);
 		if (!block) return;
 		const { raw, body, tabs } = block;
 		const token = { type: 'docsBlock', raw, kind };
 		if (kind === 'tabs' || kind === 'steps') {
+			if (!tabs) return;
 			const group = attribute(opening, 'groupId') || /^key:(\S+)$/.exec(match?.[3])?.[1];
 			const defaultValue = attribute(opening, 'defaultValue');
-			const tokens = tabs.map(({ label, value, start, end, selected }) => ({
+			const tokens = tabs.map((tab) => ({
 				type: 'panel',
-				label,
-				value,
-				selected: defaultValue ? value === defaultValue : selected,
-				tokens: blocks(this.lexer, src.slice(start, end))
+				label: tab.label,
+				value: tab.value,
+				selected: defaultValue ? tab.value === defaultValue : tab.selected,
+				tokens: blocks(this.lexer, panelBody(src, tab))
 			}));
 			return { ...token, tokens, group };
 		}
@@ -315,7 +351,7 @@ export const docsBlock = {
 		const title = this.lexer.inline(label.slice(0, suffix?.index));
 		return { ...token, title, id: suffix?.[1], tokens };
 	},
-	renderer({ kind, group, title, tokens, id, open, noticeKind }) {
+	renderer({ kind, group, title, tokens, id, open, noticeKind }, marker = '') {
 		if (kind === 'plain') return this.parser.parse(tokens);
 		if (kind === 'steps')
 			return (
@@ -329,13 +365,14 @@ export const docsBlock = {
 				this.parser.parseInline(title),
 				this.parser.parse(tokens),
 				id,
-				open
+				open,
+				marker
 			);
 
 		const panels = tokens.map(({ label, value, selected, tokens }) => {
 			const active = selected ? ' data-ms-default="true"' : '';
-			return `<div data-ms-panel="${escapeHtml(value || label)}"${active}><strong>${escapeHtml(label)}</strong>\n${this.parser.parse(tokens)}</div>`;
+			return `<div data-ms-panel="${escapeHtml(value || label)}"${active}${marker}><strong>${escapeHtml(label)}</strong>\n${this.parser.parse(tokens)}</div>`;
 		});
-		return `<div data-ms-tabs="${escapeHtml(group || '')}">${panels.join('\n')}</div>\n`;
+		return `<div data-ms-tabs="${escapeHtml(group || '')}"${marker}>${panels.join('\n')}</div>\n`;
 	}
 };

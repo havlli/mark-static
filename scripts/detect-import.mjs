@@ -13,6 +13,33 @@ import {
 
 export { docsDirectories };
 
+export const migrationPresets = {
+	docusaurus: {
+		name: 'Docusaurus',
+		source: 'docs/ or website/docs/',
+		advice:
+			'Review document IDs and chapter order in sidebars.json. JavaScript sidebars and JSX components do not run.'
+	},
+	mkdocs: {
+		name: 'MkDocs',
+		source: 'docs/ or the docs_dir in mkdocs.yml',
+		advice:
+			'Check nav and old URLs from mkdocs.yml or mkdocs.yaml. Review snippets and generated API pages because Python plugins do not run.'
+	},
+	starlight: {
+		name: 'Starlight',
+		source: 'src/content/docs/',
+		advice:
+			'Check locale folders, images from src/assets and sidebar order. Astro components and astro.config settings do not run.'
+	},
+	gitbook: {
+		name: 'GitBook',
+		source: 'the exported folder containing SUMMARY.md',
+		advice:
+			'Check relative chapter links in SUMMARY.md. Unlisted pages can still publish. Move images from hidden .gitbook/assets into a public folder and update their links.'
+	}
+};
+
 export const relativeDir = (root, dir) => path.relative(root, dir).split(path.sep).join('/') || '.';
 
 // Only inspect known metadata and directories. Never load another tool's config,
@@ -98,7 +125,11 @@ function scan(dir, remaining, visit) {
 	}
 }
 
+const savedBuild = (dir) => stat(path.join(dir, '.mark-static-build'))?.isFile();
+
 export function countInput(root, remaining = budget(), onDirectory, depth = 0) {
+	if (savedBuild(root))
+		return { pages: 0, mdx: 0, truncated: false, ...(remaining.samples && { samples: [] }) };
 	let pages = 0;
 	let mdx = 0;
 	const samples = [];
@@ -146,10 +177,11 @@ export function discoverInputs(root, options) {
 	return inventory(root, options).choices;
 }
 
-function inventory(root, { samples = false } = {}) {
+function inventory(root, { samples = false, preset } = {}) {
 	const remaining = { ...budget(), samples };
 	const local = (name) => directory(root, name, true);
-	const roots = new Set(docsDirectories.filter(local));
+	const starlight = preset === 'starlight';
+	const roots = new Set((starlight ? ['src/content/docs'] : docsDirectories).filter(local));
 	// A source tree needs mdBook evidence, including in translated books.
 	function book(prefix) {
 		const src = prefix + 'src';
@@ -159,11 +191,11 @@ function inventory(root, { samples = false } = {}) {
 		)
 			roots.add(src);
 	}
-	book('');
+	if (!starlight) book('');
 	let readme;
 	let rootDocuments = 0;
 	const complete = scan(root, remaining, (entry) => {
-		if (entry.isDirectory() && language(entry.name)) book(entry.name + '/');
+		if (!starlight && entry.isDirectory() && language(entry.name)) book(entry.name + '/');
 		if (entry.isFile() && documentExtension.test(entry.name) && !instructionFile.test(entry.name)) {
 			rootDocuments++;
 			if (/^readme\.(?:md|markdown)$/i.test(entry.name)) readme = entry.name;
@@ -172,13 +204,16 @@ function inventory(root, { samples = false } = {}) {
 	// Look one level into known collections only. A workspace's top-level
 	// README is not enough to make that workspace a documentation folder.
 	for (const group of ['packages', 'apps', 'manuals', 'books', 'posts', 'locales', 'i18n']) {
+		const workspace = group === 'packages' || group === 'apps';
+		if (starlight && !workspace) continue;
 		if (!local(group)) continue;
 		scan(path.join(root, group), remaining, (entry) => {
 			if (!entry.isDirectory()) return;
 			const child = group + '/' + entry.name;
 			if (roots.has(child)) return;
-			if (group === 'packages' || group === 'apps') {
-				if (local(child + '/docs')) roots.add(child + '/docs');
+			if (workspace) {
+				const docs = child + (starlight ? '/src/content/docs' : '/docs');
+				if (local(docs)) roots.add(docs);
 			} else if (group === 'manuals' || group === 'books' || language(entry.name)) {
 				if (local(child)) roots.add(child);
 			}
@@ -224,6 +259,63 @@ export function formatInput({ path: name, pages, mdx, truncated }) {
 	return (name + ' (' + counts.join(', ') + ')').replace(/[\p{Cc}\p{Bidi_Control}]/gu, ' ');
 }
 
+// Compare static settings only with folders found by the bounded inventory.
+// A path in another tool's config must never add a new filesystem root.
+async function declaredFolder(root, files, key, fallback) {
+	const matches = files.filter((file) => stat(path.join(root, file))?.isFile());
+	if (!matches.length) return;
+	if (matches.length > 1) return null;
+	const input = read(path.join(root, matches[0]));
+	if (!input) return null;
+	const { parseDocument, isMap } = await import('yaml');
+	const doc = parseDocument(input, { resolveKnownTags: false, logLevel: 'silent' });
+	if (doc.errors.length || !isMap(doc.contents) || doc.has('INHERIT') || doc.get(key, true)?.tag)
+		return null;
+	const value = doc.has(key) ? doc.get(key) : fallback;
+	if (typeof value !== 'string' || !value.trim() || value.split('/').includes('..')) return null;
+	const dir = path.posix.normalize(value).replace(/\/$/, '');
+	return dir === '.' || isPublicPath(dir) ? dir : null;
+}
+
+export async function presetInputs(root, preset) {
+	const { choices } = inventory(root, { preset });
+	if (preset === 'starlight') return choices;
+	let folder;
+	if (preset === 'mkdocs')
+		folder = await declaredFolder(root, ['mkdocs.yml', 'mkdocs.yaml'], 'docs_dir', 'docs');
+	if (preset === 'gitbook') {
+		folder = await declaredFolder(root, ['.gitbook.yaml', '.gitbook.yml'], 'root', '.');
+		if (folder === undefined || folder === '.') {
+			const books = choices.filter((item) => hasSummary(path.join(root, item.path)));
+			// A summary controls order but does not exclude unlisted articles.
+			if (folder === '.' || hasSummary(root)) books.unshift({ path: '.', explicit: true });
+			return books;
+		}
+	}
+	if (folder === '.') return [{ path: '.', explicit: true }];
+	if (folder === null) return [];
+	if (folder)
+		return choices.filter((item) => item.path === folder || item.path.startsWith(folder + '/'));
+
+	// Prefer a site with framework metadata over unrelated docs in a workspace.
+	const sites = new Map();
+	const docs = [];
+	const marked = [];
+	for (const item of choices) {
+		const match = /^(?:(website|(?:packages|apps)\/[^/]+)\/)?docs(?:\/|$)/.exec(item.path);
+		if (!match) continue;
+		docs.push(item);
+		const site = path.join(root, match[1] ?? '');
+		if (!sites.has(site)) {
+			const frameworks = new Set();
+			frameworksAt(site, packageInfo(site), frameworks);
+			sites.set(site, frameworks.has(migrationPresets[preset].name));
+		}
+		if (sites.get(site)) marked.push(item);
+	}
+	return marked.length ? marked : docs;
+}
+
 export function defaultDirectory(root, repository = false) {
 	const { choices, readme, soleReadme } = inventory(root);
 	if (choices.length === 1 && !choices[0].truncated) return path.join(root, choices[0].path);
@@ -237,7 +329,8 @@ export function defaultDirectory(root, repository = false) {
 		throw new Error(reason + ' ' + hint + ': ' + list + (choices.length > 20 ? ', …' : ''));
 	}
 	// Keep an empty docs/ usable while the first page is being written.
-	if (!repository && directory(root, 'docs', true)) return path.join(root, 'docs');
+	if (!repository && directory(root, 'docs', true) && !savedBuild(path.join(root, 'docs')))
+		return path.join(root, 'docs');
 	// A root README grants access only to that single file. Never widen
 	// discovery to the entire checkout, even when it contains other notes.
 	if (!repository && soleReadme) return path.join(root, soleReadme);
@@ -273,6 +366,15 @@ function origin(root) {
 	}
 }
 
+// A deployment belongs to this project, even in a nested checkout. Ignore
+// worktree pointers, symlinks and credentials in remote URLs.
+export function githubRepository(root) {
+	const remote = stat(path.join(root, '.git'))?.isDirectory() && origin(root);
+	const { repository } = packageInfo(root);
+	const url = remote || github(repository?.url ?? repository, true);
+	return url?.slice('https://github.com/'.length);
+}
+
 function frameworksAt(root, pkg, frameworks) {
 	const deps = { ...pkg.dependencies, ...pkg.devDependencies };
 	if (Object.hasOwn(deps, 'docusaurus')) frameworks.add('Docusaurus');
@@ -291,6 +393,7 @@ function frameworksAt(root, pkg, frameworks) {
 			'sidebars.json'
 		],
 		['Starlight', '@astrojs/starlight'],
+		['GitBook', 'gitbook', '.gitbook.yaml', '.gitbook.yml'],
 		['Rspress', 'rspress', 'rspress.config.ts', 'rspress.config.js'],
 		['Docsify', 'docsify', '_sidebar.md', '_sidebar.markdown'],
 		['MkDocs', null, 'mkdocs.yml', 'mkdocs.yaml'],

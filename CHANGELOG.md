@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.7.0 - 2027-01-01
+
+- Pause link repairs when the reviewed occurrences change. Retain pinned GitHub images across project ZIP transfers and extracted CLI imports.
+- Show changes to link repairs and old bookmarks before publication. Verify the deployed reader’s OAuth configuration and callback during Pages deployment.
+- Compare checkout recovery with local repair trials, identify nested documentation folders and list competing matches. Recover referenced raster images from a trusted sibling `media/` folder and preserve them in standalone exports.
+- Compare local drafts with incoming changes per page, undo a refresh and edit alongside a live preview. Identify README-only selections and flag potentially private files before sharing.
+- Resolve pinned GitHub images and neighboring links, preserve static anchors and render footnotes, notices and tabs in the reader and CLI.
+- Start a temporary local migration review with one command after a failed build. Share an offline checklist and recheck approved repairs when importing an extracted reader project.
+- Convert local HTML, Notion and Confluence exports. Carry verified Markdown edits into a resumed website import and report conflicts.
+- Check GitHub Pages deployments and historical bookmarks. Generate public Markdown and `llms.txt` for production builds, plus a sitemap when the public URL is configured.
+- Recognize original 0.6.0 standalone templates during migration.
+- Share a pinned public GitHub Markdown file and heading directly from the reader. Publish a hosted copy through Netlify OAuth when configured or download a ZIP for Netlify Drop.
+- Edit selected Markdown, save projects with optional autosave and transfer a project ZIP between devices. Review refreshed files, keep new pages excluded and check the last verified deployment before updating a saved address.
+- Review unsupported content, approve or undo suggested link repairs and download a migration report in the browser.
+- Guide migrations from Docusaurus, MkDocs, Starlight and GitBook. Recover matching website links, resume partial downloads into a separate directory and check old URLs before switching sites.
+- Show the expected GitHub Pages URL and setup steps using repository metadata or an explicit repository hint.
+
 ## 0.6.0 - 2026-12-31
 
 - Preview a public GitHub Markdown file, folder or repository directly in the browser. Choose between manuals before loading pages, review omitted files and save a project locally to reopen later.

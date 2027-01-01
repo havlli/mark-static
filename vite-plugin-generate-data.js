@@ -25,6 +25,8 @@ import {
 	omittedPages,
 	readImportReport
 } from './src/lib/server/import-report.js';
+import { websiteBase } from './src/lib/review-website.js';
+import { writePublicExports } from './src/lib/server/public-exports.js';
 import { reportFile } from './src/lib/preview.js';
 import { reviewHtml, selectionFile } from './src/lib/server/review.js';
 
@@ -135,7 +137,31 @@ export default function dataGenerator(options) {
 	// Only the managed CLI sets this flag in its private workspace. A project
 	// setting with the same name must never relax a standalone production build.
 	const reviewBuild = options.build && !!options.pluginRoot && config.review === true;
-	const publicConfig = JSON.stringify({ site, theme, homepage, content });
+	const publicBuild = options.build && !reviewBuild && process.env.INCLUDE_DRAFTS !== 'true';
+	const standalone = publicBuild && !options.pluginRoot;
+	const publicSite = { ...site };
+	delete publicSite.url;
+	let origin,
+		canonicalBase = config.canonicalBase;
+	if (standalone) {
+		const address = process.env.MARK_STATIC_SITE_URL ?? site?.url;
+		if (address !== undefined) {
+			const valid = websiteBase(address);
+			if (!valid)
+				throw new Error(
+					'Expected a public HTTPS site URL without credentials, a port, a query or a fragment.'
+				);
+			origin = new globalThis.URL(valid).origin;
+			canonicalBase = origin + (options.basePath ?? '');
+		} else canonicalBase = undefined;
+	}
+	const publicConfig = JSON.stringify({
+		site: publicSite,
+		theme,
+		homepage,
+		content,
+		...(publicBuild && { canonicalBase })
+	});
 	const contentRoot = path.resolve(rootDir, contentDir);
 	// A checkout may contain the build, dependencies and unrelated work.
 	// Watch individual companion files, including missing images, only.
@@ -230,14 +256,22 @@ export default function dataGenerator(options) {
 		}
 		if (reviewBuild) assertValid(reviewErrors);
 		else if (options.build) {
-			assertValid(
-				config.strict
-					? [...errors, ...warnings]
-					: errors.length && warning
-						? [...errors, warning]
-						: errors
-			);
+			try {
+				assertValid(
+					config.strict
+						? [...errors, ...warnings]
+						: errors.length && warning
+							? [...errors, warning]
+							: errors
+				);
+			} catch (error) {
+				// Don't promise a working review for errors that block it too.
+				error.reviewable = !reviewErrors.length;
+				throw error;
+			}
 			buildWarnings = linkWarnings;
+			// Managed builds generate exports in the final tree before the atomic swap.
+			if (publicBuild && !standalone) api.articles = { manifest, html };
 		}
 		if (options.preview || reviewBuild) {
 			addContentReview(unresolved, manifest.pages, contentIssues);
@@ -250,6 +284,14 @@ export default function dataGenerator(options) {
 		}
 
 		const reset = await stageAssets(rootDir, contentRoot, assets, previous, changed);
+		if (standalone && reset)
+			await writePublicExports(
+				path.join(rootDir, publicDir),
+				{ manifest, html },
+				publicSite,
+				options.basePath ?? '',
+				origin
+			);
 		if (reviewBuild || (liveReview && (unresolved.size || warning))) {
 			// Link and content warnings have richer per-page entries. Keep the
 			// remaining checks (titles, duplicate headings, alt text) separate.

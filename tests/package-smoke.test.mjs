@@ -1114,7 +1114,24 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 		'---\ndraft: true\n---\n# Hidden draft'
 	);
 	for (const basePath of ['', '/smoke-docs']) {
-		await runPnpm(['build'], { cwd: targetDir, env: { BASE_PATH: basePath } });
+		await runPnpm(['build'], {
+			cwd: targetDir,
+			env: { BASE_PATH: basePath, MARK_STATIC_SITE_URL: 'https://docs.example.org/' }
+		});
+		const index = await fs.readFile(path.join(targetDir, 'build/llms.txt'), 'utf8');
+		assert.ok(
+			index.includes(
+				'https://docs.example.org' + basePath + '/mark-static-markdown/content/welcome.md'
+			)
+		);
+		assert.doesNotMatch(index, /Hidden draft/);
+		const sitemap = await fs.readFile(path.join(targetDir, 'build/sitemap.xml'), 'utf8');
+		assert.ok(sitemap.includes('https://docs.example.org' + basePath + '/content/welcome'));
+		assert.doesNotMatch(sitemap, /draft/);
+		assert.equal(
+			await exists(path.join(targetDir, 'build/mark-static-markdown/content/draft.md')),
+			false
+		);
 
 		const home = await fs.readFile(path.join(targetDir, 'build/index.html'), 'utf8');
 		assert.equal(await exists(path.join(targetDir, 'build/content/draft.md')), false);
@@ -1147,6 +1164,7 @@ test('packed package scaffolds a lockfile-valid buildable site', async (t) => {
 	assert.deepEqual(generatedPackage.engines, projectPackage.engines);
 	assert.equal(generatedPackage.publishConfig, undefined);
 	assert.equal(generatedPackage.scripts['package:check'], undefined);
+	assert.equal(generatedPackage.scripts['publishing:check'], undefined);
 	assert.equal(generatedPackage.scripts['pack:check'], undefined);
 	assert.equal(generatedPackage.scripts['release:dry-run'], undefined);
 	assert.equal(generatedPackage.scripts.prepack, undefined);
@@ -1254,8 +1272,8 @@ async function verifyEditions(output) {
 	assert.match(archived, /src="\/custom\/content\/v1\/en\/chart.png"/);
 	assert.equal(await read('content/v1/en/chart.png'), 'old chart');
 	for (const file of await fs.readdir(output, { recursive: true })) {
-		assert.doesNotMatch(file, /\.mdx?$/i);
-		if (/\.(html|js|json)$/.test(file))
+		if (/\.mdx?$/i.test(file)) assert.match(file, /^mark-static-markdown[/\\].+\.md$/);
+		if (/\.(html|js|json|md|txt|xml)$/.test(file))
 			assert.doesNotMatch(await read(file), /SERVER_ONLY|plugins\/mark\.mjs|HIDDEN_DRAFT_MARKER/);
 	}
 }
@@ -1471,9 +1489,10 @@ async function exerciseManagedSite(cli, fixture) {
 		'options'
 	);
 	for (const file of await fs.readdir(output, { recursive: true })) {
-		assert.doesNotMatch(file, /(\.md$|private\.png|draft\.html)/);
+		if (file.endsWith('.md')) assert.match(file, /^mark-static-markdown[/\\]/);
+		assert.doesNotMatch(file, /private\.png|draft\.(?:html|md)/);
 		if (file.endsWith('.js')) assert.doesNotMatch(await read(file), /uniqueSearchOption/);
-		if (/\.(html|js|json|css)$/.test(file))
+		if (/\.(html|js|json|css|md|txt|xml)$/.test(file))
 			assert.doesNotMatch(
 				await read(file),
 				/HIDDEN_DRAFT_MARKER|PRIVATE_IMAGE_MARKER|data-ms-unresolved|Unresolved links and images|mark-static-review\.html|Review build|noindex, nofollow/

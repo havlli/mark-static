@@ -2,11 +2,13 @@ import { hash } from 'node:crypto';
 import path from 'node:path';
 import { websiteAsset, websitePath, websiteTarget } from '../src/lib/review-website.js';
 import { generatedMarkers } from '../src/lib/markdown/metadata.js';
+import { footnoteAdvice } from '../src/lib/markdown/footnotes.js';
 import { documentExtension } from './content-paths.mjs';
 import { isPublicPath, sourceOf } from './compile-docs.mjs';
 import { isLandingFile, stripOrderPrefix } from './generate-content.mjs';
 
 export const actions = {
+	...footnoteAdvice,
 	'myst-label': 'Give each MyST label a unique name in this edition.',
 	'myst-role': 'Replace the role with static text or a Markdown link to a published page.',
 	'myst-directive':

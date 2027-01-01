@@ -45,6 +45,7 @@ jobs:
           cache: pnpm
 
       - name: Configure GitHub Pages
+        id: pages
         uses: actions/configure-pages@v6
 
       - name: Install dependencies
@@ -54,7 +55,13 @@ jobs:
         run: pnpm docs:check
 
       - name: Build project
-        run: pnpm build
+        env:
+          MARK_STATIC_SITE_URL: ${{ steps.pages.outputs.origin }}
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          VITE_NETLIFY_CLIENT_ID: ${{ vars.VITE_NETLIFY_CLIENT_ID }}
+        run: |
+          pnpm build
+          node scripts/check-reader-publishing.mjs --build --optional
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v5
@@ -63,6 +70,8 @@ jobs:
 
   deploy:
     needs: build
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     environment:
       name: github-pages
@@ -72,3 +81,22 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+
+  verify:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify the public reader callback
+        env:
+          PAGES_URL: ${{ needs.deploy.outputs.page_url }}
+          VITE_NETLIFY_CLIENT_ID: ${{ vars.VITE_NETLIFY_CLIENT_ID }}
+        run: node scripts/check-reader-publishing.mjs --url "$PAGES_URL" --retry --optional
